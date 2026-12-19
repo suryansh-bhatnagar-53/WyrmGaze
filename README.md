@@ -7,7 +7,14 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
 ![Platform](https://img.shields.io/badge/platform-browser-2ea44f)
 
-<!-- Add a gameplay GIF or screenshot here once Milestone 1 is playable -->
+### Concept shots
+
+| | |
+|---|---|
+| ![The hunt](docs/screenshots/WyrmGaze_1_the_hunt.png) | ![The lava](docs/screenshots/WyrmGaze_2_the_lava.png) |
+| ![Lights Out](docs/screenshots/WyrmGaze_3_lights_out.png) | ![The Wyrm's judgement](docs/screenshots/WyrmGaze_4_the_judgement.png) |
+
+*Concept renders made with the game's art pipeline. Real screenshots will replace them as milestones land.*
 
 **WyrmGaze** is a top-down, grid-based maze action game for the browser, drawn in pixel art. A broke adventurer goes hunting a thousand-year-old dragon for a princess's hand and a crown. He falls through the floor of its cave into a dungeon of mazes, and two crimson eyes follow his every step.
 
