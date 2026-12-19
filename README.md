@@ -59,7 +59,7 @@ This project is built to show real algorithms, not just to look good:
 |---|---|
 | Maze scoring | **Breadth-first search** for the shortest path; par = shortest + 20% |
 | Hunters | BFS wandering, line-of-sight-free detection by BFS distance, shout propagation, speed ramp with a cap, search state |
-| Lava | **Flood fill**, one tile per tick |
+| Lava | **Flood fill**, one ring every 400 ms |
 | The Wyrm | Adaptive difficulty: per-maze verdicts, a clamped hunter modifier and a cumulative mood score |
 | Simulation | **Fixed 60 Hz time step** with **seeded randomness**, so the same seed and inputs always replay the same run |
 | Fairness | An automated **maze validator** proves every maze is reachable, has a fair timer and stays winnable under every challenge |
@@ -78,15 +78,17 @@ The split is enforced, not just promised: the linter fails if any file in `core/
 
 ## How each system works
 
-> These systems are **planned**. Each one is marked with the milestone that builds it, and this section is updated as they land.
+> Each system is marked with the milestone that builds it. Shortest path, hunters and lava are **built** (Milestone 1); the judgement is still **planned**. This section is updated as they land.
 
-### Shortest path and par: breadth-first search *(planned, Milestone 1)*
+### Shortest path and par: breadth-first search *(built, Milestone 1)*
 
 The maze is a grid of tiles. BFS starts at the entrance and spreads outwards like a ripple: first every tile 1 step away, then every tile 2 steps away, and so on. The first ring that touches the exit tells you the **shortest path**. Walls stop the ripple; lava vents count as floor; enemies are ignored.
 
-**Par** is the shortest path plus 20%, rounded up: a 40-step maze has a par of 48. Both are computed when a maze loads and never typed by hand, so editing a maze can never leave a stale par behind.
+**Par** is the shortest path plus 20%, rounded up: a 40-step maze has a par of 48. Both are computed when a maze loads and never typed by hand, so editing a maze can never leave a stale par behind. The first cave, Mossy Entrance, has a shortest path of 50 and a par of 60.
 
-### Hunters: wander, shout, chase, search *(planned, Milestone 1)*
+The same BFS does most of the game's thinking: one ripple from the hero each tick tells every hunter how far away the hero is and which way to step to chase.
+
+### Hunters: wander, shout, chase, search *(built, Milestone 1)*
 
 Each hunter is a small state machine:
 
@@ -96,13 +98,17 @@ Each hunter is a small state machine:
 
 - **Wander:** pick a random tile, walk there by BFS, never turn straight back.
 - **Detect:** distance is measured in BFS steps, not a straight line, so hunters can't sense you through walls.
-- **Shout:** an "!" and an alert sound. Every hunter within about 8 tiles joins the chase.
+- **Shout:** an "!" and an alert sound. Every hunter within about 8 tiles joins the chase. Those 8 tiles are also counted in BFS steps from the shouter, so the sound follows the corridors. Hunters that join don't shout again, so one shout can't wake the whole cave.
 - **Chase:** starts at about 75% of your speed and ramps up to a cap of about 90%. One hunter can always be outrun; the danger is dead ends, pincers and packs.
-- Hunters never enter the 3-tile safe zone around the entrance.
+- Hunters never enter the 3-tile safe zone around the entrance, and can't see you while you stand in it.
 
-### The lava flood *(planned, Milestone 1)*
+### The lava flood *(built, Milestone 1)*
 
-When the clock hits zero, the vents open. On every lava tick, each floor tile touching lava becomes lava: a **flood fill** that grows one ring at a time. Touching lava ends the run; hunters flee it and burn if it reaches them.
+When the clock hits zero, the vents open. Every 400 ms, each floor tile touching lava becomes lava: a **flood fill** that grows one ring at a time. Touching lava ends the run; hunters flee it and burn if it reaches them.
+
+The exit never turns to lava, so a race to the exit can always be won. And if you reach the exit in the same instant a hunter touches you, you escape: ties go to the player.
+
+If a hunter catches you after the lava has reached the entry, you come back on the nearest tile that isn't lava (another BFS). If there's none, the lava gets you.
 
 To keep it fair, every maze must give at least `1.5 × par × step time + 3 s per hunter`, and the maze validator checks that automatically.
 
@@ -162,7 +168,7 @@ npm run build    # production build in dist/
 
 Every push to `main` is type-checked, linted, tested and deployed by GitHub Actions: **[play the latest build](https://suryansh-bhatnagar-53.github.io/WyrmGaze/)**.
 
-In the dev server only, the number keys 1–3 fake maze outcomes so every screen can be reached before the real rules exist. The deployed build doesn't have them.
+In the dev server only, the number keys 1–3 fake maze outcomes so every screen can be reached before the real rules exist, and 4 sets the maze timer to 5 seconds to test the lava. The deployed build doesn't have them.
 
 ## Controls
 
@@ -179,7 +185,7 @@ In the dev server only, the number keys 1–3 fake maze outcomes so every screen
 ## Roadmap
 
 - [x] **Milestone 0:** project skeleton, every screen as a placeholder, tests and auto-deploy
-- [ ] **Milestone 1:** vertical slice: one maze, one enemy type, the lava clock. *Is running and escaping fun?*
+- [x] **Milestone 1:** vertical slice: one maze, one enemy type, the lava clock. *Is running and escaping fun?*
 - [ ] **Milestone 2:** the full 6-maze run, verdicts and the Wyrm's mood
 - [ ] **Milestone 3:** all 8 caves and enemies, real art and audio, the full maze validator
 - [ ] **Milestone 4:** the Wyrm's judgement: challenges, the coin toss and Lava Rush

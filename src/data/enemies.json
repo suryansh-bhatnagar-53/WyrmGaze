@@ -1,0 +1,14 @@
+[
+  {
+    "id": "cave-bat",
+    "name": "Cave Bat",
+    "spriteKey": "cave-bat",
+    "wanderStepMs": 280,
+    "chaseStartPct": 75,
+    "chaseCapPct": 90,
+    "chaseRampPerSec": 3,
+    "detectRadius": 5,
+    "shoutRadius": 8,
+    "ability": null
+  }
+]

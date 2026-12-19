@@ -1,17 +1,20 @@
 import Phaser from 'phaser';
-import {
-  FINAL_TRIAL_MAZE_NUMBER,
-  FORGE_MAZE_NUMBER,
-  MAZES_PER_RUN,
-  type DeathCause,
-  type FinalTrialMode,
-} from '../../core/runShape';
+import enemies from '../../data/enemies.json';
+import environments from '../../data/environments.json';
+import mossyEntrance from '../../data/mazes/mossy-entrance.json';
+import { findById, loadMaze } from '../../core/maze';
+import { createMazeSim, secondsLeft, setTimeLeft, tick, type MazeSim, type SimEvent } from '../../core/mazeSim';
+import { FORGE_MAZE_NUMBER, type DeathCause, type FinalTrialMode } from '../../core/runShape';
+import { TICK_MS } from '../../core/tuning';
+import { playBeep } from '../audio/beeps';
 import { enableMuteKey } from '../audio/mute';
-import { COLORS, GAME_HEIGHT, GAME_WIDTH, HUD_HEIGHT, TILE_SIZE } from '../display';
+import { TILE_SIZE } from '../display';
 import { onAction } from '../input/actions';
-import { onDebugKey, showDebugHint } from '../input/debugKeys';
+import { createDebugReadout, onDebugKey, showDebugHint } from '../input/debugKeys';
+import { createMovementInput, type MovementInput } from '../input/movementInput';
+import { createActorView, type ActorView } from '../render/actorView';
+import { createMazeView, layoutFor, type MazeView } from '../render/mazeView';
 import { SceneKey } from '../sceneKeys';
-import { addText } from '../ui/text';
 import type { GameOverSceneData } from './GameOverScene';
 import type { HudSceneData } from './HudScene';
 import type { VerdictSceneData } from './VerdictScene';
@@ -23,18 +26,33 @@ export interface MazeSceneData {
   finalTrial?: FinalTrialMode;
 }
 
-/** The largest maze is 29×15 tiles; the placeholder frame shows that area. */
-const MAX_MAZE_COLUMNS = 29;
-const MAX_MAZE_ROWS = 15;
+/**
+ * Never run more than this much game time in one frame. After a long stall
+ * (a slow frame, a debugger pause) the maze slows down for a moment instead of
+ * jumping ahead several steps the player never saw.
+ */
+const MAX_CATCH_UP_MS = 100;
+/** How long the result stays on screen before the next one. */
+const END_DELAY_MS = 900;
 
 /**
- * One maze. In Milestone 0 it is a placeholder frame; Milestone 1 brings the
- * grid, the hero, the enemies and the lava clock. The HUD is a separate scene
- * drawn on top (see HudScene).
+ * One maze. The rules live in core/mazeSim.ts; this scene only feeds them
+ * input, runs them at a fixed 60 ticks a second, draws the result and plays
+ * beeps for the events they report. The HUD is a separate scene on top.
  */
 export class MazeScene extends Phaser.Scene {
   private mazeNumber = 1;
   private finalTrial: FinalTrialMode | undefined;
+  // Set in create(), which Phaser always runs before update().
+  private sim!: MazeSim;
+  private movement!: MovementInput;
+  private mazeView!: MazeView;
+  private actorView!: ActorView;
+  private showReadout: (text: string) => void = () => undefined;
+  /** Real time not yet turned into ticks. */
+  private accumulatorMs = 0;
+  /** True once the maze is decided and the next screen is on its way. */
+  private ending = false;
 
   constructor() {
     super(SceneKey.Maze);
@@ -43,51 +61,135 @@ export class MazeScene extends Phaser.Scene {
   init(data: MazeSceneData): void {
     this.mazeNumber = data.mazeNumber;
     this.finalTrial = data.finalTrial;
+    this.accumulatorMs = 0;
+    this.ending = false;
   }
 
   create(): void {
-    const caveName = placeholderCaveName(this.mazeNumber);
-    this.drawPlaceholderMaze(caveName);
+    // Milestone 1: every maze number plays Mossy Entrance. The run picks real caves in Milestone 2.
+    const maze = loadMaze(mossyEntrance);
+    const environment = findById(environments, maze.environmentId, 'environment');
+    const enemyType = findById(enemies, environment.enemyTypeId, 'enemy type');
+    this.sim = createMazeSim(maze, enemyType, chooseSeed(), maze.baseEnemyCount);
 
-    const hudData: HudSceneData = { mazeNumber: this.mazeNumber, caveName };
+    const layout = layoutFor(maze.grid);
+    this.mazeView = createMazeView(this, maze, environment, layout);
+    this.actorView = createActorView(this, this.sim, layout);
+    this.movement = createMovementInput(this);
+
+    const hudData: HudSceneData = { mazeNumber: this.mazeNumber, caveName: maze.name, sim: this.sim };
     this.scene.launch(SceneKey.Hud, hudData);
 
     onAction(this, 'pause', () => this.openPause());
     enableMuteKey(this);
+    // The dev readout sits on the maze's bottom wall row.
+    this.setUpDebugKeys(layout.top + (maze.grid.height - 1) * TILE_SIZE + 4);
+    this.listenToTheGame();
+  }
 
-    onDebugKey(this, 'ONE', () => this.clearMaze());
-    onDebugKey(this, 'TWO', () => this.endRun('burned'));
-    onDebugKey(this, 'THREE', () => this.endRun('caught'));
+  override update(_time: number, delta: number): void {
+    if (!this.ending) {
+      // The fixed time step: however fast the screen refreshes, the rules
+      // always advance in steps of exactly 1/60 s.
+      this.accumulatorMs += Math.min(delta, MAX_CATCH_UP_MS);
+      while (this.accumulatorMs >= TICK_MS && !this.ending) {
+        this.accumulatorMs -= TICK_MS;
+        this.handleEvents(tick(this.sim, this.movement.next()));
+      }
+    }
+    this.actorView.update(this.sim);
+    this.showReadout(this.readoutText());
+  }
 
-    // Hiding the browser tab pauses the game. The game's event emitter outlives
-    // this scene, so the listener must be removed when the scene shuts down.
+  private handleEvents(events: readonly SimEvent[]): void {
+    for (const event of events) {
+      switch (event.type) {
+        case 'shout':
+          playBeep(this, 'alert');
+          this.actorView.showShout(event.at);
+          break;
+        case 'lavaStarted':
+          playBeep(this, 'lava');
+          this.cameras.main.shake(300, 0.004);
+          this.mazeView.drawLava(this.sim.lava);
+          break;
+        case 'lavaSpread':
+          this.mazeView.drawLava(this.sim.lava);
+          break;
+        case 'hunterBurned':
+          playBeep(this, 'hunterBurned');
+          this.actorView.showBurn(event.hunterId);
+          break;
+        case 'heartLost':
+          // The last heart gets the death sound instead (the 'caught' event follows).
+          if (event.heartsLeft > 0) playBeep(this, 'heartLost');
+          this.cameras.main.shake(150, 0.01);
+          break;
+        case 'cleared':
+          playBeep(this, 'cleared');
+          this.cameras.main.flash(250, 255, 255, 255);
+          this.finish(() => this.clearMaze());
+          break;
+        case 'burned':
+          playBeep(this, 'death');
+          this.cameras.main.flash(400, 255, 120, 30);
+          this.finish(() => this.endRun('burned'));
+          break;
+        case 'caught':
+          playBeep(this, 'death');
+          this.cameras.main.flash(400, 200, 30, 50);
+          this.finish(() => this.endRun('caught'));
+          break;
+      }
+    }
+  }
+
+  /** Stops the rules and shows the next screen after a short pause. */
+  private finish(next: () => void): void {
+    this.ending = true;
+    this.time.delayedCall(END_DELAY_MS, next);
+  }
+
+  private setUpDebugKeys(readoutY: number): void {
+    showDebugHint(this, 38, '1 clear  2 burned  3 caught  4 lava in 5 s');
+    this.showReadout = createDebugReadout(this, 12, readoutY);
+    const unlessEnding = (action: () => void) => (): void => {
+      if (!this.ending) action();
+    };
+    onDebugKey(this, 'ONE', unlessEnding(() => this.clearMaze()));
+    onDebugKey(this, 'TWO', unlessEnding(() => this.endRun('burned')));
+    onDebugKey(this, 'THREE', unlessEnding(() => this.endRun('caught')));
+    onDebugKey(this, 'FOUR', () => setTimeLeft(this.sim, 5));
+  }
+
+  private readoutText(): string {
+    const sim = this.sim;
+    const lava = sim.lava.started ? `lava on, nearest ${sim.closestLava ?? '-'}` : `lava in ${secondsLeft(sim)} s`;
+    const trial = this.finalTrial ? `  trial: ${this.finalTrial === 'challenge' ? 'challenge' : 'Lava Rush'}` : '';
+    return `seed ${sim.seed}  shortest ${sim.maze.shortestPath}  par ${sim.maze.par}  ${lava}${trial}`;
+  }
+
+  /**
+   * Game-wide events. Their emitters outlive this scene, so every listener is
+   * removed when the scene shuts down.
+   */
+  private listenToTheGame(): void {
+    // Hiding the browser tab pauses the game.
     const onHidden = (): void => this.openPause();
+    // Keys released while the window has no focus, or while paused, never send
+    // a "key up" here, so forget every held key rather than walk on forever.
+    const forgetKeys = (): void => this.movement.clear();
+
     this.game.events.on(Phaser.Core.Events.HIDDEN, onHidden);
+    this.game.events.on(Phaser.Core.Events.BLUR, forgetKeys);
+    this.events.on(Phaser.Scenes.Events.RESUME, forgetKeys);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off(Phaser.Core.Events.HIDDEN, onHidden);
+      this.game.events.off(Phaser.Core.Events.BLUR, forgetKeys);
+      this.events.off(Phaser.Scenes.Events.RESUME, forgetKeys);
       // The HUD belongs to the maze, so it closes with it.
       this.scene.stop(SceneKey.Hud);
     });
-  }
-
-  private drawPlaceholderMaze(caveName: string): void {
-    const width = MAX_MAZE_COLUMNS * TILE_SIZE;
-    const height = MAX_MAZE_ROWS * TILE_SIZE;
-    const left = (GAME_WIDTH - width) / 2;
-    this.add.rectangle(left, HUD_HEIGHT, width, height, COLORS.panel).setOrigin(0).setStrokeStyle(1, COLORS.panelEdge);
-
-    const centerX = GAME_WIDTH / 2;
-    const centerY = HUD_HEIGHT + height / 2;
-    addText(this, centerX, centerY - 30, `MAZE ${this.mazeNumber}/${MAZES_PER_RUN}`, 'title', COLORS.crimsonText).setOrigin(0.5);
-    addText(this, centerX, centerY - 8, caveName, 'body', COLORS.highlight).setOrigin(0.5);
-    if (this.finalTrial) {
-      const trial = this.finalTrial === 'challenge' ? 'challenge' : 'Lava Rush';
-      addText(this, centerX, centerY + 8, `Final trial: ${trial}`).setOrigin(0.5);
-    }
-    addText(this, centerX, centerY + 26, 'The maze arrives in Milestone 1.', 'small', COLORS.dimText).setOrigin(0.5);
-
-    showDebugHint(this, GAME_HEIGHT - 34, '1 clear maze  2 burned  3 caught');
-    addText(this, centerX, GAME_HEIGHT - 20, 'Esc pause   M mute', 'small', COLORS.dimText).setOrigin(0.5);
   }
 
   private openPause(): void {
@@ -118,9 +220,16 @@ export class MazeScene extends Phaser.Scene {
   }
 }
 
-/** Mazes 1–4 are random caves (picked in Milestone 2); 5 and 6 are fixed. */
-function placeholderCaveName(mazeNumber: number): string {
-  if (mazeNumber === FORGE_MAZE_NUMBER) return 'Obsidian Forge';
-  if (mazeNumber === FINAL_TRIAL_MAZE_NUMBER) return "Wyrm's Antechamber";
-  return 'Random cave';
+/**
+ * The seed for this maze's randomness. Math.random() is fine here: only core/
+ * must be repeatable, and the seed is its input. In dev builds `?seed=123` in
+ * the address bar replays a seed: the hunters wander the same way until they
+ * first spot the hero (after that, the hero's own moves change what they do).
+ */
+function chooseSeed(): number {
+  if (import.meta.env.DEV) {
+    const fromUrl = Number(new URLSearchParams(window.location.search).get('seed'));
+    if (Number.isInteger(fromUrl) && fromUrl > 0) return fromUrl;
+  }
+  return Math.floor(Math.random() * 0xfffffffe) + 1;
 }

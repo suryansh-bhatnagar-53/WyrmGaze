@@ -70,6 +70,12 @@ It succeeds if a player finishes a run and immediately wants another.
 - Phaser treats any frame gap over 200 ms as a lost tab and reuses its last normal frame time, so in
   a hidden or throttled browser tab, game time runs far slower than real time. Judge timings in a
   visible tab.
+- `update()` is declared on `Phaser.Scene`, so a scene's `update` needs the `override` keyword
+  (`noImplicitOverride`).
+- Key-up events are lost while a scene is paused or the window has no focus. `MazeScene` forgets
+  all held keys on its `RESUME` event and on the game's `BLUR`, so the hero never walks on alone.
+- Web Audio beeps connect to `this.sound.destination` (the sound manager's master mute node), so
+  `M` mutes them like any other sound (`src/game/audio/beeps.ts`).
 
 ## 3. Commands
 
@@ -120,21 +126,40 @@ src/
   core/                       RULES ONLY, no Phaser (lint-enforced)
     math.ts                   clamp()
     runShape.ts               MAZES_PER_RUN, FORGE_MAZE_NUMBER, FINAL_TRIAL_MAZE_NUMBER, FinalTrialMode, DeathCause
-  data/mazes/                 <id>.json maze definitions (Milestone 1+)
+    tuning.ts                 every tunable number (section 9, "Tuning"); msToTicks()
+    grid.ts                   Point, Direction, tiles parsed from the text grid, neighbours (fixed order)
+    bfs.ts                    distancesFrom() (multi-source BFS), nextStepToward(), routeTo(), pathBetween()
+    random.ts                 seeded generator (mulberry32): one number of state
+    scoring.ts                parFor()
+    maze.ts                   MazeDef, Environment, loadMaze() (format checks + shortest path + par),
+                              validateMaze() (design rules), findById()
+    mover.ts                  from / to / progress movement shared by hero and hunters; currentTile()
+    player.ts                 the hero: MoveInput, one queued input, hold to repeat, turn buffering
+    enemy.ts                  EnemyType and the hunter state machine; recruitAround() (the shout)
+    lava.ts                   vents, one ring per spread, the exit never burns; lava distance map
+    mazeSim.ts                one maze: createMazeSim(), tick() -> events, collisions, hearts, timer
+  data/                       content as JSON (section 7)
+    mazes/mossy-entrance.json the only maze until Milestone 3
+    enemies.json              enemy types (Cave Bat only so far)
+    environments.json         caves (Mossy Entrance only so far)
   game/                       drawing, sound, input
     display.ts                480×270, TILE_SIZE, HUD_HEIGHT, placeholder COLORS, keepPixelPerfectZoom()
     pixelZoom.ts              pixelPerfectZoom(): zoom in whole device pixels (no Phaser, unit-tested)
     sceneKeys.ts              every scene name as a constant
-    scenes/                   one file per screen (17 scenes, section 6)
-    input/actions.ts          action -> key bindings; onAction(), createHeldCheck()
-    input/debugKeys.ts        dev-only number keys (section 8)
+    scenes/                   one file per screen (17 scenes, section 6); MazeScene runs the fixed step
+    input/actions.ts          action -> key bindings; onAction(), onActionHold(), createHeldCheck()
+    input/movementInput.ts    key events -> one MoveInput per tick (presses + held keys, newest first)
+    input/debugKeys.ts        dev-only number keys and the dev readout (section 8)
+    render/mazeView.ts        layoutFor(), tiles and lava as placeholder blocks in the cave palette
+    render/actorView.ts       hero and hunter boxes, "!" / "?" marks, noise ring, burn flash
     audio/mute.ts             M toggles global mute; keeps its own muted flag (Phaser's getter lags)
+    audio/beeps.ts            placeholder Web Audio beeps (alert, heart lost, lava, burn, clear, death)
     ui/text.ts                addText() with the placeholder font
     ui/placeholder.ts         drawPlaceholder(), drawDimLayer()
     ui/menu.ts                createTextButton(), createMenu() (keyboard + mouse)
     ui/card.ts                createCard(): the challenge / Lava Rush card layout
-    render/, storage/         empty until later milestones
-tests/core/                   Vitest unit tests for core/
+    storage/                  empty until Milestone 5
+tests/core/                   Vitest unit tests for core/ (testMazes.ts: shared helpers, not a test)
 tests/game/                   unit tests for pure game/ helpers (only files with no Phaser import)
 tools/                        maze text -> JSON converter; the Python art pipeline later
 private/                      git-ignored: never committed
@@ -178,7 +203,11 @@ grid: string[]          // one string per row: '#' wall  '.' floor  'S' start  '
 spawnSlots: { id, x, y }[]   // ordered; length = 2 × baseEnemyCount; the Wyrm's modifier takes the first N
 ```
 - **Environment:** `id, name, palette, musicKey, ambienceKey, enemyTypeId`
+  (`palette` is `{ wall, floor, accent }` as `"#rrggbb"` strings: the placeholder colours)
 - **EnemyType:** `id, name, spriteKey, wanderStepMs, chaseStartPct, chaseCapPct, chaseRampPerSec, detectRadius, shoutRadius, ability`
+  (percentages as whole numbers: `75` = 75% of the hero's speed; `chaseRampPerSec` in percentage
+  points per second; radii in BFS steps; `ability` is `null` for none)
+- **Spawn slot ids** are short strings (`"a"`, `"b"`...); a spawn slot must be a `.` floor tile.
 - **ChallengeDef:** `id, name, description, params, inMvp`
 - **SaveData** (in `localStorage`, behind the storage adapter):
   `version, chapterReached, chaptersCompleted[], introSeen, settings`.
@@ -202,11 +231,17 @@ and the code is dropped from the bundle, so players can't skip mazes. Implemente
 | Maze | 1 | clear the maze (mazes 1–4 -> Verdict, 5 -> Judgement, 6 -> Chapter 1 complete) |
 | Maze | 2 | die: BURNED |
 | Maze | 3 | die: CAUGHT |
+| Maze | 4 | set the maze timer to 5 s, to playtest the lava without waiting (ignored once lava is out) |
 | Judgement | 1 / 2 / 3 | impressed (challenge card) / bored (Lava Rush card) / coin toss |
 | CoinToss | 1 / 2 | eye sigil (challenge card) / flame sigil (Lava Rush card) |
 
-Remove each one when the real rule replaces it (Maze in Milestone 1–2, Judgement and CoinToss in
-Milestone 4).
+Remove each one when the real rule replaces it (Maze 1–3 in Milestone 2, Judgement and CoinToss in
+Milestone 4). Key 4 stays as a tuning tool.
+
+Also dev-only, in the maze: a green readout on the bottom wall row (seed, shortest, par, seconds to
+lava, then the closest the lava has come to the hero in BFS steps), and `?seed=123` in the address
+bar to replay a seed. A seed replays the hunters' wandering exactly until they first spot the hero;
+after that the hero's own moves change what they do.
 
 ## 9. Game rules (test every rule that can be tested)
 
@@ -220,10 +255,23 @@ run. Clearing the final trial shows **Chapter 1 complete**.
 - Holding a key repeats the move after a short cooldown.
 - Only **one queued input**, so inputs can't skip tiles. Walls block.
 - Step time is a tunable constant; start at about **140 ms per tile**.
+- A tap moves exactly one tile. Holding a key repeats after **180 ms**, then walks continuously.
+  The newest press replaces the queued one. Pressing into a wall does nothing and costs no step.
+- **Turn buffering:** at the end of each step the hero tries the queued press, then every held
+  direction, newest first. Hold the new direction early and the hero turns at the first opening.
+- A step is **counted when it starts**. A mover (hero or hunter) **counts as standing on a tile
+  once it is more than halfway into it**; lava, the exit and the safe zone all use that tile.
 
 **Hearts and death:**
 - 3 hearts. Touching an enemy costs 1 heart and sends the player back to the maze entry with
   **1.5 s of invulnerability**. The timer keeps running.
+- **Respawn and lava:** if the entry is not lava, the player comes back at the entry. If it is,
+  the player comes back on the **nearest tile that isn't lava**, found by BFS from the entry over
+  lava-free tiles, ties broken by the fixed neighbour order (up, right, down, left), still with
+  1.5 s of invulnerability. **If no lava-free tile is reachable, the catch ends the run as
+  BURNED.** Because the search never steps onto lava, the answer is always the entry or a tile
+  next to it. Losing the last heart is still CAUGHT, wherever the lava is. Tested in
+  `tests/core/mazeSim.test.ts` ("respawning after a catch").
 - 0 hearts means game over (CAUGHT). **Touching lava ends the run immediately** (BURNED), however
   many hearts are left.
 - **Steps keep counting after being caught.** Walking back from the entry is part of the cost of
@@ -241,10 +289,51 @@ run. Clearing the final trial shows **Chapter 1 complete**.
 - If the player is out of range for ~3 s, chasers search the last-seen tile, then go back to
   wandering.
 - Enemies flee lava and **burn if it reaches them**. Nothing ever stands on lava.
+- How Milestone 1 builds these (`core/enemy.ts`):
+  - One BFS from the hero each tick, over tiles hunters may enter (not walls, lava or the safe
+    zone), gives every hunter its detection distance and its next chase step. A hero standing in
+    the safe zone can't be reached, so **hunters can't see a hero in the safe zone**.
+  - **The shout radius is measured in BFS steps from the shouting hunter**, through open tiles
+    (walls block), so sound follows the corridors. Shouting is a 0.4 s pause. Wandering or
+    searching hunters in range join the chase at once; **recruits don't shout again**.
+  - Wanderers pick random destinations (seeded), never within 3 BFS steps of the exit, and never
+    turn straight back except out of a dead end.
+  - A chaser that is more than 10 BFS steps away (or can't reach the hero) for 3 s goes to search
+    the last-seen tile, then wanders. Lava within 4 steps makes a hunter step away from it first.
+  - **Touching** = drawn positions less than 0.5 tile apart (Manhattan). This also catches a
+    head-on pass. Hunters may share a tile.
 
 **Timer and lava:** when the timer reaches 0, lava vents (`V` tiles) open and lava **spreads one
 tile at a time** by flood fill.
 - Fairness rule: `timeLimit ≥ 1.5 × par × stepTime + 3 s per active enemy`.
+- "One tile at a time" means one ring every **400 ms**: every tile touching lava catches, so the
+  front moves one tile along every corridor at once.
+- **The exit tile never becomes lava**, so a race to the exit can always be won.
+
+**One tick (1/60 s), always in this order** (`core/mazeSim.ts`):
+1. the hero moves
+2. the timer counts down; at 0 the vents open
+3. the lava spreads
+4. the hunters decide and move
+5. collisions: **lava first** (the hero burns: BURNED; hunters on lava burn), **then the exit**
+   (cleared), **then hunters** (a heart and a lava-safe respawn, or CAUGHT on the last one, or
+   BURNED if no lava-free respawn tile is reachable)
+
+- **A tie goes to the player:** reaching the exit in the same tick a hunter touches the hero counts
+  as cleared (Chapter 1 is meant to be easy). Because the exit never becomes lava, lava and the
+  exit can never both apply; lava being first decides lava against a hunter's touch (BURNED, no
+  heart lost).
+
+**Tuning** (Milestone 1 starting values; all in `core/tuning.ts` or `data/enemies.json`):
+
+| Number | Value |
+|---|---|
+| Hero step / hold repeat / invulnerability | 140 ms / 180 ms / 1.5 s |
+| Safe zone / spawn distance / exit avoid (BFS steps) | 3 / ≥ 10 / 3 |
+| Shout pause / lose radius / lose time | 0.4 s / 10 steps / 3 s |
+| Lava spread / hunter flee distance | 400 ms per ring / 4 steps |
+| Cave Bat | wander 280 ms per tile; chase 75% → 90% at +3%/s; detect 5; shout 8 |
+| Mossy Entrance | 29×15, 2 hunters (4 slots), shortest 50, par 60, 60 s (fair minimum at 4 hunters: 24.6 s) |
 
 **Scoring a maze:**
 - `shortestPath` = BFS from S to X. Walls block; vents count as floor; enemies are ignored.
@@ -307,6 +396,20 @@ Rules settled after the original brief, with the date they were decided:
 - **2026-12-19, steps after being caught:** they keep counting; the walk back is part of the cost.
 - **2026-12-19, minimum maze length:** the validator requires `shortestPath >= 20`, so every
   verdict row stays distinct (with shorter paths the +2 row could reach par itself).
+- **2026-12-19, the exit and ties (Milestone 1):** the exit tile never becomes lava. Reaching the
+  exit in the same tick a hunter touches the hero counts as cleared. Lava stays first in the
+  collision order. Both rules are tested in `tests/core/mazeSim.test.ts`.
+- **2026-12-19, shout radius:** measured in BFS steps from the shouting hunter, not straight-line
+  distance, so sound follows the corridors (tested in `tests/core/enemy.test.ts`).
+- **2026-12-19, dev key 4:** sets the maze timer to 5 s, to playtest the lava (section 8).
+- **2026-12-19, respawn into lava (Milestone 1 fix):** a caught hero comes back at the entry if it
+  isn't lava, else on the nearest lava-free tile (BFS from the entry over lava-free tiles, ties
+  in neighbour order), with the usual 1.5 s of invulnerability. If none is reachable, the catch
+  ends the run as BURNED (events: heart lost, then burned). Before this fix, a catch after lava
+  reached the entry respawned the hero straight into lava.
+- **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
+  and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
+  dev keys 1–3 stay until Milestone 2.
 
 ## 10. Art and audio
 
@@ -330,7 +433,7 @@ other 9 challenges and the other 5 enemy abilities.
 | # | Milestone | Status |
 |---|---|---|
 | 0 | **Skeleton:** Vite + TS + Phaser 4, folder layout, every screen as a placeholder scene linked like the flow, Vitest sample test, ESLint, CLAUDE.md, README, GitHub Actions build + test + Pages deploy | Done (2026-12-19) |
-| 1 | **Vertical slice:** one maze + loader, BFS shortest path and par with tests, movement with one queued input, one enemy type (wander, detect, shout, chase with ramp and cap, search, safe zone), timer, lava flood fill that kills everyone, hearts + respawn invulnerability, HUD with tracking eyes, placeholder boxes and beeps. **Gate:** playtest "is running and escaping fun?" | Not started |
+| 1 | **Vertical slice:** one maze + loader, BFS shortest path and par with tests, movement with one queued input, one enemy type (wander, detect, shout, chase with ramp and cap, search, safe zone), timer, lava flood fill that kills everyone, hearts + respawn invulnerability, HUD with tracking eyes, placeholder boxes and beeps. **Gate:** playtest "is running and escaping fun?" | Done (2026-12-19); playtest gate in progress |
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Not started |
 | 3 | **Content:** all 8 mazes and 8 enemy types from data, the full validator as tests, real atlases and audio, music per cave with fades, ambience and effects | Not started |
 | 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Not started |

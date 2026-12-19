@@ -52,8 +52,32 @@ export function onAction(scene: Phaser.Scene, action: Action, handler: () => voi
 }
 
 /**
+ * Calls `onPress` when a key bound to `action` goes down (OS key repeat
+ * ignored), and `onRelease` once no key bound to it is held any more. With
+ * two keys per action (arrow + WASD), releasing one while the other is still
+ * down doesn't count as a release. Used for movement (input/movementInput.ts).
+ */
+export function onActionHold(scene: Phaser.Scene, action: Action, onPress: () => void, onRelease: () => void): void {
+  const keyboard = scene.input.keyboard;
+  if (!keyboard) return;
+
+  const keysDown = new Set<string>();
+  for (const keyName of BINDINGS[action]) {
+    keyboard.on(`keydown-${keyName}`, (event: KeyboardEvent) => {
+      if (event.repeat) return;
+      keysDown.add(keyName);
+      onPress();
+    });
+    keyboard.on(`keyup-${keyName}`, () => {
+      keysDown.delete(keyName);
+      if (keysDown.size === 0) onRelease();
+    });
+  }
+}
+
+/**
  * Returns a function that says whether `action` is held down right now.
- * Used for "hold Space to skip" now, and for held-key movement in Milestone 1.
+ * Used for "hold Space to skip".
  */
 export function createHeldCheck(scene: Phaser.Scene, action: Action): () => boolean {
   const keyboard = scene.input.keyboard;

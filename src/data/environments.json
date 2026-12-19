@@ -1,0 +1,10 @@
+[
+  {
+    "id": "mossy-entrance",
+    "name": "Mossy Entrance",
+    "palette": { "wall": "#33402b", "floor": "#15190f", "accent": "#7fb35a" },
+    "musicKey": "music-mossy-entrance",
+    "ambienceKey": "ambience-dripping",
+    "enemyTypeId": "cave-bat"
+  }
+]
