@@ -1,0 +1,94 @@
+import Phaser from 'phaser';
+import { COLORS } from '../display';
+import { onAction } from '../input/actions';
+import { addText } from './text';
+
+/**
+ * A text button for the mouse. Keyboard shortcuts for it are added by the
+ * scene with onAction, so the label should name the key, e.g. "Ready (Enter)".
+ */
+export function createTextButton(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  label: string,
+  onClick: () => void,
+): Phaser.GameObjects.Text {
+  const button = addText(scene, x, y, label).setOrigin(0.5);
+  button.setInteractive({ useHandCursor: true });
+  button.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => button.setColor(COLORS.highlight));
+  button.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => button.setColor(COLORS.text));
+  // Pointer *up*, not down: on touch screens the browser only allows full
+  // screen (an Options setting) from pointer up, so every button uses it.
+  button.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, onClick);
+  return button;
+}
+
+export interface MenuItem {
+  label: string;
+  onSelect: () => void;
+  /** false draws the item greyed out and skips it (e.g. Continue with no save). */
+  enabled?: boolean;
+}
+
+/**
+ * A vertical menu. Up/Down (or W/S) move the cursor, Enter picks, and the
+ * mouse can hover and click. Returns the text objects so a scene can hide them.
+ */
+export function createMenu(
+  scene: Phaser.Scene,
+  centerX: number,
+  topY: number,
+  items: readonly MenuItem[],
+  spacing = 16,
+): Phaser.GameObjects.Text[] {
+  const isEnabled = (index: number): boolean => items[index]?.enabled !== false;
+
+  // Start on the first item that can be picked.
+  let selected = items.findIndex((_, index) => isEnabled(index));
+
+  const texts = items.map((item, index) => {
+    const text = addText(scene, centerX, topY + index * spacing, item.label).setOrigin(0.5);
+    if (isEnabled(index)) {
+      text.setInteractive({ useHandCursor: true });
+      text.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => {
+        selected = index;
+        redraw();
+      });
+      text.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => item.onSelect());
+    }
+    return text;
+  });
+
+  function redraw(): void {
+    texts.forEach((text, index) => {
+      const label = items[index]?.label ?? '';
+      if (!isEnabled(index)) {
+        text.setText(label).setColor(COLORS.disabledText);
+      } else if (index === selected) {
+        text.setText(`> ${label} <`).setColor(COLORS.highlight);
+      } else {
+        text.setText(label).setColor(COLORS.text);
+      }
+    });
+  }
+
+  // Move to the next enabled item in `direction`, wrapping round the ends.
+  function step(direction: 1 | -1): void {
+    for (let distance = 1; distance <= items.length; distance++) {
+      const index = (selected + direction * distance + items.length) % items.length;
+      if (isEnabled(index)) {
+        selected = index;
+        break;
+      }
+    }
+    redraw();
+  }
+
+  onAction(scene, 'moveUp', () => step(-1));
+  onAction(scene, 'moveDown', () => step(1));
+  onAction(scene, 'confirm', () => items[selected]?.onSelect());
+
+  redraw();
+  return texts;
+}

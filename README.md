@@ -67,6 +67,52 @@ The game rules live in plain TypeScript with no engine code, so they are unit-te
  tests/ ──► core/ + the maze validator
 ```
 
+The split is enforced, not just promised: the linter fails if any file in `core/` imports Phaser or calls `Math.random()`.
+
+## How each system works
+
+> These systems are **planned**. Each one is marked with the milestone that builds it, and this section is updated as they land.
+
+### Shortest path and par: breadth-first search *(planned, Milestone 1)*
+
+The maze is a grid of tiles. BFS starts at the entrance and spreads outwards like a ripple: first every tile 1 step away, then every tile 2 steps away, and so on. The first ring that touches the exit tells you the **shortest path**. Walls stop the ripple; lava vents count as floor; enemies are ignored.
+
+**Par** is the shortest path plus 20%, rounded up: a 40-step maze has a par of 48. Both are computed when a maze loads and never typed by hand, so editing a maze can never leave a stale par behind.
+
+### Hunters: wander, shout, chase, search *(planned, Milestone 1)*
+
+Each hunter is a small state machine:
+
+```
+ wander ──(hero within N steps)──► shout ──► chase ──(hero gone ~3 s)──► search last-seen tile ──► wander
+```
+
+- **Wander:** pick a random tile, walk there by BFS, never turn straight back.
+- **Detect:** distance is measured in BFS steps, not a straight line, so hunters can't sense you through walls.
+- **Shout:** an "!" and an alert sound. Every hunter within about 8 tiles joins the chase.
+- **Chase:** starts at about 75% of your speed and ramps up to a cap of about 90%. One hunter can always be outrun; the danger is dead ends, pincers and packs.
+- Hunters never enter the 3-tile safe zone around the entrance.
+
+### The lava flood *(planned, Milestone 1)*
+
+When the clock hits zero, the vents open. On every lava tick, each floor tile touching lava becomes lava: a **flood fill** that grows one ring at a time. Touching lava ends the run; hunters flee it and burn if it reaches them.
+
+To keep it fair, every maze must give at least `1.5 × par × step time + 3 s per hunter`, and the maze validator checks that automatically.
+
+### The Wyrm's judgement *(planned, Milestones 2 and 4)*
+
+After each maze, the Wyrm compares your steps with the shortest path:
+
+| Your steps | Hunters next maze |
+|---|---|
+| exactly the shortest path | +3 |
+| within about 5% of it | +2 |
+| under par | +1 |
+| par to 1.5 × par | ±0 |
+| worse than 1.5 × par | −1 |
+
+The changes add up across the run, but the hunter count always stays between 1 and twice the maze's base. The five verdicts also add up to the Wyrm's **mood** (−5 to +15): **+8 or more** and it sets a challenge, **−3 or less** and it starts a Lava Rush, anything in between and it flips a coin.
+
 ## Tech stack
 
 | Part | Choice |
@@ -89,20 +135,27 @@ wyrmgaze/
   public/assets/   sprite atlases, music and sound effects, intro video
   tools/           asset pipeline and maze converter
   tests/           unit tests for core/ and the maze validator
+  .github/         the workflow that tests and deploys every push to main
+  docs/            screenshots for this README
 ```
 
 ## Getting started
 
-You need a current LTS release of [Node.js](https://nodejs.org/).
+You need a current LTS release of [Node.js](https://nodejs.org/) (22.12 or newer).
 
 ```bash
 git clone https://github.com/suryansh-bhatnagar-53/wyrmgaze.git
 cd wyrmgaze
 npm install
 npm run dev      # play at http://localhost:5173
+npm run check    # type-check + lint + tests
 npm test         # rules + maze validator
 npm run build    # production build in dist/
 ```
+
+Every push to `main` is type-checked, linted, tested and deployed by GitHub Actions: **[play the latest build](https://suryansh-bhatnagar-53.github.io/WyrmGaze/)**.
+
+In the dev server only, the number keys 1–3 fake maze outcomes so every screen can be reached before the real rules exist. The deployed build doesn't have them.
 
 ## Controls
 
@@ -114,10 +167,11 @@ npm run build    # production build in dist/
 | R | Replay a challenge demo |
 | M | Mute |
 | Hold Space | Skip the intro |
+| Mouse | Click any menu item |
 
 ## Roadmap
 
-- [ ] **Milestone 0:** project skeleton, every screen as a placeholder, tests and auto-deploy
+- [x] **Milestone 0:** project skeleton, every screen as a placeholder, tests and auto-deploy
 - [ ] **Milestone 1:** vertical slice: one maze, one enemy type, the lava clock. *Is running and escaping fun?*
 - [ ] **Milestone 2:** the full 6-maze run, verdicts and the Wyrm's mood
 - [ ] **Milestone 3:** all 8 caves and enemies, real art and audio, the full maze validator
@@ -137,4 +191,6 @@ All pixel art, the intro cutscene, the original soundtrack (one track per cave) 
 
 ## License
 
-To be added.
+The source code is released under the [MIT License](LICENSE).
+
+The art, music and sound in `public/assets/` are © Suryansh Bhatnagar, all rights reserved.

@@ -1,0 +1,60 @@
+import Phaser from 'phaser';
+import { COLORS, currentPixelZoom, GAME_HEIGHT, GAME_WIDTH, keepPixelPerfectZoom } from './game/display';
+import { BootScene } from './game/scenes/BootScene';
+import { ChallengeCardScene } from './game/scenes/ChallengeCardScene';
+import { ChapterCompleteScene } from './game/scenes/ChapterCompleteScene';
+import { CoinTossScene } from './game/scenes/CoinTossScene';
+import { DisclaimerScene } from './game/scenes/DisclaimerScene';
+import { GameOverScene } from './game/scenes/GameOverScene';
+import { HudScene } from './game/scenes/HudScene';
+import { IntroScene } from './game/scenes/IntroScene';
+import { JudgementScene } from './game/scenes/JudgementScene';
+import { LavaRushCardScene } from './game/scenes/LavaRushCardScene';
+import { LogoScene } from './game/scenes/LogoScene';
+import { MazeScene } from './game/scenes/MazeScene';
+import { OptionsScene } from './game/scenes/OptionsScene';
+import { PauseScene } from './game/scenes/PauseScene';
+import { ThanksScene } from './game/scenes/ThanksScene';
+import { TitleScene } from './game/scenes/TitleScene';
+import { VerdictScene } from './game/scenes/VerdictScene';
+
+const game = new Phaser.Game({
+  type: Phaser.AUTO,
+  backgroundColor: COLORS.background,
+  // Turns off smoothing so scaled-up pixels stay sharp squares.
+  pixelArt: true,
+  scale: {
+    parent: 'game',
+    // NONE + our own zoom: draw at 480×270, then scale so each game pixel is a
+    // whole number of real screen pixels. (FIT would allow 2.7× and make
+    // pixels uneven; see src/game/pixelZoom.ts.)
+    mode: Phaser.Scale.NONE,
+    zoom: currentPixelZoom(),
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+    width: GAME_WIDTH,
+    height: GAME_HEIGHT,
+  },
+  // The first scene listed starts first. Scenes are drawn in this order, so
+  // Hud comes after Maze, and the overlays (Pause, Options) come last, on top.
+  scene: [
+    BootScene,
+    LogoScene,
+    DisclaimerScene,
+    TitleScene,
+    IntroScene,
+    MazeScene,
+    HudScene,
+    VerdictScene,
+    JudgementScene,
+    CoinTossScene,
+    ChallengeCardScene,
+    LavaRushCardScene,
+    GameOverScene,
+    ChapterCompleteScene,
+    ThanksScene,
+    PauseScene,
+    OptionsScene,
+  ],
+});
+
+keepPixelPerfectZoom(game);

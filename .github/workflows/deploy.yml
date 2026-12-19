@@ -1,0 +1,56 @@
+# Build, test and deploy the game to GitHub Pages.
+# Runs on every push to main, and can be started by hand from the Actions tab.
+#
+# One-time setup on GitHub (after the first push):
+#   Settings -> Pages -> Build and deployment -> Source: GitHub Actions
+name: Build, test and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# If two pushes land close together, let the running deploy finish, then deploy the newest.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # npm ci installs exactly what package-lock.json lists, so CI matches local.
+      - run: npm ci
+
+      # Separate steps so the log shows which check failed.
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    # Only this job may publish to Pages; id-token lets it prove it is this repo's workflow.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

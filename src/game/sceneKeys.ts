@@ -1,0 +1,26 @@
+/**
+ * Every scene's name, in one place. Scenes start each other with these
+ * constants instead of typing strings, so a typo is a type error, not a
+ * silent "scene not found" at runtime.
+ */
+export const SceneKey = {
+  Boot: 'Boot',
+  Logo: 'Logo',
+  Disclaimer: 'Disclaimer',
+  Title: 'Title',
+  Intro: 'Intro',
+  Maze: 'Maze',
+  Hud: 'Hud',
+  Verdict: 'Verdict',
+  Judgement: 'Judgement',
+  CoinToss: 'CoinToss',
+  ChallengeCard: 'ChallengeCard',
+  LavaRushCard: 'LavaRushCard',
+  GameOver: 'GameOver',
+  ChapterComplete: 'ChapterComplete',
+  Thanks: 'Thanks',
+  Pause: 'Pause',
+  Options: 'Options',
+} as const;
+
+export type SceneKey = (typeof SceneKey)[keyof typeof SceneKey];
