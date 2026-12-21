@@ -451,6 +451,18 @@ Rules settled after the original brief, with the date they were decided:
 - **2026-12-21, dev end-screen line:** end screens show the whole attempt on one dev-only line
   (result, hearts, time left, steps, then the maze readout), C copies it (section 8). The "z"
   cooling-down mark stays as a placeholder; its final look is decided in Milestone 5.
+- **2026-12-21, Milestone 1 gate passed:** running and escaping is fun. Playtest attempts 2–5,
+  all on Mossy Entrance (shortest 50, par 60):
+  - `BURNED   hearts 2  time left 00:00  steps 34  lava at 01:00`
+  - `CLEARED  hearts 3  time left 00:52  steps 50` (perfect run)
+  - `CAUGHT   hearts 0  time left 00:45  steps 83` (catches were deliberate, to test the cooldown)
+  - `CLEARED  hearts 3  time left 00:49  steps 70`
+
+  Seen in play: hunters forget the hero once he gets far enough away, a shout pulls in nearby
+  hunters, patrolling looks natural, and after a catch the hunter pauses on that tile, then
+  wanders off. The chase rules are kept as they are. Timer length not tuned yet: every attempt
+  used the same memorised maze, so clears took 8–11 s of 60 s. Time limits get set per maze in
+  Milestone 3 using the fairness rule. Tagged `v0.1-slice` (local tag).
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -477,7 +489,7 @@ other 9 challenges and the other 5 enemy abilities.
 | # | Milestone | Status |
 |---|---|---|
 | 0 | **Skeleton:** Vite + TS + Phaser 4, folder layout, every screen as a placeholder scene linked like the flow, Vitest sample test, ESLint, CLAUDE.md, README, GitHub Actions build + test + Pages deploy | Done (2026-12-19) |
-| 1 | **Vertical slice:** one maze + loader, BFS shortest path and par with tests, movement with one queued input, one enemy type (wander, detect, shout, chase with ramp and cap, search, safe zone), timer, lava flood fill that kills everyone, hearts + respawn invulnerability, HUD with tracking eyes, placeholder boxes and beeps. **Gate:** playtest "is running and escaping fun?" | Done (2026-12-19); playtest gate in progress |
+| 1 | **Vertical slice:** one maze + loader, BFS shortest path and par with tests, movement with one queued input, one enemy type (wander, detect, shout, chase with ramp and cap, search, safe zone), timer, lava flood fill that kills everyone, hearts + respawn invulnerability, HUD with tracking eyes, placeholder boxes and beeps. **Gate:** playtest "is running and escaping fun?" | Done (2026-12-19); gate passed 2026-12-21, tag `v0.1-slice` |
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Not started |
 | 3 | **Content:** all 8 mazes and 8 enemy types from data, the full validator as tests, real atlases and audio, music per cave with fades, ambience and effects | Not started |
 | 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Not started |
