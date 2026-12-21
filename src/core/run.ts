@@ -53,7 +53,7 @@ export interface RunState {
  * Mazes 1–4: two Easy then two Medium, picked at random from the pool, each
  * pair in a random order, no repeats. Maze 5 is the Forge (the "hard" maze),
  * maze 6 the Antechamber (the "final" maze). Returns null if the pool can't
- * make a full run (Milestone 2 has only one maze).
+ * make a full run.
  */
 export function planRunOrder(pool: readonly PoolMaze[], random: Random): string[] | null {
   const idsOf = (difficulty: Difficulty): string[] => pool.filter((maze) => maze.difficulty === difficulty).map((maze) => maze.id);

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import enemies from '../../src/data/enemies.json';
-import environments from '../../src/data/environments.json';
-import mossyEntrance from '../../src/data/mazes/mossy-entrance.json';
+import type { Terrain } from '../../src/core/grid';
 import { loadMaze, minimumFairTimeSec, validateMaze, type MazeDef } from '../../src/core/maze';
 import { parFor } from '../../src/core/scoring';
 import { MIN_SHORTEST_PATH } from '../../src/core/tuning';
 
-// Every maze file, found automatically, so mazes added in Milestone 3 are checked too.
-const mazeFiles = import.meta.glob<MazeDef>('../../src/data/mazes/*.json', { eager: true, import: 'default' });
+// The real maze files are checked in tests/game/content.test.ts. This file
+// tests the loader and the validator itself: every rule is broken on purpose
+// in a small maze to prove it fires, and left alone in another to prove it
+// stays quiet.
 
 /** A valid small maze to break in different ways. */
 function sampleDef(changes: Partial<MazeDef> = {}): MazeDef {
@@ -26,6 +26,34 @@ function sampleDef(changes: Partial<MazeDef> = {}): MazeDef {
     ...changes,
   };
 }
+
+/** The validator's problems for a sample maze (land hunters unless told otherwise). */
+function problemsFor(changes: Partial<MazeDef>, movesOn: Terrain = 'land'): string[] {
+  return validateMaze(loadMaze(sampleDef(changes)), movesOn);
+}
+
+/** Copies the rows with some tiles changed: [x, y, character]. */
+function withTiles(rows: readonly string[], changes: ReadonlyArray<readonly [number, number, string]>): string[] {
+  const out = [...rows];
+  for (const [x, y, char] of changes) {
+    const row = out[y] ?? '';
+    out[y] = row.slice(0, x) + char + row.slice(x + 1);
+  }
+  return out;
+}
+
+/** A 29 × 15 open room: walls round the edge, S at (1, 1), X at (27, 13). */
+const ROOM = withTiles(
+  Array.from({ length: 15 }, (_, y) => (y === 0 || y === 14 ? '#'.repeat(29) : `#${'.'.repeat(27)}#`)),
+  [
+    [1, 1, 'S'],
+    [27, 13, 'X'],
+  ],
+);
+const ROOM_SLOTS = [
+  { id: 'a', x: 20, y: 7 },
+  { id: 'b', x: 14, y: 10 },
+];
 
 describe('parFor', () => {
   it('adds 20% of the shortest path, rounded up', () => {
@@ -60,6 +88,11 @@ describe('loadMaze', () => {
     expect(maze.par).toBe(5);
   });
 
+  it('counts water as floor for the shortest path, and accepts a spawn slot on water', () => {
+    const maze = loadMaze(sampleDef({ grid: ['#######', '#S.~.X#', '#######'], spawnSlots: [{ id: 'a', x: 3, y: 1 }, { id: 'b', x: 4, y: 1 }] }));
+    expect(maze.shortestPath).toBe(4);
+  });
+
   it.each([
     ['an unknown difficulty', { difficulty: 'nightmare' }, /unknown difficulty/],
     ['no S', { grid: ['#######', '#....X#', '#######'] }, /exactly one S, found 0/],
@@ -77,7 +110,7 @@ describe('loadMaze', () => {
           { id: 'b', x: 3, y: 0 },
         ],
       },
-      /spawn slot 'b' .* not on a floor tile/,
+      /spawn slot 'b' .* not on a floor or water tile/,
     ],
     ['no time', { timeLimitSec: 0 }, /timeLimitSec/],
     ['no enemies', { baseEnemyCount: 0 }, /baseEnemyCount/],
@@ -90,19 +123,42 @@ describe('loadMaze', () => {
   });
 });
 
-describe('validateMaze', () => {
-  it(`flags a shortest path under ${MIN_SHORTEST_PATH}`, () => {
-    expect(validateMaze(loadMaze(sampleDef()))).toContainEqual(expect.stringMatching(/shortest path is 4/));
+describe('validateMaze: size and reachability', () => {
+  it('wants every maze to be 29 × 15', () => {
+    expect(problemsFor({})).toContainEqual(expect.stringMatching(/7 × 3 tiles; every maze must be 29 × 15/));
+    expect(problemsFor({ grid: ROOM, spawnSlots: ROOM_SLOTS })).not.toContainEqual(expect.stringMatching(/29 × 15/));
   });
 
-  it('flags spawn slots too close to the start', () => {
-    expect(validateMaze(loadMaze(sampleDef()))).toContainEqual(expect.stringMatching(/spawn slot 'a' is 2 steps/));
+  it('flags an open tile that S can never reach (a sealed-off pocket)', () => {
+    const pocket = withTiles(ROOM, [
+      [4, 5, '#'],
+      [6, 5, '#'],
+      [5, 4, '#'],
+      [5, 6, '#'],
+    ]);
+    expect(problemsFor({ grid: pocket, spawnSlots: ROOM_SLOTS })).toContainEqual(
+      expect.stringMatching(/open tile at \(5, 5\) can't be reached from S/),
+    );
+    expect(problemsFor({ grid: ROOM, spawnSlots: ROOM_SLOTS })).not.toContainEqual(expect.stringMatching(/can't be reached/));
+  });
+});
+
+describe('validateMaze: shortest path, verdicts and the timer', () => {
+  it(`flags a shortest path under ${MIN_SHORTEST_PATH}`, () => {
+    expect(problemsFor({})).toContainEqual(expect.stringMatching(/shortest path is 4/));
+  });
+
+  it('flags a verdict that grid parity makes impossible to walk', () => {
+    // Shortest 20: +1 would need exactly 23 steps, an odd count (see scoring.ts).
+    const twenty = ['#'.repeat(23), `#S${'.'.repeat(19)}X#`, '#'.repeat(23)];
+    expect(problemsFor({ grid: twenty })).toContainEqual(expect.stringMatching(/verdict \+1 can never be walked/));
+    const twentyOne = ['#'.repeat(24), `#S${'.'.repeat(20)}X#`, '#'.repeat(24)];
+    expect(problemsFor({ grid: twentyOne })).not.toContainEqual(expect.stringMatching(/can never be walked/));
   });
 
   it('flags an unfair time limit', () => {
-    expect(validateMaze(loadMaze(sampleDef({ timeLimitSec: 1 })))).toContainEqual(
-      expect.stringMatching(/under the fair minimum/),
-    );
+    expect(problemsFor({ timeLimitSec: 1 })).toContainEqual(expect.stringMatching(/under the fair minimum/));
+    expect(problemsFor({ timeLimitSec: 30 })).not.toContainEqual(expect.stringMatching(/fair minimum/));
   });
 
   it('computes the fair minimum time: 1.5 × par × step time + 3 s per enemy', () => {
@@ -111,45 +167,113 @@ describe('validateMaze', () => {
   });
 });
 
-describe.each(Object.entries(mazeFiles))('maze file %s', (_path, def) => {
-  const maze = loadMaze(def);
-
-  it('passes every validator rule (reachable, long enough, fair at max hunters, spawns far enough)', () => {
-    expect(validateMaze(maze)).toEqual([]);
+describe('validateMaze: spawn slots', () => {
+  it('flags slots too close to the start, and slots inside the safe zone', () => {
+    const problems = problemsFor({});
+    expect(problems).toContainEqual(expect.stringMatching(/spawn slot 'a' is 2 steps from S/));
+    expect(problems).toContainEqual(expect.stringMatching(/spawn slot 'a' is inside the safe zone/));
+    const roomProblems = problemsFor({ grid: ROOM, spawnSlots: ROOM_SLOTS });
+    expect(roomProblems).not.toContainEqual(expect.stringMatching(/steps from S|safe zone/));
   });
 
-  it('uses an environment that exists, whose enemy type exists', () => {
-    const environment = environments.find((e) => e.id === maze.environmentId);
-    expect(environment).toBeDefined();
-    expect(enemies.find((e) => e.id === environment?.enemyTypeId)).toBeDefined();
+  it('flags a slot right next to the exit', () => {
+    expect(problemsFor({})).toContainEqual(expect.stringMatching(/spawn slot 'b' is 1 steps from X/));
+    expect(problemsFor({ grid: ROOM, spawnSlots: ROOM_SLOTS })).not.toContainEqual(expect.stringMatching(/from X/));
+  });
+
+  it('flags two slots with the same id, or on the same tile', () => {
+    const sameId = problemsFor({ spawnSlots: [{ id: 'a', x: 3, y: 1 }, { id: 'a', x: 4, y: 1 }] });
+    expect(sameId).toContainEqual(expect.stringMatching(/spawn slot id 'a' is used twice/));
+    const sameTile = problemsFor({ spawnSlots: [{ id: 'a', x: 3, y: 1 }, { id: 'b', x: 3, y: 1 }] });
+    expect(sameTile).toContainEqual(expect.stringMatching(/spawn slot 'b' shares the tile \(3, 1\)/));
+  });
+
+  it('wants land hunters on floor and water hunters on water', () => {
+    const grid = ['#########', '#S..~..X#', '#########'];
+    const slots = [{ id: 'a', x: 4, y: 1 }, { id: 'b', x: 5, y: 1 }];
+    expect(problemsFor({ grid, spawnSlots: slots }, 'land')).toContainEqual(
+      expect.stringMatching(/spawn slot 'a' is on water; hunters that move on land need floor/),
+    );
+    expect(problemsFor({ grid, spawnSlots: slots }, 'water')).toContainEqual(
+      expect.stringMatching(/spawn slot 'b' is on floor; hunters that move on water need water/),
+    );
   });
 });
 
-describe('Mossy Entrance', () => {
-  const maze = loadMaze(mossyEntrance);
-
-  it('matches its design targets', () => {
-    expect(maze.grid.width).toBe(29);
-    expect(maze.grid.height).toBe(15);
-    expect(maze.baseEnemyCount).toBe(2);
-    expect(maze.spawnSlots).toHaveLength(4);
-    // About 45-60 steps: long enough for a chase, short enough for an opening maze.
-    expect(maze.shortestPath).toBeGreaterThanOrEqual(45);
-    expect(maze.shortestPath).toBeLessThanOrEqual(60);
-    expect(maze.vents.length).toBeGreaterThan(0);
+describe('validateMaze: lava vents', () => {
+  it('wants at least one vent, outside the safe zone', () => {
+    expect(problemsFor({})).toContainEqual(expect.stringMatching(/has no lava vent/));
+    const nearStart = withTiles(ROOM, [[2, 1, 'V']]);
+    expect(problemsFor({ grid: nearStart, spawnSlots: ROOM_SLOTS })).toContainEqual(
+      expect.stringMatching(/vent at \(2, 1\) is inside the safe zone/),
+    );
   });
 
-  it('is fair even with the most hunters it can have (4)', () => {
-    expect(maze.timeLimitSec).toBeGreaterThanOrEqual(minimumFairTimeSec(maze.par, 4));
+  it('flags a vent on a shortest route, but not one next to it or on a longer route', () => {
+    // Shortest route: along the top (6 steps). The bottom way round is 10.
+    const rows = ['#########', '#S.....X#', '#.#####.#', '#.......#', '#########'];
+    const spawnSlots = [
+      { id: 'a', x: 2, y: 1 },
+      { id: 'b', x: 3, y: 1 },
+    ];
+    const onRoute = withTiles(rows, [[4, 1, 'V']]);
+    expect(problemsFor({ grid: onRoute, spawnSlots })).toContainEqual(
+      expect.stringMatching(/vent at \(4, 1\) is on a shortest route/),
+    );
+
+    const longerRoute = withTiles(rows, [[4, 3, 'V']]);
+    expect(problemsFor({ grid: longerRoute, spawnSlots })).not.toContainEqual(expect.stringMatching(/shortest route/));
+
+    // Next to the route: a one-tile side pocket below it.
+    const besideRoute = ['#########', '#S.....X#', '####V####', '#########'];
+    expect(problemsFor({ grid: besideRoute, spawnSlots })).not.toContainEqual(expect.stringMatching(/shortest route/));
   });
 });
 
-describe('enemy types', () => {
-  it.each(enemies)('$name can always be outrun, and its radii make sense', (enemy) => {
-    expect(enemy.chaseCapPct).toBeLessThan(100);
-    expect(enemy.chaseCapPct).toBeGreaterThanOrEqual(enemy.chaseStartPct);
-    expect(enemy.chaseRampPerSec).toBeGreaterThan(0);
-    expect(enemy.detectRadius).toBeGreaterThan(0);
-    expect(enemy.shoutRadius).toBeGreaterThanOrEqual(enemy.detectRadius);
+describe('validateMaze: water', () => {
+  // A river across the middle (x 7–11, two tiles deep): 10 water tiles, every
+  // route crosses it, and it stays more than 3 steps from S and from X.
+  const RIVER = ['#################', '#S.....~~~~~...X#', '#......~~~~~....#', '#################'];
+  const EELS = [
+    { id: 'a', x: 9, y: 1 },
+    { id: 'b', x: 10, y: 2 },
+  ];
+  const waterProblems = (problems: string[]): string[] => problems.filter((p) => /water|pool|cross/.test(p));
+
+  it('passes a river that follows every rule', () => {
+    expect(waterProblems(problemsFor({ grid: RIVER, spawnSlots: EELS }, 'water'))).toEqual([]);
+  });
+
+  it('keeps water out of caves whose hunters move on land, and wants it where they swim', () => {
+    expect(problemsFor({ grid: RIVER, spawnSlots: [{ id: 'a', x: 13, y: 2 }, { id: 'b', x: 12, y: 2 }] })).toContainEqual(
+      expect.stringMatching(/has water at \(7, 1\), but its hunters move on land/),
+    );
+    expect(problemsFor({}, 'water')).toContainEqual(expect.stringMatching(/has no water, but its hunters move on water/));
+  });
+
+  it('keeps the safe zone and the exit dry', () => {
+    const wetStart = withTiles(RIVER, [[3, 1, '~']]);
+    expect(problemsFor({ grid: wetStart, spawnSlots: EELS }, 'water')).toContainEqual(
+      expect.stringMatching(/water at \(3, 1\) is inside the safe zone/),
+    );
+    const wetExit = withTiles(RIVER, [[13, 1, '~']]);
+    expect(problemsFor({ grid: wetExit, spawnSlots: EELS }, 'water')).toContainEqual(
+      expect.stringMatching(/water at \(13, 1\) is within 3 steps of X/),
+    );
+  });
+
+  it('wants every eel in a pool of at least 10 tiles', () => {
+    const puddle = withTiles(RIVER, [[5, 2, '~']]);
+    const slots = [{ id: 'a', x: 9, y: 1 }, { id: 'b', x: 5, y: 2 }];
+    expect(problemsFor({ grid: puddle, spawnSlots: slots }, 'water')).toContainEqual(
+      expect.stringMatching(/spawn slot 'b' is in a pool of 1 water tiles; it needs at least 10/),
+    );
+  });
+
+  it('flags a dry way round: every route must cross the water', () => {
+    const dryWay = ['#################', '#S.....~~~~~...X#', '#......~~~~~....#', '#...............#', '#################'];
+    expect(problemsFor({ grid: dryWay, spawnSlots: EELS }, 'water')).toContainEqual(
+      expect.stringMatching(/X can be reached without crossing water/),
+    );
   });
 });

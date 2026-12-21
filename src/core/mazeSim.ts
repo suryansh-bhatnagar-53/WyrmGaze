@@ -17,7 +17,7 @@
  * the same tick a hunter touches the hero counts as cleared.
  */
 import { distanceAt, distancesFrom, nearestWhere, UNREACHABLE } from './bfs';
-import { samePoint, type Point } from './grid';
+import { canStandOn, samePoint, tileAt, type Point } from './grid';
 import {
   coolDownAfterCatch,
   createHunter,
@@ -98,9 +98,17 @@ export function isInSafeZone(maze: Maze, point: Point): boolean {
   return distance !== UNREACHABLE && distance <= SAFE_ZONE_RADIUS;
 }
 
-/** Hunters treat walls, lava and the safe zone alike: they can't go there. */
+/**
+ * Hunters treat walls, lava and the safe zone alike: they can't go there.
+ * Water movers (the Cave Eel) also can't leave the water. Because the BFS from
+ * the hero runs over these tiles too, an eel can't see a hero on dry land,
+ * just as no hunter can see a hero in the safe zone.
+ */
 export function canHunterWalk(sim: MazeSim, point: Point): boolean {
-  return isOpenTile(sim.maze.grid, point) && !isLava(sim.lava, sim.maze.grid, point) && !isInSafeZone(sim.maze, point);
+  const grid = sim.maze.grid;
+  return (
+    canStandOn(tileAt(grid, point), sim.enemyType.movesOn) && !isLava(sim.lava, grid, point) && !isInSafeZone(sim.maze, point)
+  );
 }
 
 export function secondsLeft(sim: MazeSim): number {

@@ -43,6 +43,22 @@ export function verdictFor(steps: number, shortestPath: number): Verdict {
   return -1;
 }
 
+/** Every verdict, best first. */
+export const ALL_VERDICTS: readonly Verdict[] = [3, 2, 1, 0, -1];
+
+/**
+ * The verdicts a player can really earn on a maze with this shortest path,
+ * best first. Grid parity means a clear takes shortest, shortest + 2,
+ * shortest + 4... steps (see nearPerfectAllowance), so this tries exactly those
+ * counts, up to twice par: well past the −1 line at 1.5 × par.
+ * (Wasting 2 steps is always possible: step away and back.)
+ */
+export function walkableVerdicts(shortestPath: number): Verdict[] {
+  const seen = new Set<Verdict>();
+  for (let steps = shortestPath; steps <= 2 * parFor(shortestPath); steps += 2) seen.add(verdictFor(steps, shortestPath));
+  return ALL_VERDICTS.filter((verdict) => seen.has(verdict));
+}
+
 /** "+3", "+1", "0", "-1": how a verdict is written on screen. */
 export function formatVerdict(verdict: number): string {
   return verdict > 0 ? `+${verdict}` : String(verdict);

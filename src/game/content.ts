@@ -9,7 +9,7 @@
  */
 import enemies from '../data/enemies.json';
 import environments from '../data/environments.json';
-import type { EnemyType } from '../core/enemy';
+import { checkEnemyType, type EnemyType } from '../core/enemy';
 import { findById, loadMaze, type Environment, type Maze, type MazeDef } from '../core/maze';
 import type { PoolMaze } from '../core/run';
 
@@ -20,8 +20,26 @@ const MAZES: readonly Maze[] = Object.values(mazeFiles)
   .map(loadMaze)
   .sort((a, b) => a.id.localeCompare(b.id));
 
+/** Every enemy type, checked once (movesOn must be 'land' or 'water'). */
+const ENEMY_TYPES: readonly EnemyType[] = enemies.map(checkEnemyType);
+
 export function mazeById(id: string): Maze {
   return findById(MAZES, id, 'maze');
+}
+
+/** Every maze, sorted by id (the content tests check them all). */
+export function allMazes(): readonly Maze[] {
+  return MAZES;
+}
+
+/** Every enemy type, in file order. */
+export function allEnemyTypes(): readonly EnemyType[] {
+  return ENEMY_TYPES;
+}
+
+/** Every cave, in file order. */
+export function allEnvironments(): readonly Environment[] {
+  return environments;
 }
 
 /** What the run planner sees: each maze's id and difficulty. */
@@ -32,6 +50,6 @@ export function mazePool(): PoolMaze[] {
 /** The cave a maze is set in, and the hunters that live there. */
 export function caveFor(maze: Maze): { readonly environment: Environment; readonly enemyType: EnemyType } {
   const environment = findById(environments, maze.environmentId, 'environment');
-  const enemyType = findById(enemies, environment.enemyTypeId, 'enemy type');
+  const enemyType = findById(ENEMY_TYPES, environment.enemyTypeId, 'enemy type');
   return { environment, enemyType };
 }

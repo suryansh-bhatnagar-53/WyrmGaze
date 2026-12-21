@@ -5,25 +5,15 @@
  */
 import { createRandom } from '../core/random';
 import { planRunOrder, startRun, type RunState } from '../core/run';
-import { MAZES_PER_RUN } from '../core/runShape';
 import { mazePool } from './content';
 
 export function newRun(): RunState {
   const seed = chooseRunSeed();
   const random = createRandom(seed);
-  const order = planRunOrder(mazePool(), random) ?? standInOrder();
+  const order = planRunOrder(mazePool(), random);
+  // The content tests prove the real pool always makes a run; this only fires if a maze file goes missing.
+  if (!order) throw new Error('the maze pool needs 2+ easy, 2+ medium, 1 hard and 1 final maze');
   return startRun(seed, order, random);
-}
-
-/**
- * Milestone 2 has only Mossy Entrance, which is not enough for a real run,
- * so every slot plays the first maze in the pool. Milestone 3 adds the other
- * seven caves and deletes this fallback.
- */
-function standInOrder(): string[] {
-  const first = mazePool()[0];
-  if (!first) throw new Error('there are no mazes in src/data/mazes/');
-  return Array<string>(MAZES_PER_RUN).fill(first.id);
 }
 
 /**

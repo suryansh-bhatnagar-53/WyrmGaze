@@ -15,14 +15,14 @@ import {
   type EnemyType,
   type Hunter,
 } from '../../src/core/enemy';
-import { neighbours, samePoint } from '../../src/core/grid';
+import { neighbours, samePoint, tileAt, type Point } from '../../src/core/grid';
 import { openVents } from '../../src/core/lava';
-import { loadMaze } from '../../src/core/maze';
+import { loadMaze, type Maze } from '../../src/core/maze';
 import { createMazeSim, hunterWorld, isInSafeZone, tick, type MazeSim } from '../../src/core/mazeSim';
 import { isMoving, placeAt } from '../../src/core/mover';
 import { HERO_TILES_PER_TICK, NO_INPUT } from '../../src/core/player';
 import { COOLDOWN_MIN_ENTRY_DISTANCE, EXIT_AVOID_RADIUS, TICKS_PER_SECOND } from '../../src/core/tuning';
-import { CAVE_BAT, makeMaze, press } from './testMazes';
+import { CAVE_BAT, CAVE_EEL, makeMaze, press } from './testMazes';
 
 function hunter(sim: MazeSim, index = 0): Hunter {
   const found = sim.hunters[index];
@@ -331,6 +331,48 @@ describe('wandering', () => {
       placeAt(bat, end);
       bat.previous = null;
     }
+  });
+});
+
+describe('water hunters (the Cave Eel)', () => {
+  // Dry land at x 2–6 and 15–19, water at x 7–14. The safe zone is x <= 4.
+  const RIVER = ['######################', '#S.....~~~~~~~~.....X#', '######################'];
+  const isWater = (point: Point, maze: Maze): boolean => tileAt(maze.grid, point) === 'water';
+
+  it('never leaves the water while wandering', () => {
+    const maze = makeMaze(RIVER, [{ x: 11, y: 1 }]);
+    const sim = createMazeSim(maze, CAVE_EEL, 5, 1);
+    for (let i = 0; i < 3000; i++) {
+      tick(sim, NO_INPUT); // the hero waits at the entry
+      expect(isWater(hunter(sim).from, maze)).toBe(true);
+      expect(isWater(hunter(sim).to, maze)).toBe(true);
+    }
+  });
+
+  it("can't see or touch a hero on dry land, even right at the water's edge", () => {
+    const maze = makeMaze(RIVER, [{ x: 14, y: 1 }]);
+    const sim = createMazeSim(maze, CAVE_EEL, 1, 1);
+    placeAt(sim.hero, { x: 15, y: 1 }); // dry, next to the eel's tile
+    expect(countShouts(sim, 120)).toBe(0);
+    expect(sim.hero.hearts).toBe(3);
+
+    // The same eel spots a hero who wades in.
+    const control = createMazeSim(maze, CAVE_EEL, 1, 1);
+    placeAt(control.hero, { x: 12, y: 1 }); // in the water, 2 steps away
+    expect(countShouts(control, 1)).toBe(1);
+  });
+
+  it('gives up the chase once the hero climbs out of the water', () => {
+    const maze = makeMaze(RIVER, [{ x: 14, y: 1 }]);
+    const sim = createMazeSim(maze, CAVE_EEL, 1, 1);
+    placeAt(sim.hero, { x: 10, y: 1 });
+    tick(sim, NO_INPUT);
+    expect(hunter(sim).state).toBe('shout');
+    placeAt(sim.hero, { x: 5, y: 1 }); // back on dry land
+    runTicks(sim, SHOUT_TICKS + LOSE_TICKS + 1);
+    expect(hunter(sim).state).not.toBe('chase');
+    expect(isWater(hunter(sim).from, maze)).toBe(true);
+    expect(sim.hero.hearts).toBe(3);
   });
 });
 

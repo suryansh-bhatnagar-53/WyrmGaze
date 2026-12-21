@@ -15,7 +15,7 @@
  * sight and sound follows the corridors.
  */
 import { distanceAt, distancesFrom, nextStepToward, routeTo, UNREACHABLE } from './bfs';
-import { neighbours, pointAt, samePoint, type Grid, type Point } from './grid';
+import { neighbours, pointAt, samePoint, TERRAINS, type Grid, type Point, type Terrain } from './grid';
 import { isOpenTile, type Maze } from './maze';
 import { advance, createMover, currentTile, isMoving, standStill, startStep, type Mover } from './mover';
 import { HERO_TILES_PER_TICK } from './player';
@@ -52,8 +52,26 @@ export interface EnemyType {
   readonly detectRadius: number;
   /** Its shout reaches hunters within this many BFS steps. */
   readonly shoutRadius: number;
-  /** A special ability (Milestone 3+); null for none. */
+  /**
+   * 'land': every open tile. 'water': only '~' tiles (the Cave Eel), so it can
+   * only see, chase and catch a hero who is standing in water.
+   */
+  readonly movesOn: Terrain;
+  /** A special ability (not built yet; see CLAUDE.md, "Enemy abilities"); null for none. */
   readonly ability: string | null;
+}
+
+/**
+ * An enemy type as a JSON import gives it: `movesOn` is a plain string there.
+ * checkEnemyType() turns it into an EnemyType (the same idea as MazeDef and loadMaze()).
+ */
+export type EnemyTypeDef = Omit<EnemyType, 'movesOn'> & { readonly movesOn: string };
+
+/** Checks an enemy type from the JSON. Throws if `movesOn` isn't 'land' or 'water'. */
+export function checkEnemyType(def: EnemyTypeDef): EnemyType {
+  const movesOn = TERRAINS.find((terrain) => terrain === def.movesOn);
+  if (!movesOn) throw new Error(`Enemy type '${def.id}': movesOn must be 'land' or 'water', not '${def.movesOn}'`);
+  return { ...def, movesOn };
 }
 
 export type HunterState = 'wander' | 'shout' | 'chase' | 'search' | 'cooldown';
@@ -85,7 +103,7 @@ export interface HunterWorld {
   readonly maze: Maze;
   readonly type: EnemyType;
   readonly random: Random;
-  /** Tiles hunters may stand on: not walls, not lava, not the safe zone. */
+  /** Tiles hunters may stand on: not walls, not lava, not the safe zone (and only water, for water movers). */
   readonly canWalk: (point: Point) => boolean;
   /** BFS steps from the hero over hunter tiles. All UNREACHABLE while the hero is in the safe zone. */
   readonly heroDistance: readonly number[];

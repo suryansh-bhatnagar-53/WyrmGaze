@@ -47,8 +47,8 @@ It succeeds if a player finishes a run and immediately wants another.
 - **Not used, on purpose:** a backend, a database, React or any UI framework (Phaser draws the
   UI), a physics engine (it's a grid), an entity-component framework, state-management libraries.
 - **Rendering:** native **480×270**, scaled by whole numbers with sharp pixels (`pixelArt: true`,
-  `Scale.NONE` + our own zoom, black letterbox). Tiles and sprites are 16×16. Mazes are at most
-  29×15 tiles below a 30 px HUD strip (15 rows × 16 px = 240 = 270 − 30).
+  `Scale.NONE` + our own zoom, black letterbox). Tiles and sprites are 16×16. Every maze is
+  29×15 tiles (validator-checked) below a 30 px HUD strip (15 rows × 16 px = 240 = 270 − 30).
 - **The zoom counts device pixels, not CSS pixels** (`src/game/pixelZoom.ts`). On a laptop at 125%
   Windows scaling (`devicePixelRatio` 1.25), Phaser's `MAX_ZOOM` of 2 would be 2.5 real pixels per
   game pixel, so pixels came out 2 or 3 wide. We pick the biggest whole number of *device* pixels
@@ -120,45 +120,49 @@ anything from `game/`, and may not use `Math.random`, `Date.now`, `window`, `doc
 ```
 .github/workflows/deploy.yml  CI: npm ci -> typecheck -> lint -> test -> build -> deploy to Pages
 docs/screenshots/             images for the README
-public/assets/                atlases (png + json), audio (ogg + mp3), intro video: from Milestone 3
+public/assets/                atlases (png + json), audio (ogg + mp3), intro video: from Milestone 3B
 src/
   main.ts                     Phaser game config + the scene list (list order = draw order)
   core/                       RULES ONLY, no Phaser (lint-enforced)
     math.ts                   clamp()
     runShape.ts               MAZES_PER_RUN, FORGE_MAZE_NUMBER, FINAL_TRIAL_MAZE_NUMBER, FinalTrialMode, DeathCause
     tuning.ts                 every tunable number (section 9, "Tuning"); msToTicks()
-    grid.ts                   Point, Direction, tiles parsed from the text grid, neighbours (fixed order)
+    grid.ts                   Point, Direction, tiles parsed from the text grid, neighbours (fixed order);
+                              Terrain ('land' | 'water') and canStandOn()
     bfs.ts                    distancesFrom() (multi-source BFS), nextStepToward(), routeTo(), pathBetween()
     random.ts                 seeded generator (mulberry32): one number of state; pickOne(), shuffled()
     scoring.ts                parFor(), verdictFor() (the parity comment), devClearSteps(), judgeMood()
     run.ts                    RunState; planRunOrder(), startRun(), huntersFor(), recordClear() (the clamped
                               modifier), afterClear(), moodScore(), trialFor(), withTrial()
     maze.ts                   MazeDef, Environment, loadMaze() (format checks + shortest path + par),
-                              validateMaze() (design rules), findById()
+                              validateMaze() (the design rules: "Validator", section 9), findById()
+    mazeShape.ts              measureShape() (loops, dead ends), TIER_BANDS, tierBandProblems()
     mover.ts                  from / to / progress movement shared by hero and hunters; currentTile()
     player.ts                 the hero: MoveInput, one queued input, hold to repeat, turn buffering
-    enemy.ts                  EnemyType and the hunter state machine; recruitAround() (the shout)
+    enemy.ts                  EnemyType, checkEnemyType() and the hunter state machine; recruitAround() (the shout)
     lava.ts                   vents, one ring per spread, the exit never burns; lava distance map
     mazeSim.ts                one maze: createMazeSim(), tick() -> events, collisions, hearts, timer
     readout.ts                the dev readout's text: mazeReadout(), attemptReadout(), verdictReadout(),
                               judgementReadout(), formatClock()
   data/                       content as JSON (section 7)
-    mazes/mossy-entrance.json the only maze until Milestone 3
-    enemies.json              enemy types (Cave Bat only so far)
-    environments.json         caves (Mossy Entrance only so far)
+    mazes/<id>.json           the 8 mazes, one file per cave; the file name is the maze id
+    enemies.json              the 8 enemy types
+    environments.json         the 8 caves (placeholder palettes; the music and ambience keys are names only)
   game/                       drawing, sound, input
     display.ts                480×270, TILE_SIZE, HUD_HEIGHT, placeholder COLORS, keepPixelPerfectZoom()
     pixelZoom.ts              pixelPerfectZoom(): zoom in whole device pixels (no Phaser, unit-tested)
     sceneKeys.ts              every scene name as a constant
-    content.ts                every maze in data/mazes/ (import.meta.glob); mazeById(), mazePool(), caveFor()
-    runSetup.ts               newRun(): the run seed (DEV ?seed=), the order, the Milestone 2 stand-in
-    verdictText.ts            the Verdict / Judgement / coin words; hunterChangeLines() (no Phaser, unit-tested)
+    content.ts                every maze in data/mazes/ (import.meta.glob); mazeById(), mazePool(), caveFor(),
+                              allMazes(), allEnemyTypes(), allEnvironments()
+    runSetup.ts               newRun(): the run seed (DEV ?seed=) and the maze order
+    verdictText.ts            the Verdict / Judgement / coin words; hunterChangeLines(), nextCaveLine()
+                              (no Phaser, unit-tested)
     runReport.ts              the end-screen table, steps vs par (no Phaser, unit-tested)
     scenes/                   one file per screen (17 scenes, section 6); MazeScene runs the fixed step
     input/actions.ts          action -> key bindings; onAction(), onActionHold(), createHeldCheck()
     input/movementInput.ts    key events -> one MoveInput per tick (presses + held keys, newest first)
     input/debugKeys.ts        dev-only keys, the dev readout and the end-screen line with C to copy (section 8)
-    render/mazeView.ts        layoutFor(), tiles and lava as placeholder blocks in the cave palette
+    render/mazeView.ts        layoutFor(), tiles, water and lava as placeholder blocks in the cave palette
     render/actorView.ts       hero and hunter boxes, "!" / "?" / "z" marks, noise ring, burn flash
     audio/mute.ts             M toggles global mute; keeps its own muted flag (Phaser's getter lags)
     audio/beeps.ts            placeholder Web Audio beeps (alert, heart lost, lava, burn, clear, death)
@@ -169,7 +173,8 @@ src/
     ui/reportTable.ts         drawReportTable(): runReport.ts's lines, centred, header dimmed
     storage/                  empty until Milestone 5
 tests/core/                   Vitest unit tests for core/ (testMazes.ts: shared helpers, not a test)
-tests/game/                   unit tests for pure game/ helpers (only files with no Phaser import)
+tests/game/                   unit tests for pure game/ helpers (only files with no Phaser import);
+                              content.test.ts runs the validator on every maze file and checks the content
 tools/                        maze text -> JSON converter; the Python art pipeline later
 private/                      git-ignored: never committed
 ```
@@ -213,19 +218,29 @@ spawnSlots: { id, x, y }[]   // ordered; length = 2 × baseEnemyCount; the Wyrm'
 ```
 - **Environment:** `id, name, palette, musicKey, ambienceKey, enemyTypeId`
   (`palette` is `{ wall, floor, accent }` as `"#rrggbb"` strings: the placeholder colours)
-- **EnemyType:** `id, name, spriteKey, wanderStepMs, chaseStartPct, chaseCapPct, chaseRampPerSec, detectRadius, shoutRadius, ability`
-  (percentages as whole numbers: `75` = 75% of the hero's speed; `chaseRampPerSec` in percentage
+- **EnemyType:** `id, name, spriteKey, movesOn, wanderStepMs, chaseStartPct, chaseCapPct, chaseRampPerSec, detectRadius, shoutRadius, ability`
+  (`movesOn` is `"land"` or `"water"`: land hunters walk on every open tile, water hunters only on
+  `~`; percentages as whole numbers: `75` = 75% of the hero's speed; `chaseRampPerSec` in percentage
   points per second; radii in BFS steps; `ability` is `null` for none)
-- **Spawn slot ids** are short strings (`"a"`, `"b"`...); a spawn slot must be a `.` floor tile.
+- **Spawn slot ids** are short strings (`"a"`, `"b"`...); a spawn slot must be a `.` floor tile, or a
+  `~` water tile when the cave's enemy moves on water (Milestone 3A).
 - **ChallengeDef:** `id, name, description, params, inMvp`
 - **SaveData** (in `localStorage`, behind the storage adapter):
   `version, chapterReached, chaptersCompleted[], introSeen, settings`.
   Progress is saved per chapter, so death means a new run of that chapter.
 
-**The 8 caves, one enemy type each:** 1 Mossy Entrance: Cave Bat · 2 Fungal Grotto: Spore
-Crawler · 3 Bone Hollow: Skeleton Rat · 4 Crystal Veins: Shard Golem · 5 Flooded Tunnels: Cave
-Eel · 6 Kobold Mines: Kobold Miner · 7 Obsidian Forge: Fire Imp · 8 Wyrm's Antechamber: Drake
-Hatchling.
+**The 8 caves, one enemy type each** (all built in Milestone 3A; the environment id is the maze id):
+
+| Cave | Tier | Enemy | Moves on |
+|---|---|---|---|
+| 1 Mossy Entrance | easy | Cave Bat | land |
+| 2 Fungal Grotto | easy | Spore Crawler | land |
+| 3 Bone Hollow | easy | Skeleton Rat | land |
+| 4 Crystal Veins | medium | Shard Golem | land |
+| 5 Flooded Tunnels | medium | Cave Eel | water |
+| 6 Kobold Mines | medium | Kobold Miner | land |
+| 7 Obsidian Forge | hard | Fire Imp | land |
+| 8 Wyrm's Antechamber | final | Drake Hatchling | land |
 
 ## 8. Debug keys
 
@@ -290,8 +305,8 @@ run. Clearing the final trial shows **Chapter 1 complete**.
 - **One seed fixes the run.** `startRun()` draws, from the run seed's generator and in this order:
   the maze order, one seed per maze (for its hunters), and the coin. A run is one immutable
   `RunState` object handed from scene to scene.
-- **Milestone 2 stand-in:** only Mossy Entrance exists, so `planRunOrder()` returns `null` and
-  `newRun()` plays it in all six slots. Milestone 3 adds the caves and deletes the fallback.
+- `newRun()` stops with an error if the pool can't fill a run (it needs 2+ easy, 2+ medium, 1 hard
+  and 1 final maze); the content tests make sure the shipped pool always can.
 
 **Movement:**
 - One tile at a time in 4 directions (arrows or WASD), in real time.
@@ -340,6 +355,13 @@ run. Clearing the final trial shows **Chapter 1 complete**.
   from the entry**, can't detect the player and can't be recruited; then it wanders normally.
   Hunters that were already wandering carry on. The safe zone stays as it is.
 - Enemies flee lava and **burn if it reaches them**. Nothing ever stands on lava.
+- **Water (`~`, Milestone 3A, Flooded Tunnels only):** the hero wades through water at normal speed
+  and it costs normal steps. A hunter's `movesOn` says where it may stand (`canStandOn()` in
+  `core/grid.ts`): land hunters may stand on any open tile, water hunters (the Cave Eel) only on
+  water. The BFS from the hero runs over the tiles that hunter may stand on, so **an eel can't see
+  or touch a hero on dry land**, exactly as no hunter sees a hero in the safe zone. A hero who
+  climbs out loses the eel (the lose rule). The shout still travels through every open tile. Lava
+  spreads over water like floor. Tested in `tests/core/enemy.test.ts`.
 - How Milestone 1 builds these (`core/enemy.ts`):
   - One BFS from the hero each tick, over tiles hunters may enter (not walls, lava or the safe
     zone), gives every hunter its detection distance and its next chase step. A hero standing in
@@ -360,9 +382,29 @@ run. Clearing the final trial shows **Chapter 1 complete**.
   - **Touching** = drawn positions less than 0.5 tile apart (Manhattan). This also catches a
     head-on pass. Hunters may share a tile.
 
+**Enemy abilities: not built; decide after Milestone 4** (Decisions log, 2026-12-22). Every
+`ability` in `enemies.json` is `null`. Rough cost estimates from the Milestone 3A plan, each
+including tests:
+- **Shared plumbing first** (architecture rule 6: `onEnemyDecide` / `onTick`) plus a "telegraph"
+  visual: about ½ day.
+- **Shard Golem charge:** a 0.6 s glow, then a straight dash at ~150% speed until it hits a wall,
+  then a 1 s stun. Needs new states and a line-of-sight scan; it must be dodgeable round a corner.
+  About 1 day.
+- **Cave Eel lunge:** a 0.5 s telegraph, then a strike onto one dry tile next to the water. About
+  ½ day. It makes shores dangerous, so Flooded Tunnels' rules (an eel can't touch a hero on land)
+  would need another look.
+- **Drake Hatchling fire breath:** a telegraphed line of fire that costs a heart. Needs a new hazard
+  layer and **a change to the tick order** (needs Suryansh's approval). About 1½–2 days.
+
 **Timer and lava:** when the timer reaches 0, lava vents (`V` tiles) open and lava **spreads one
 tile at a time** by flood fill.
 - Fairness rule: `timeLimit ≥ 1.5 × par × stepTime + 3 s per active enemy`.
+- **Every maze's time limit** (Milestone 3A): the fair minimum at the most hunters the Wyrm can send
+  (`2 × base`), times **2.4** (`TIME_LIMIT_SLACK`), rounded up to the next 5 s. The same slack for
+  every cave. 2.4 is a **starting point**, not a tuned value: it reproduces Mossy Entrance's 60 s,
+  and that 60 s was never tuned (playtest clears took 8–11 s on a memorised maze). Real tuning is
+  Milestone 5, with fresh players. The validator checks the fairness rule; `content.test.ts`
+  checks that every `timeLimitSec` follows the 2.4 rule exactly.
 - "One tile at a time" means one ring every **400 ms**: every tile touching lava catches, so the
   front moves one tile along every corridor at once.
 - **The exit tile never becomes lava**, so a race to the exit can always be won.
@@ -392,8 +434,38 @@ tile at a time** by flood fill.
 | Chase stamina / stamina cooldown | 8 s / 3 s |
 | Post-catch cooldown / its wander distance from the entry | 4 s / ≥ 8 steps |
 | Lava spread / hunter flee distance | 400 ms per ring / 4 steps |
-| Cave Bat | wander 280 ms per tile; chase 75% → 85% at +2%/s; detect 5; shout 8 |
-| Mossy Entrance | 29×15, 2 hunters (4 slots), shortest 50, par 60, 60 s (fair minimum at 4 hunters: 24.6 s) |
+| Maze size / smallest eel pool | 29 × 15 / 10 water tiles |
+| Time-limit slack | × 2.4 on the fair minimum, rounded up to 5 s (a starting point; Milestone 5 tunes it) |
+
+**Enemy types** (`data/enemies.json`; Milestone 3A starting values, only the Cave Bat has been
+playtested). Every chase cap is below 100%, so one hunter can always be outrun; `content.test.ts`
+also checks that each type reaches its cap within the 8 s stamina and shouts at least as far as it
+sees. Lose distance = detect + 3.
+
+| Enemy | Wander (ms per tile) | Chase start → cap, ramp | Detect | Shout | Character |
+|---|---|---|---|---|---|
+| Cave Bat | 280 | 75% → 85%, +2%/s | 5 | 8 | the baseline |
+| Spore Crawler | 360 | 70% → 80%, +2%/s | 4 | 10 | slow and short-sighted, but its alarm carries |
+| Skeleton Rat | 220 | 75% → 85%, +3%/s | 4 | 6 | a fast wanderer, so it turns up anywhere |
+| Shard Golem | 400 | 65% → 88%, +4%/s | 7 | 8 | slow to start, sees far, keeps speeding up |
+| Cave Eel (water) | 240 | 80% → 90%, +3%/s | 5 | 8 | the fastest, but only in water |
+| Kobold Miner | 300 | 75% → 85%, +2%/s | 5 | 12 | the loudest shout: one alarm wakes the mine |
+| Fire Imp | 240 | 80% → 88%, +3%/s | 6 | 8 | quick everywhere |
+| Drake Hatchling | 300 | 78% → 88%, +3%/s | 7 | 10 | keen senses, for the final trial |
+
+**Mazes** (`data/mazes/`; all 29 × 15; numbers measured by the code, not typed). Fair minimum =
+`1.5 × par × 0.14 s + 3 s × (2 × base)`; time limit = fair × 2.4, rounded up to 5 s.
+
+| Maze | Tier | Shortest | Par | Loops | Dead ends (lengths) | Base (max) | Vents | Fair min | Time |
+|---|---|---|---|---|---|---|---|---|---|
+| Mossy Entrance | easy | 50 | 60 | 12 | 5 (8 8 4 2 2) | 2 (4) | 2 | 24.6 s | 60 s |
+| Fungal Grotto | easy | 42 | 51 | 8 | 4 (6 4 4 4) | 2 (4) | 2 | 22.7 s | 55 s |
+| Bone Hollow | easy | 46 | 56 | 8 | 6 (4 4 4 4 2 2) | 2 (4) | 2 | 23.8 s | 60 s |
+| Crystal Veins | medium | 62 | 75 | 6 | 12 (12 6 4 4 4 4 2 2 2 2 2 2) | 3 (6) | 3 | 33.8 s | 85 s |
+| Flooded Tunnels | medium | 66 | 80 | 4 | 8 (12 10 6 4 4 4 4 2) | 3 (6) | 3 | 34.8 s | 85 s |
+| Kobold Mines | medium | 66 | 80 | 5 | 8 (16 10 6 4 4 4 2 2) | 3 (6) | 3 | 34.8 s | 85 s |
+| Obsidian Forge | hard | 82 | 99 | 3 | 13 (22 12 6 6 4 4 4 4 2 2 2 2 2) | 3 (6) | 4 | 38.8 s | 95 s |
+| Wyrm's Antechamber | final | 58 | 70 | 10 | 4 (6 4 2 2) | 3 (6) | 4 | 32.7 s | 80 s |
 
 **Scoring a maze:**
 - `shortestPath` = BFS from S to X. Walls block; vents count as floor; enemies are ignored.
@@ -429,9 +501,11 @@ tile at a time** by flood fill.
   screen says "The Wyrm can send no more." (placeholder), and when the floor stops a −1, "The Wyrm
   can call back no more."; it never shows "+3" when the count doesn't move
   (`hunterChangeLines()` in `game/verdictText.ts`). The Wyrm's lines are placeholders for now.
-  **Milestone 3 adds** a separate line with the next cave's actual hunter count, e.g. "Next:
-  Fungal Grotto · 3 hunters", so a harder cave's jump never looks like the Wyrm's doing
-  (Decisions log, 2026-12-21).
+  Below them, a separate line gives the next cave and its actual hunter count, e.g. "Next: Bone
+  Hollow · 4 hunters" (`nextCaveLine()`, Milestone 3A), so a harder cave's jump never looks like
+  the Wyrm's doing (Decisions log, 2026-12-21). Example (seed 4: Fungal, Bone, Flooded, Kobold),
+  dev keys 1, 1, 3, 2 on mazes 1–4: "Next: Bone Hollow · 4 hunters", "Next: Flooded Tunnels ·
+  6 hunters", "Next: Kobold Mines · 5 hunters", "Next: Obsidian Forge · 5 hunters".
 - **Maze 5 (the Forge) gets no Verdict screen.** Its verdict appears inside the Judgement as the
   fifth chip, revealed last, and then the mood bar fills. The Forge's verdict still changes the
   hunter count for the final trial when the trial is a challenge.
@@ -469,9 +543,47 @@ tile at a time** by flood fill.
 - **Sealed Gate:** 2–3 rune keys are placed at runtime on BFS-far tiles; par is recomputed through
   every key order.
 
-**Validator:** every maze must pass in automated tests: the exit is reachable;
-**`shortestPath >= 21`**; shortest path and par compute correctly; the timer is fair at the
-maximum enemy count; the Antechamber is winnable under each MVP challenge and under Lava Rush.
+**Maze tiers** (Milestone 3A; `TIER_BANDS` in `core/mazeShape.ts`). Each difficulty must *play*
+differently, not only be longer, so the validator measures each maze's shape and checks it against
+its tier's band:
+- **Loops** are extra ways round: treat every open tile as a dot and every pair of neighbouring open
+  tiles as a line; a maze with no loops (a tree) has one line fewer than dots, so
+  `loops = lines − dots + 1`. More loops = more ways to escape a pincer.
+- A **dead end** is an open tile with one open neighbour (S and X don't count). Its length is the
+  number of steps from its tip back to the first junction (a tile with 3+ open neighbours), or to S
+  or X, whichever comes first. A wrong turn into it wastes twice that.
+
+| Tier | Shortest | Loops | Dead ends | Long dead ends | Base hunters | Vents |
+|---|---|---|---|---|---|---|
+| easy | 40–55 | 8+ | 0–6 | none longer than 8 | 2 | 2 |
+| medium | 56–70 | 4–7 | 8–12 | at least one ≥ 10 | 3 | 3 |
+| hard (the Forge) | 72–90 | 2–4 | 10+ | at least two ≥ 12 | 3 | 4 |
+| final (the Antechamber) | 54–66 | 8+ | 0–6 | (no rule) | 3 | 4 |
+
+The Antechamber is open on purpose: the trial (a challenge or Lava Rush) brings the difficulty, and
+an open maze keeps both fair.
+
+**Validator** (`validateMaze()` in `core/maze.ts`). `content.test.ts` runs it on every maze file,
+with its problems in the failure message, and `tests/core/maze.test.ts` breaks a small maze on
+purpose for **each** rule, to prove the rule really fires. A maze must:
+- be **29 × 15** tiles, with **no sealed pockets** (every open tile reachable from S); `loadMaze()`
+  already refuses a maze whose exit can't be reached
+- have **`shortestPath >= 21`**, and every verdict (+3 … −1) must be walkable (grid parity)
+- give a **fair timer** at the most hunters the Wyrm can send (`2 × base`)
+- have **spawn slots** with unique ids, one per tile, on the right tile for the cave's hunters
+  (`.` for land, `~` for water), at least 10 BFS steps from S (so never in the safe zone) and more
+  than 3 steps from X
+- have **at least one lava vent**, none in the safe zone, and **no vent on any shortest route**
+  (a tile is on one exactly when `steps from S + steps to X = shortest`). Lava is meant to be a
+  last chance to escape: a vent on the main route could cut off a player who still has a way out.
+  So vents sit next to the route.
+- **water:** none in a land cave; in a water cave there must be water, none in the safe zone or
+  within 3 steps of X, every water spawn slot in a pool of at least 10 water tiles, and **every
+  route from S to X must cross water** (no dry way round the eels)
+- fit its **tier band** (above)
+
+Still to come (Milestone 4): the Antechamber is winnable under each MVP challenge and under Lava
+Rush.
 
 ### Decisions log
 
@@ -545,21 +657,56 @@ Rules settled after the original brief, with the date they were decided:
 - **2026-12-21, for Milestone 3: the Verdict screen's hunter lines.** Keep the Wyrm's change (how
   far the modifier moved, after the clamp) as its line, and add the next cave's actual hunter
   count as a separate line, e.g. "Next: Fungal Grotto · 3 hunters". Once caves have different
-  base counts, a jump caused by a harder cave must never look like the Wyrm's doing. Not built
-  yet.
+  base counts, a jump caused by a harder cave must never look like the Wyrm's doing. Built in
+  Milestone 3A (2026-12-22).
 - **2026-12-21, for Milestone 4: Lava Rush is the same either way.** It plays the same whether
   "bored" or the coin picked it: every hunter burns away, a beam reveals the exit, a 5 s countdown
   runs, then every vent opens. Only the card's wording differs: the Lava Rush card reads
   differently after "bored" and after the coin toss, and the challenge card differently after
   "impressed" and after the coin toss. (Milestone 2's Lava Rush card always says "The Wyrm is
   bored.", even after the coin.)
+- **2026-12-22, Milestone 3A decisions** (Suryansh's answers to the 3A plan):
+  - **Water as data:** `EnemyType` gains `movesOn: "land" | "water"`, and a spawn slot is a `.`
+    tile, or a `~` tile when its enemy moves on water (section 7).
+  - **Flooded Tunnels: every route crosses water** (a validator rule). Built as a one-tile-wide
+    river that snakes down columns 13–15 (27 water tiles) between two dry halves. The shortest
+    route wades 11 tiles; the fords at the river's two ends (rows 1 and 13) are 3 tiles each (via
+    the lower one a clear takes 70 steps, still under par 80, so +1 stays possible). The plan said fords of 2–3
+    tiles; a 5-wide snaking river made every crossing longer, so the river was narrowed to 3
+    columns. The six eel slots are spread along the river.
+  - **Time limits:** the same slack for every cave: fair minimum (at `2 × base` hunters) × **2.4**,
+    rounded up to 5 s. Logged as a **starting point**: 2.4 reproduces Mossy Entrance's 60 s, which
+    was never tuned (clears took 8–11 s on a memorised maze). Real tuning in Milestone 5, with
+    fresh players.
+  - **Obsidian Forge base 3** (up to 6 hunters), not 4: Chapter 1 is meant to be easy, and the
+    Forge is already the longest, most tree-like maze, with fast imps. It can be raised in tuning.
+  - **No lava vent on any shortest route** (a new validator rule, with a self-test that proves it
+    fires): lava is meant to give a last chance to escape, and a vent on the main route can cut off
+    a player who still has a way out. Vents now sit next to the route. Moved because of it: Mossy
+    Entrance's (11, 5) to (10, 7) (shortest path and par unchanged), and in the plan's drafts
+    Crystal Veins' (7, 11) to (9, 12) and Fungal Grotto's (19, 13) to (21, 10).
+  - **Dead-end length stops at S or X** as well as at a junction: a corridor that leads into X is
+    the way out, not a wrong turn. This changed Crystal Veins' longest dead end in the plan's
+    preview from 14 to 12.
+  - **Enemy abilities: not now.** Cost estimates in section 9, "Enemy abilities"; decide after
+    Milestone 4.
+  - **The maze drafting script stays outside the repo.** The mazes were drafted with a scratch
+    generator, then edited by hand. Only the JSON files ship, and the validator tests are the
+    judge of every maze.
+  - **Verdict screen:** the "Next: <cave> · N hunters" line is built (2026-12-21 entry).
+  - **`.gitattributes`:** `* text=auto eol=lf`, plus `binary` for images, audio, video and fonts, so
+    every checkout has LF line endings whatever `core.autocrlf` says.
+- **2026-12-22, Milestone 3A approved.** Suryansh re-measured all eight grids independently, and every
+  number (shortest, par, loops, dead ends, time limit) matched. No tag yet: `v0.3-content` goes on
+  after 3B.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
 
 ## 10. Art and audio
 
-- Milestones 0–2 use placeholder art (coloured boxes, simple shapes). Real assets come from
+- Milestones 0–3A use placeholder art (coloured boxes, simple shapes; each cave has its own
+  placeholder palette, and every hunter type is the same box for now). Real assets come from
   Suryansh's Python pipeline: 16×16 tile and sprite atlases per cave, 8 music tracks, ambience
   loops, ~54 sound effects (OGG + MP3), the intro video.
 - The in-game hero is the 16×16 sprite; the 16×24 hero exists only in the intro video.
@@ -580,8 +727,8 @@ other 9 challenges and the other 5 enemy abilities.
 |---|---|---|
 | 0 | **Skeleton:** Vite + TS + Phaser 4, folder layout, every screen as a placeholder scene linked like the flow, Vitest sample test, ESLint, CLAUDE.md, README, GitHub Actions build + test + Pages deploy | Done (2026-12-19) |
 | 1 | **Vertical slice:** one maze + loader, BFS shortest path and par with tests, movement with one queued input, one enemy type (wander, detect, shout, chase with ramp and cap, search, safe zone), timer, lava flood fill that kills everyone, hearts + respawn invulnerability, HUD with tracking eyes, placeholder boxes and beeps. **Gate:** playtest "is running and escaping fun?" | Done (2026-12-19); gate passed 2026-12-21, tag `v0.1-slice` |
-| 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop`; all six slots play Mossy Entrance until Milestone 3 |
-| 3 | **Content:** all 8 mazes and 8 enemy types from data, the full validator as tests, real atlases and audio, music per cave with fades, ambience and effects | Not started |
+| 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
+| 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects | 3A done (2026-12-22); 3B not started; tag `v0.3-content` after 3B |
 | 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Not started |
 | 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | Not started |
 

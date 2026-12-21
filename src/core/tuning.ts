@@ -63,6 +63,18 @@ export const LAVA_FLEE_RADIUS = 4;
 // --- Maze rules checked by the validator ----------------------------------
 
 /**
+ * Every maze is 29 × 15 tiles: at 16 px a tile that is 464 × 240 px, which
+ * fills the play area under the 30 px HUD at 480 × 270.
+ */
+export const MAZE_WIDTH = 29;
+export const MAZE_HEIGHT = 15;
+/**
+ * A water hunter's pool (the '~' tiles joined to its spawn slot) must be at
+ * least this big, so a Cave Eel has room to wander instead of sitting in a puddle.
+ */
+export const MIN_POOL_TILES = 10;
+
+/**
  * Every maze's shortest path must be at least this long, so every verdict row
  * can be earned. At 20, par is 24 and +2 ends at 22, so +1 would need exactly
  * 23 steps: an odd count, which a 20-step maze never allows (see scoring.ts).
@@ -71,3 +83,10 @@ export const MIN_SHORTEST_PATH = 21;
 /** Fairness: timeLimit ≥ 1.5 × par × stepTime + 3 s per active enemy. */
 export const FAIR_TIME_FACTOR = 1.5;
 export const FAIR_SECONDS_PER_ENEMY = 3;
+/**
+ * How each maze's time limit was chosen: the fair minimum at the most hunters
+ * × this, rounded up to the next 5 s, so every cave has the same slack.
+ * A starting point only (Mossy's untuned 60 s ÷ 24.6 s); Milestone 5 tunes it
+ * with fresh players. The content tests check every maze follows it.
+ */
+export const TIME_LIMIT_SLACK = 2.4;

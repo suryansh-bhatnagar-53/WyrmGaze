@@ -2,16 +2,21 @@
  * Helpers shared by the core tests (not a test file itself: no ".test" in the name).
  */
 import enemies from '../../src/data/enemies.json';
-import type { EnemyType } from '../../src/core/enemy';
+import { checkEnemyType, type EnemyType } from '../../src/core/enemy';
 import { samePoint, type Direction, type Point } from '../../src/core/grid';
 import { loadMaze, type Maze } from '../../src/core/maze';
 import type { MoveInput } from '../../src/core/player';
 
-const caveBat = enemies.find((enemy) => enemy.id === 'cave-bat');
-if (!caveBat) throw new Error('enemies.json has no cave-bat');
+function enemyFromData(id: string): EnemyType {
+  const def = enemies.find((enemy) => enemy.id === id);
+  if (!def) throw new Error(`enemies.json has no ${id}`);
+  return checkEnemyType(def);
+}
 
 /** The real Cave Bat numbers from enemies.json. */
-export const CAVE_BAT: EnemyType = caveBat;
+export const CAVE_BAT: EnemyType = enemyFromData('cave-bat');
+/** The real Cave Eel numbers from enemies.json: it moves on water only. */
+export const CAVE_EEL: EnemyType = enemyFromData('cave-eel');
 
 const SLOT_IDS = 'abcdefgh';
 

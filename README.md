@@ -63,6 +63,7 @@ This project is built to show real algorithms, not just to look good:
 | The Wyrm | Adaptive difficulty: per-maze verdicts, a clamped hunter modifier and a cumulative mood score |
 | Simulation | **Fixed 60 Hz time step** with **seeded randomness**, so the same seed and inputs always replay the same run |
 | Fairness | An automated **maze validator** proves every maze is reachable, has a fair timer and stays winnable under every challenge |
+| Maze design | Each maze is measured as a graph (**loops = edges − nodes + 1**, dead-end lengths) and checked against its difficulty tier |
 
 The game rules live in plain TypeScript with no engine code, so they are unit-tested directly. Phaser only draws, plays sound and reads input.
 
@@ -78,7 +79,7 @@ The split is enforced, not just promised: the linter fails if any file in `core/
 
 ## How each system works
 
-> Each system is marked with the milestone that builds it. Shortest path, hunters and lava are **built** (Milestone 1), and so are the run, the verdicts and the mood (Milestone 2); the challenges and Lava Rush are still **planned**. This section is updated as they land.
+> Each system is marked with the milestone that builds it. Shortest path, hunters and lava are **built** (Milestone 1), and so are the run, the verdicts and the mood (Milestone 2), and the eight caves with the maze validator (Milestone 3A); the challenges, Lava Rush, the hunters' special abilities and the real art and audio are still **planned**. This section is updated as they land.
 
 ### Shortest path and par: breadth-first search *(built, Milestone 1)*
 
@@ -116,7 +117,7 @@ To keep it fair, every maze must give at least `1.5 × par × step time + 3 s pe
 
 ### The run *(built, Milestone 2)*
 
-A run is one random seed. From it come the order of the six mazes (two easy, then two medium, then the Forge and the Antechamber), a seed for each maze's hunters, and the coin the Wyrm may flip later. The same seed always gives the same run. Until Milestone 3 adds the other caves, every slot plays Mossy Entrance.
+A run is one random seed. From it come the order of the six mazes (two easy, then two medium, then the Forge and the Antechamber), a seed for each maze's hunters, and the coin the Wyrm may flip later. The same seed always gives the same run. Since Milestone 3A the mazes come from all eight caves.
 
 ### The Wyrm's verdict and mood *(built, Milestone 2)*
 
@@ -132,9 +133,35 @@ After each maze, the Wyrm compares your steps with the shortest path:
 
 Why "at least 2 steps"? Colour the maze like a chessboard: every step changes the colour under your feet, so you can finish in the shortest path, or 2 more, or 4 more, but never exactly 1 more. For the same reason every maze needs a shortest path of at least 21, or one of the verdicts could never be earned. A test checks every maze size from 21 to 200.
 
-The changes add up across the run, but the hunter count always stays between 1 and twice the maze's base, and the Wyrm can't save up extra: once it's sending all it can, one bad maze brings the count straight down. In Mossy Entrance (2 hunters to start), +3, +3, −1 gives 4, 4, then 3 hunters. The screen between mazes shows the real change, or that the Wyrm can send no more.
+The changes add up across the run, but the hunter count always stays between 1 and twice the maze's base, and the Wyrm can't save up extra: once it's sending all it can, one bad maze brings the count straight down. In Mossy Entrance (2 hunters to start), +3, +3, −1 gives 4, 4, then 3 hunters. The screen between mazes shows the real change, or that the Wyrm can send no more, and then the next cave with its real hunter count ("Next: Bone Hollow · 4 hunters"). Harder caves start with more hunters, and that jump should never look like the Wyrm's doing.
 
 The five verdicts also add up to the Wyrm's **mood** (−5 to +15): **+8 or more** and it sets a challenge, **−3 or less** and it starts a Lava Rush, anything in between and it flips a coin.
+
+### Eight caves and the maze validator *(built, Milestone 3A)*
+
+Every cave is a 29 × 15 text grid with its own kind of hunter. The tiers don't just make mazes longer; they change their shape. Think of a maze as a graph: every open tile is a dot, and neighbouring tiles are joined by a line. A maze with no loops is a tree, and every extra line closes one loop, so **loops = lines − dots + 1**. The validator counts the loops, measures every **dead end**, and checks both against the maze's tier:
+
+- **Easy:** short, lots of loops, short dead ends. Hard to get cornered.
+- **Medium:** longer, fewer ways round, and at least one long dead end: a wrong turn costs 20 steps or more.
+- **Hard (the Obsidian Forge):** the longest maze, nearly a tree, with several long dead ends.
+- **Final (the Wyrm's Antechamber):** medium length but open, because the Wyrm's trial brings the difficulty.
+
+| Cave | Tier | Hunter | Hunters (most) | Shortest | Par | Time |
+|---|---|---|---|---|---|---|
+| Mossy Entrance | easy | Cave Bat | 2 (4) | 50 | 60 | 60 s |
+| Fungal Grotto | easy | Spore Crawler | 2 (4) | 42 | 51 | 55 s |
+| Bone Hollow | easy | Skeleton Rat | 2 (4) | 46 | 56 | 60 s |
+| Crystal Veins | medium | Shard Golem | 3 (6) | 62 | 75 | 85 s |
+| Flooded Tunnels | medium | Cave Eel | 3 (6) | 66 | 80 | 85 s |
+| Kobold Mines | medium | Kobold Miner | 3 (6) | 66 | 80 | 85 s |
+| Obsidian Forge | hard | Fire Imp | 3 (6) | 82 | 99 | 95 s |
+| Wyrm's Antechamber | final | Drake Hatchling | 3 (6) | 58 | 70 | 80 s |
+
+Each hunter type is the same state machine with different numbers: the Spore Crawler is slow but its alarm carries far, the Skeleton Rat wanders fast, the Shard Golem starts slow and keeps speeding up, and the Kobold Miner has the loudest shout of all. In **Flooded Tunnels** a river cuts the cave in two and every route has to cross it. The Cave Eels only swim: they can't see or touch you on dry land, so the danger is the wading.
+
+The validator runs as a test on every maze file, and every rule has its own test that breaks a small maze on purpose to prove the rule fires. A maze must be 29 × 15 with no sealed-off pockets, have a shortest path of at least 21 with every verdict walkable, a fair timer at the most hunters the Wyrm can send, spawn points far from the entrance, and **no lava vent on any shortest route**: the lava should be a last chance to escape, not a wall dropped on the main road.
+
+Time limits are the fair minimum × 2.4 for now, the same for every cave. That's a starting point; real tuning comes with fresh players in Milestone 5. The hunters' special abilities (the Golem's charge, the Eel's lunge, the Drake's fire breath) are still **planned**, and so are the real art and audio (Milestone 3B): for now every cave is coloured boxes in its own palette.
 
 ### Challenges and Lava Rush *(planned, Milestone 4)*
 
@@ -202,6 +229,8 @@ In the dev server only, the number keys 1–3 clear a maze at once as a +3, 0 or
 - [x] **Milestone 1:** vertical slice: one maze, one enemy type, the lava clock. *Is running and escaping fun?*
 - [x] **Milestone 2:** the full 6-maze run, verdicts and the Wyrm's mood
 - [ ] **Milestone 3:** all 8 caves and enemies, real art and audio, the full maze validator
+  - [x] **3A:** all 8 caves and enemy types, water, the full maze validator (placeholder art)
+  - [ ] **3B:** real art and audio
 - [ ] **Milestone 4:** the Wyrm's judgement: challenges, the coin toss and Lava Rush
 - [ ] **Milestone 5:** polish: boot screens, title menu, saves, options, intro, tuning
 

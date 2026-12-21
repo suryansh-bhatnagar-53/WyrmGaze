@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ALL_VERDICTS,
   BORED_AT,
   devClearSteps,
   formatVerdict,
@@ -10,6 +11,7 @@ import {
   nearPerfectAllowance,
   parFor,
   verdictFor,
+  walkableVerdicts,
   type Verdict,
 } from '../../src/core/scoring';
 import { MIN_SHORTEST_PATH } from '../../src/core/tuning';
@@ -61,24 +63,19 @@ describe('verdictFor: the five tiers', () => {
   });
 });
 
-describe('grid parity: every tier can really be walked', () => {
+describe('grid parity: every tier can really be walked (walkableVerdicts)', () => {
   // Each step changes the colour of the chessboard square the hero stands on, so
   // a clear always takes shortest, shortest + 2, shortest + 4, ... steps.
-  function walkableVerdicts(shortest: number): Set<Verdict> {
-    const seen = new Set<Verdict>();
-    for (let steps = shortest; steps <= 2 * parFor(shortest); steps += 2) seen.add(verdictFor(steps, shortest));
-    return seen;
-  }
 
   it('from the minimum shortest path (21) up to 200, all five verdicts can be earned', () => {
     for (let shortest = MIN_SHORTEST_PATH; shortest <= 200; shortest++) {
-      expect([...walkableVerdicts(shortest)].sort(), `shortest ${shortest}`).toEqual([-1, 0, 1, 2, 3]);
+      expect(walkableVerdicts(shortest), `shortest ${shortest}`).toEqual([...ALL_VERDICTS]);
     }
   });
 
   it('at shortest 20 the +1 tier would be 23 steps only, which can never be walked (why the minimum is 21)', () => {
     expect(verdictsFor(20, 20, 24)).toEqual([3, 2, 2, 1, 0]);
-    expect(walkableVerdicts(20).has(1)).toBe(false);
+    expect(walkableVerdicts(20)).toEqual([3, 2, 0, -1]);
   });
 });
 

@@ -1,2 +1,13 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Auto detect text files and perform LF normalization.
+# eol=lf: text files are LF in the working copy too, on every OS, whatever core.autocrlf says,
+# so Windows and Linux (CI) checkouts are byte-identical.
+* text=auto eol=lf
+
+# Never touch line endings in binary assets.
+*.png   binary
+*.jpg   binary
+*.ogg   binary
+*.mp3   binary
+*.webm  binary
+*.mp4   binary
+*.woff2 binary

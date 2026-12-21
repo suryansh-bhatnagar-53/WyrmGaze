@@ -42,6 +42,9 @@ function mix(a: number, b: number, t: number): number {
 const LAVA_COLOR = 0xc8401a;
 const LAVA_GLOW = 0xff8a2a;
 const VENT_COLOR = 0x5a1f14;
+/** Placeholder water ('~'): deep blue with a lighter ripple line, so it reads apart from floor and lava. */
+const WATER_COLOR = 0x1d4a66;
+const WATER_RIPPLE = 0x3f86a8;
 
 export interface MazeView {
   /** Redraws the lava layer from the current lava state. */
@@ -75,6 +78,12 @@ export function createMazeView(scene: Phaser.Scene, maze: Maze, environment: Env
     const point = pointAt(maze.grid, index);
     if (tile === 'wall') {
       fillTile(point, wall);
+      return;
+    }
+    if (tile === 'water') {
+      fillTile(point, WATER_COLOR);
+      tiles.fillStyle(WATER_RIPPLE);
+      tiles.fillRect(layout.left + point.x * TILE_SIZE + 3, layout.top + point.y * TILE_SIZE + 7, TILE_SIZE - 6, 2);
       return;
     }
     fillTile(point, isInSafeZone(maze, point) ? safeFloor : floor);

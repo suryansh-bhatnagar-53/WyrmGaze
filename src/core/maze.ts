@@ -8,14 +8,20 @@
  * shipped maze must meet; the tests run it on every maze file.
  */
 import { distanceAt, distancesFrom, UNREACHABLE } from './bfs';
-import { findTiles, parseGrid, tileAt, type Grid, type Point } from './grid';
-import { parFor } from './scoring';
+import { findTiles, parseGrid, pointAt, tileAt, type Grid, type Point, type Terrain } from './grid';
+import { measureShape, tierBandProblems } from './mazeShape';
+import { ALL_VERDICTS, formatVerdict, parFor, walkableVerdicts } from './scoring';
 import {
+  EXIT_AVOID_RADIUS,
   FAIR_SECONDS_PER_ENEMY,
   FAIR_TIME_FACTOR,
   HERO_STEP_MS,
+  MAZE_HEIGHT,
+  MAZE_WIDTH,
+  MIN_POOL_TILES,
   MIN_SHORTEST_PATH,
   MIN_SPAWN_DISTANCE,
+  SAFE_ZONE_RADIUS,
 } from './tuning';
 
 export const DIFFICULTIES = ['easy', 'medium', 'hard', 'final'] as const;
@@ -81,7 +87,10 @@ export function findById<T extends { readonly id: string }>(items: readonly T[],
   return item;
 }
 
-/** Every tile except a wall can be walked on. (Water has no rule yet: Milestone 3.) */
+/**
+ * Every tile except a wall can be walked on by the hero (water too: wading
+ * costs no extra time). Hunters have more rules: see canHunterWalk() in mazeSim.ts.
+ */
 export function isOpenTile(grid: Grid, point: Point): boolean {
   return tileAt(grid, point) !== 'wall';
 }
@@ -124,9 +133,11 @@ export function loadMaze(def: MazeDef): Maze {
   if (def.spawnSlots.length !== 2 * def.baseEnemyCount) {
     fail(`needs ${2 * def.baseEnemyCount} spawn slots (2 × baseEnemyCount), found ${def.spawnSlots.length}`);
   }
+  // '.' for land hunters, '~' for water hunters: validateMaze() checks which one fits the cave.
   for (const slot of def.spawnSlots) {
-    if (tileAt(grid, slot) !== 'floor') {
-      fail(`spawn slot '${slot.id}' at (${slot.x}, ${slot.y}) is not on a floor tile`);
+    const tile = tileAt(grid, slot);
+    if (tile !== 'floor' && tile !== 'water') {
+      fail(`spawn slot '${slot.id}' at (${slot.x}, ${slot.y}) is not on a floor or water tile`);
     }
   }
 
@@ -154,29 +165,143 @@ export function minimumFairTimeSec(par: number, enemyCount: number): number {
   return (FAIR_TIME_FACTOR * par * HERO_STEP_MS) / 1000 + FAIR_SECONDS_PER_ENEMY * enemyCount;
 }
 
+/** "(3, 7)": how the validator names a tile. */
+function at(point: Point): string {
+  return `(${point.x}, ${point.y})`;
+}
+
 /**
- * The design rules every shipped maze must meet. Returns the problems found
- * (an empty list means the maze passes). Milestone 3 adds the challenge checks.
+ * The design rules every shipped maze must meet (CLAUDE.md, "Validator").
+ * `movesOn` is where the cave's hunters move ('land' or 'water'). Returns the
+ * problems found; an empty list means the maze passes. The tests run it on
+ * every maze file, and break small mazes on purpose to prove each rule fires.
+ * (The Antechamber's challenge and Lava Rush checks come in Milestone 4.)
  */
-export function validateMaze(maze: Maze): string[] {
+export function validateMaze(maze: Maze, movesOn: Terrain): string[] {
+  const { grid } = maze;
+  const fromStart = (point: Point): number => distanceAt(grid, maze.distanceFromStart, point);
+  const fromExit = (point: Point): number => distanceAt(grid, maze.distanceFromExit, point);
   const problems: string[] = [];
 
+  // The size, and no sealed-off pockets (loadMaze already checked that X can be reached).
+  if (grid.width !== MAZE_WIDTH || grid.height !== MAZE_HEIGHT) {
+    problems.push(`it is ${grid.width} × ${grid.height} tiles; every maze must be ${MAZE_WIDTH} × ${MAZE_HEIGHT}`);
+  }
+  const sealed = grid.tiles.findIndex((tile, index) => tile !== 'wall' && maze.distanceFromStart[index] === UNREACHABLE);
+  if (sealed >= 0) problems.push(`the open tile at ${at(pointAt(grid, sealed))} can't be reached from S`);
+
+  // Long enough, and every verdict can really be walked (grid parity, see scoring.ts).
   if (maze.shortestPath < MIN_SHORTEST_PATH) {
     problems.push(`shortest path is ${maze.shortestPath}; it must be at least ${MIN_SHORTEST_PATH}`);
   }
+  const walkable = walkableVerdicts(maze.shortestPath);
+  const unwalkable = ALL_VERDICTS.filter((verdict) => !walkable.includes(verdict));
+  if (unwalkable.length > 0) {
+    problems.push(`verdict ${unwalkable.map(formatVerdict).join(', ')} can never be walked (grid parity)`);
+  }
 
+  // The timer is fair even with the most hunters the Wyrm can send.
   const maxEnemies = 2 * maze.baseEnemyCount;
   const fairTime = minimumFairTimeSec(maze.par, maxEnemies);
   if (maze.timeLimitSec < fairTime) {
     problems.push(`time limit ${maze.timeLimitSec} s is under the fair minimum ${fairTime.toFixed(1)} s`);
   }
 
-  for (const slot of maze.spawnSlots) {
-    const distance = distanceAt(maze.grid, maze.distanceFromStart, slot);
-    if (distance === UNREACHABLE || distance < MIN_SPAWN_DISTANCE) {
-      problems.push(`spawn slot '${slot.id}' is ${distance} steps from S; it must be at least ${MIN_SPAWN_DISTANCE}`);
+  problems.push(...spawnSlotProblems(maze, movesOn, fromStart, fromExit));
+
+  // Lava vents: at least one, never in the safe zone, and never on a shortest
+  // route, so the lava leaves a player who still has a way out a last chance.
+  // A tile is on some shortest route exactly when (steps from S) + (steps to X) = shortest.
+  if (maze.vents.length === 0) problems.push('it has no lava vent');
+  for (const vent of maze.vents) {
+    if (fromStart(vent) <= SAFE_ZONE_RADIUS) problems.push(`the vent at ${at(vent)} is inside the safe zone`);
+    if (fromStart(vent) + fromExit(vent) === maze.shortestPath) {
+      problems.push(`the vent at ${at(vent)} is on a shortest route; move it next to the route`);
     }
   }
 
+  problems.push(...waterProblems(maze, movesOn, fromStart, fromExit));
+  problems.push(...tierBandProblems(maze, measureShape(maze)));
+  return problems;
+}
+
+/**
+ * Spawn slots: unique ids, one slot per tile, on the right kind of tile for
+ * the cave's hunters, far enough from S (which also keeps them out of the
+ * safe zone) and not right next to X.
+ */
+function spawnSlotProblems(
+  maze: Maze,
+  movesOn: Terrain,
+  fromStart: (point: Point) => number,
+  fromExit: (point: Point) => number,
+): string[] {
+  const problems: string[] = [];
+  const ids = new Set<string>();
+  const places = new Set<string>();
+  const wanted = movesOn === 'water' ? 'water' : 'floor';
+
+  for (const slot of maze.spawnSlots) {
+    if (ids.has(slot.id)) problems.push(`spawn slot id '${slot.id}' is used twice`);
+    ids.add(slot.id);
+    if (places.has(at(slot))) problems.push(`spawn slot '${slot.id}' shares the tile ${at(slot)} with another slot`);
+    places.add(at(slot));
+
+    const tile = tileAt(maze.grid, slot);
+    if (tile !== wanted) problems.push(`spawn slot '${slot.id}' is on ${tile}; hunters that move on ${movesOn} need ${wanted}`);
+
+    const distance = fromStart(slot);
+    if (distance === UNREACHABLE || distance < MIN_SPAWN_DISTANCE) {
+      problems.push(`spawn slot '${slot.id}' is ${distance} steps from S; it must be at least ${MIN_SPAWN_DISTANCE}`);
+    }
+    if (distance !== UNREACHABLE && distance <= SAFE_ZONE_RADIUS) {
+      problems.push(`spawn slot '${slot.id}' is inside the safe zone`);
+    }
+    const toExit = fromExit(slot);
+    if (toExit !== UNREACHABLE && toExit <= EXIT_AVOID_RADIUS) {
+      problems.push(`spawn slot '${slot.id}' is ${toExit} steps from X; it must be more than ${EXIT_AVOID_RADIUS}`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * Water ('~'): only in caves whose hunters move on water. There, the start and
+ * the exit stay dry, every eel has a pool big enough to wander in, and every
+ * route to X crosses water, so nobody can skip the eels.
+ */
+function waterProblems(
+  maze: Maze,
+  movesOn: Terrain,
+  fromStart: (point: Point) => number,
+  fromExit: (point: Point) => number,
+): string[] {
+  const { grid } = maze;
+  const water = findTiles(grid, 'water');
+  const firstWater = water[0];
+  if (movesOn === 'land') {
+    return firstWater ? [`it has water at ${at(firstWater)}, but its hunters move on land`] : [];
+  }
+
+  const problems: string[] = [];
+  if (!firstWater) problems.push('it has no water, but its hunters move on water');
+  const nearStart = water.find((tile) => fromStart(tile) <= SAFE_ZONE_RADIUS);
+  if (nearStart) problems.push(`the water at ${at(nearStart)} is inside the safe zone`);
+  const nearExit = water.find((tile) => fromExit(tile) <= EXIT_AVOID_RADIUS);
+  if (nearExit) problems.push(`the water at ${at(nearExit)} is within ${EXIT_AVOID_RADIUS} steps of X`);
+
+  const isWater = (point: Point): boolean => tileAt(grid, point) === 'water';
+  for (const slot of maze.spawnSlots) {
+    if (!isWater(slot)) continue;
+    const pool = distancesFrom(grid, [slot], isWater).filter((distance) => distance !== UNREACHABLE).length;
+    if (pool < MIN_POOL_TILES) {
+      problems.push(`spawn slot '${slot.id}' is in a pool of ${pool} water tiles; it needs at least ${MIN_POOL_TILES}`);
+    }
+  }
+
+  const isDry = (point: Point): boolean => tileAt(grid, point) !== 'wall' && !isWater(point);
+  if (distanceAt(grid, distancesFrom(grid, [maze.start], isDry), maze.exit) !== UNREACHABLE) {
+    problems.push('X can be reached without crossing water; every route must cross it');
+  }
   return problems;
 }

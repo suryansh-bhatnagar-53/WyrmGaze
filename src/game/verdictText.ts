@@ -38,6 +38,16 @@ export function hunterChangeLines(verdict: Verdict, change: number): string[] {
   return ['Hunters in the next maze: no change'];
 }
 
+/**
+ * The next cave and how many hunters really wait there, e.g. "Next: Fungal
+ * Grotto · 3 hunters". It sits apart from the Wyrm's change line on purpose:
+ * a harder cave has a bigger base count, and that jump must never look like
+ * the Wyrm's doing (Decisions log, 2026-12-21).
+ */
+export function nextCaveLine(caveName: string, hunters: number): string {
+  return `Next: ${caveName} · ${hunters} ${hunters === 1 ? 'hunter' : 'hunters'}`;
+}
+
 /** What the Judgement screen says the Wyrm decided. */
 export function judgementLine(judgement: Judgement): string {
   switch (judgement) {
