@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../display';
 import { createHeldCheck } from '../input/actions';
+import { newRun } from '../runSetup';
 import { SceneKey } from '../sceneKeys';
 import { addText } from '../ui/text';
 import type { MazeSceneData } from './MazeScene';
@@ -58,7 +59,8 @@ export class IntroScene extends Phaser.Scene {
   private finish(): void {
     if (this.leaving) return;
     this.leaving = true;
-    const data: MazeSceneData = { mazeNumber: 1 };
+    // Every new game is a new run: new seed, new maze order, new coin.
+    const data: MazeSceneData = { run: newRun() };
     this.scene.start(SceneKey.Maze, data);
   }
 }

@@ -129,8 +129,10 @@ src/
     tuning.ts                 every tunable number (section 9, "Tuning"); msToTicks()
     grid.ts                   Point, Direction, tiles parsed from the text grid, neighbours (fixed order)
     bfs.ts                    distancesFrom() (multi-source BFS), nextStepToward(), routeTo(), pathBetween()
-    random.ts                 seeded generator (mulberry32): one number of state
-    scoring.ts                parFor()
+    random.ts                 seeded generator (mulberry32): one number of state; pickOne(), shuffled()
+    scoring.ts                parFor(), verdictFor() (the parity comment), devClearSteps(), judgeMood()
+    run.ts                    RunState; planRunOrder(), startRun(), huntersFor(), recordClear() (the clamped
+                              modifier), afterClear(), moodScore(), trialFor(), withTrial()
     maze.ts                   MazeDef, Environment, loadMaze() (format checks + shortest path + par),
                               validateMaze() (design rules), findById()
     mover.ts                  from / to / progress movement shared by hero and hunters; currentTile()
@@ -138,7 +140,8 @@ src/
     enemy.ts                  EnemyType and the hunter state machine; recruitAround() (the shout)
     lava.ts                   vents, one ring per spread, the exit never burns; lava distance map
     mazeSim.ts                one maze: createMazeSim(), tick() -> events, collisions, hearts, timer
-    readout.ts                the dev readout's text: mazeReadout(), attemptReadout(), formatClock()
+    readout.ts                the dev readout's text: mazeReadout(), attemptReadout(), verdictReadout(),
+                              judgementReadout(), formatClock()
   data/                       content as JSON (section 7)
     mazes/mossy-entrance.json the only maze until Milestone 3
     enemies.json              enemy types (Cave Bat only so far)
@@ -147,6 +150,10 @@ src/
     display.ts                480×270, TILE_SIZE, HUD_HEIGHT, placeholder COLORS, keepPixelPerfectZoom()
     pixelZoom.ts              pixelPerfectZoom(): zoom in whole device pixels (no Phaser, unit-tested)
     sceneKeys.ts              every scene name as a constant
+    content.ts                every maze in data/mazes/ (import.meta.glob); mazeById(), mazePool(), caveFor()
+    runSetup.ts               newRun(): the run seed (DEV ?seed=), the order, the Milestone 2 stand-in
+    verdictText.ts            the Verdict / Judgement / coin words; hunterChangeLines() (no Phaser, unit-tested)
+    runReport.ts              the end-screen table, steps vs par (no Phaser, unit-tested)
     scenes/                   one file per screen (17 scenes, section 6); MazeScene runs the fixed step
     input/actions.ts          action -> key bindings; onAction(), onActionHold(), createHeldCheck()
     input/movementInput.ts    key events -> one MoveInput per tick (presses + held keys, newest first)
@@ -159,6 +166,7 @@ src/
     ui/placeholder.ts         drawPlaceholder(), drawDimLayer()
     ui/menu.ts                createTextButton(), createMenu() (keyboard + mouse)
     ui/card.ts                createCard(): the challenge / Lava Rush card layout
+    ui/reportTable.ts         drawReportTable(): runReport.ts's lines, centred, header dimmed
     storage/                  empty until Milestone 5
 tests/core/                   Vitest unit tests for core/ (testMazes.ts: shared helpers, not a test)
 tests/game/                   unit tests for pure game/ helpers (only files with no Phaser import)
@@ -174,15 +182,15 @@ private/                      git-ignored: never committed
 | Logo | SuryaGames logo, 2 s or Enter | Disclaimer |
 | Disclaimer | disclaimer, Enter | Title |
 | Title | New Game · Continue (greyed with no save) · Options · Exit | Intro / Options overlay / Thanks |
-| Intro | intro video; hold Space ~1 s to skip | Maze 1 |
-| Maze + Hud | a maze; the HUD is a parallel scene drawn on top | Verdict / Judgement / ChapterComplete / GameOver |
+| Intro | intro video; hold Space ~1 s to skip | Maze 1 of a new run |
+| Maze + Hud | a maze; the HUD is a parallel scene drawn on top. The run (`core/run.ts`) travels in the scene data from screen to screen | Verdict / Judgement / ChapterComplete / GameOver |
 | Pause (overlay) | Resume (3-2-1 countdown) · Options · Quit to title; Esc resumes; hiding the tab pauses | Maze / Options / Title |
 | Options (overlay) | Audio, Display, Gameplay, Accessibility, Data | back to Title or Pause |
-| Verdict | after mazes 1–4: verdict line + hunter change only | next Maze |
-| Judgement | after the Forge: five verdict chips (the Forge's revealed last), the mood bar fills, then laugh / "meh" / coin toss | ChallengeCard / LavaRushCard / CoinToss |
-| CoinToss | eye sigil = challenge, flame sigil = Lava Rush | a card |
+| Verdict | after mazes 1–4: verdict line + the real hunter change after the clamp only | next Maze |
+| Judgement | after the Forge: five verdict chips (the Forge's revealed last), the mood bar fills, then laugh / "meh" / coin toss; Enter during the reveal shows it all | ChallengeCard / LavaRushCard / CoinToss |
+| CoinToss | the coin spins, then lands: eye sigil = challenge, flame sigil = Lava Rush | a card |
 | ChallengeCard, LavaRushCard | name, one rule line, looping demo, Replay (R), Ready (Enter) | Maze 6 (final trial) |
-| GameOver | BURNED or CAUGHT; Try again · Title; Esc = Title | Maze 1 / Title |
+| GameOver | BURNED or CAUGHT; the first reveal of steps against par (each cleared maze, then the fatal one); Try again · Title; Esc = Title | Maze 1 of a new run (no intro) / Title |
 | ChapterComplete | steps against par for all 6 mazes | Title |
 | Thanks | "Exit" in the browser (a page can't close its own tab) | Title |
 
@@ -221,29 +229,31 @@ Hatchling.
 
 ## 8. Debug keys
 
-Dev-only shortcuts that fake outcomes so every screen can be reached before the real rules exist.
-They work **only when `import.meta.env.DEV` is true** (`npm run dev`). In a production build
+Dev-only shortcuts, so every screen and every kind of run can be tested quickly. They work **only when `import.meta.env.DEV` is true** (`npm run dev`). In a production build
 (`npm run build`, GitHub Pages) Vite replaces that with `false`, `onDebugKey()` returns at once,
 and the code is dropped from the bundle, so players can't skip mazes. Implemented in
 `src/game/input/debugKeys.ts`; on-screen hints are green `[DEV]` text.
 
 | Screen | Key | Effect |
 |---|---|---|
-| Maze | 1 | clear the maze (mazes 1–4 -> Verdict, 5 -> Judgement, 6 -> Chapter 1 complete) |
-| Maze | 2 | die: BURNED |
-| Maze | 3 | die: CAUGHT |
+| Maze | 1 | clear now as **+3** (steps = shortest) |
+| Maze | 2 | clear now as **0** (steps = par) |
+| Maze | 3 | clear now as **−1** (steps = floor(1.5 × par) + 1) |
 | Maze | 4 | set the maze timer to 5 s, to playtest the lava without waiting (ignored once lava is out) |
-| Judgement | 1 / 2 / 3 | impressed (challenge card) / bored (Lava Rush card) / coin toss |
-| CoinToss | 1 / 2 | eye sigil (challenge card) / flame sigil (Lava Rush card) |
+| Judgement | 1 / 2 / 3 | go to the challenge card / the Lava Rush card / the coin toss, whatever the mood |
+| CoinToss | 1 / 2 | eye sigil (challenge card) / flame sigil (Lava Rush card), whatever the coin |
 | GameOver, Verdict, Judgement, ChapterComplete | C | copy the end-screen playtest line (below) to the clipboard |
 
-Remove each one when the real rule replaces it (Maze 1–3 in Milestone 2, Judgement and CoinToss in
-Milestone 4). Key 4 and C stay as tuning tools.
+Maze keys 1–3 go through the real rules (`recordClear()`), as if the hero had taken that many steps
+(`devClearSteps()` in `core/scoring.ts`), so a whole run can be tested without pacing exact step
+counts. There is no key to die: Game Over comes from a real death (key 4 makes a burn quick).
+Judgement and CoinToss keys stay until Milestone 4. Keys 1–4 in the maze and C stay as tuning tools.
 
-Also dev-only, in the maze: a green readout on the bottom wall row (seed, shortest, par, then the
-playtest line `lava at mm:ss · closest N tiles`: the time into the maze when the vents opened, and
-the closest the lava has come to the hero in BFS steps; `--` until it happens), and `?seed=123` in the address
-bar to replay a seed. A seed replays the hunters' wandering exactly until they first spot the hero;
+Also dev-only, in the maze: a green readout on the bottom wall row (run seed, maze n/6, shortest,
+par, then the playtest line `lava at mm:ss · closest N tiles`: the time into the maze when the vents
+opened, and the closest the lava has come to the hero in BFS steps; `--` until it happens; on maze 6
+also the trial), and `?seed=123` in the address bar to replay a **run**: the same maze order, maze
+seeds and coin. A seed replays the hunters' wandering exactly until they first spot the hero;
 after that the hero's own moves change what they do.
 
 **End-screen playtest line** (dev only): the screen a maze leads to (GameOver; Verdict, Judgement or
@@ -251,15 +261,22 @@ ChapterComplete after a clear) shows the whole attempt on one line, built by `at
 `core/readout.ts` (unit-tested):
 
 ```
-CAUGHT  hearts 0  time left 00:41  steps 37  seed 2024  shortest 50  par 60  lava at --:-- · closest -- tiles
+CAUGHT  hearts 0  time left 00:41  steps 37  seed 2024  maze 2/6  shortest 50  par 60  lava at --:-- · closest -- tiles
+CLEARED ...  lava at --:-- · closest -- tiles  verdict +3  modifier +2  next hunters 4           (Verdict)
+CLEARED ...  lava at --:-- · closest -- tiles  verdicts +3 +3 0 -1 +2  mood 7  coin toss  trial Lava Rush   (Judgement)
 ```
 
 The result (CAUGHT / BURNED / CLEARED), hearts left, time left (as the HUD shows it) and steps, then
-the maze readout. C copies it (without the `[DEV]` tag) and shows "copied" for 1 s; if the browser
-refuses, the screen says so and the line stays visible. After dev keys 1–3 the result is the faked
-one and the numbers are wherever the maze was. The 0.9 s pause before the end screen is unchanged.
+the maze readout; after a clear, what it led to (`verdictReadout()`, `judgementReadout()`). C
+copies it (without the `[DEV]` tag) and shows "copied" for 1 s; if the browser refuses, the screen
+says so and the line stays visible. After dev keys 1–3 the steps are the pretended ones, the other
+numbers are wherever the maze was, and the line ends in `(dev key)`. The 0.9 s pause before the
+end screen is unchanged.
 The readout text is only built inside `import.meta.env.DEV` checks, so production builds don't
-contain it.
+contain it. Never hand dev-only work to a helper as a closure (`helper(() => readout())`): the
+helper's body is stripped, but the closure, and the readout function it names, stay in the bundle.
+Check after each build by searching `dist/assets/*.js` for plain words from the readout ("lava at",
+"next hunters", "verdicts"); the minifier rewrites template literals, so don't search for `${`.
 
 ## 9. Game rules (test every rule that can be tested)
 
@@ -267,6 +284,14 @@ contain it.
 Obsidian Forge** (Hard, always), then **the Wyrm's judgement**, then **the final trial: the
 Wyrm's Antechamber** (always), set up as either a challenge or Lava Rush. No maze repeats within a
 run. Clearing the final trial shows **Chapter 1 complete**.
+- **Order:** Easy, Easy, Medium, Medium. Which two caves of each kind, and their order within the
+  pair, come from the run seed (`planRunOrder()`). The pool is tagged by `difficulty`: 3 `easy`,
+  3 `medium`, the Forge `hard`, the Antechamber `final`.
+- **One seed fixes the run.** `startRun()` draws, from the run seed's generator and in this order:
+  the maze order, one seed per maze (for its hunters), and the coin. A run is one immutable
+  `RunState` object handed from scene to scene.
+- **Milestone 2 stand-in:** only Mossy Entrance exists, so `planRunOrder()` returns `null` and
+  `newRun()` plays it in all six slots. Milestone 3 adds the caves and deletes the fallback.
 
 **Movement:**
 - One tile at a time in 4 directions (arrows or WASD), in real time.
@@ -379,24 +404,47 @@ tile at a time** by flood fill.
 | Steps taken | Verdict (hunters in the next maze) |
 |---|---|
 | `steps == shortest` | +3 |
-| `steps <= shortest + max(1, floor(0.05 × shortest))` | +2 |
+| `steps <= shortest + max(2, floor(0.05 × shortest))` | +2 |
 | `steps < par` | +1 |
 | `steps <= 1.5 × par` | 0 |
 | otherwise | −1 |
 
-- Every maze has `shortestPath >= 20` (checked by the validator), so all five rows can be reached
-  and never overlap. Example, shortest 20: par 24; +3 at 20, +2 at 21, +1 at 22–23, 0 at 24–36,
-  −1 at 37 or more.
-- The modifier accumulates across mazes and is clamped:
-  `activeEnemies = clamp(base + modifier, 1, 2 × base)`.
+- **Grid parity:** colour the grid like a chessboard. Every step changes the colour under the
+  hero, so a clear always takes `shortest`, `shortest + 2`, `shortest + 4`... steps, never
+  `shortest + 1`. That is why the +2 allowance is at least 2 (with 1 it would be the same as +3),
+  and why the minimum shortest path is **21**: at 20, par is 24 and +2 ends at 22, so +1 would need
+  exactly 23 steps, which can't be walked. Comments in `core/scoring.ts` and `core/tuning.ts`; a
+  test checks that every verdict can be walked for every shortest path from 21 to 200.
+- Every maze has `shortestPath >= 21` (checked by the validator). Example, shortest 21: par 26;
+  +3 at 21, +2 at 22–23, +1 at 24–25, 0 at 26–39, −1 at 40 or more. Mossy Entrance (shortest 50,
+  par 60): +3 at 50, +2 at 51–52, +1 at 53–59, 0 at 60–90, −1 at 91 or more.
+- **The modifier is clamped after every verdict**, by the next maze's base count:
+  `modifier = clamp(modifier + verdict, 1 − nextBase, nextBase)`, then
+  `activeEnemies = clamp(base + modifier, 1, 2 × base)`. Clamping the modifier itself (not only
+  the hunter count) means a perfect start can't bank extra +3s above the cap, so the moment the
+  player struggles, the Wyrm eases off. Mossy (base 2): +3, +3, −1 gives 4, 4, 3 hunters
+  (a running sum would still give 4). `recordClear()` in `core/run.ts`, unit-tested.
 - Between mazes 1–4 the player sees only the verdict line and the hunter change (Verdict screen).
+  The change shown is the **real** one after the clamp. When the cap stops a positive verdict the
+  screen says "The Wyrm can send no more." (placeholder), and when the floor stops a −1, "The Wyrm
+  can call back no more."; it never shows "+3" when the count doesn't move
+  (`hunterChangeLines()` in `game/verdictText.ts`). The Wyrm's lines are placeholders for now.
+  **Milestone 3 adds** a separate line with the next cave's actual hunter count, e.g. "Next:
+  Fungal Grotto · 3 hunters", so a harder cave's jump never looks like the Wyrm's doing
+  (Decisions log, 2026-12-21).
 - **Maze 5 (the Forge) gets no Verdict screen.** Its verdict appears inside the Judgement as the
   fifth chip, revealed last, and then the mood bar fills. The Forge's verdict still changes the
   hunter count for the final trial when the trial is a challenge.
-- Steps against par for every maze are revealed only on the end screen.
+- Steps against par for every maze are revealed only on the end screen: Chapter 1 complete, or
+  Game Over, which shows a row per maze cleared so far (cave, steps, shortest, par, verdict) and
+  then the maze the hero died in, marked CAUGHT or BURNED, with no verdict. The final trial's row
+  says `(trial)` (it gets no verdict). `reportLines()` in `game/runReport.ts`.
 
 **The Wyrm's mood and judgement:**
-- The five verdicts add up to a mood score (−5 to +15).
+- The five verdicts add up to a mood score (−5 to +15). The mood adds up the **raw** verdicts;
+  the modifier's clamp doesn't touch it.
+- The coin is tossed when the run starts (from the run seed) and only matters if the mood lands
+  in the middle. In Milestone 2 the mood already decides the final trial.
 - **≥ +8:** impressed. The Wyrm laughs and sets a random MVP challenge.
 - **≤ −3:** bored. The Wyrm goes "meh", and the trial is **Lava Rush**.
 - **Otherwise:** coin toss. The eyes stare while a coin spins; the eye sigil means a challenge, the
@@ -408,6 +456,10 @@ tile at a time** by flood fill.
 - The **Lava Rush card** works the same way. After Ready: every enemy in the Antechamber burns
   away; a beam of light reveals the exit; a 5 s countdown runs while the player can already move;
   then every vent opens, tuned so the shortest path wins with about 10% of the time to spare.
+- **Lava Rush plays the same whether "bored" or the coin picked it.** Only the wording differs:
+  the Lava Rush card reads differently after "bored" and after the coin toss, and the challenge
+  card differently after "impressed" and after the coin toss (Milestone 4; Decisions log,
+  2026-12-21).
 
 **MVP challenges:**
 - **The Gaze:** every ~10 s the eyes open wide for 2 s, with a 1 s warning. Moving while they're
@@ -418,7 +470,7 @@ tile at a time** by flood fill.
   every key order.
 
 **Validator:** every maze must pass in automated tests: the exit is reachable;
-**`shortestPath >= 20`**; shortest path and par compute correctly; the timer is fair at the
+**`shortestPath >= 21`**; shortest path and par compute correctly; the timer is fair at the
 maximum enemy count; the Antechamber is winnable under each MVP challenge and under Lava Rush.
 
 ### Decisions log
@@ -463,6 +515,44 @@ Rules settled after the original brief, with the date they were decided:
   wanders off. The chase rules are kept as they are. Timer length not tuned yet: every attempt
   used the same memorised maze, so clears took 8–11 s of 60 s. Time limits get set per maze in
   Milestone 3 using the fairness rule. Tagged `v0.1-slice` (local tag).
+- **2026-12-21, Milestone 2 decisions:**
+  - **Verdict tolerance:** +2 uses `max(2, floor(0.05 × shortest))` and the minimum shortest path
+    is 21 (was `max(1, ...)` and 20), because of grid parity (section 9). Replaces the 2026-12-19
+    minimum.
+  - **Order:** mazes 1–4 are Easy, Easy, Medium, Medium; which caves, and their order within each
+    pair, come from the run seed. Pool tags: 3 easy, 3 medium, the Forge hard, the Antechamber final.
+  - **The mood decides the final trial already in Milestone 2** (impressed: challenge card; bored:
+    Lava Rush card; otherwise the coin).
+  - **The modifier itself is clamped after every verdict**, by the next maze's base:
+    `clamp(modifier + verdict, 1 − nextBase, nextBase)`, so the Wyrm eases off as soon as the
+    player struggles. The mood still adds up the raw verdicts.
+  - **The Verdict screen shows the real change after the clamp**, with a placeholder line when the
+    cap (or floor) stops it; never "+3" when the count doesn't move.
+  - **Game Over reveals steps against par** for every maze so far plus the fatal one (CAUGHT or
+    BURNED, no verdict).
+  - **Dev keys:** maze 1 / 2 / 3 now clear as +3 / 0 / −1 through the real rules; 4 and C stay;
+    there is no dying key. All stripped from production builds.
+  - `?seed=` now replays a whole run; "Try again" starts a new run at maze 1 without the intro.
+- **2026-12-21, Milestone 2 approved.** Run D, played by hand with no seed and no dev keys (all six
+  slots Mossy Entrance, shortest 50, par 60):
+  - steps 62, 50, 50, 74, 84 gave verdicts 0, +3, +3, 0, 0: mood +6, a coin toss that landed on
+    Lava Rush
+  - hunters per maze 2, 2, 4, 4, 4, 4 (the clamp held the modifier at +2 after both +3s)
+  - the end table matched every copied dev line
+
+  Runs A–C (with dev keys) also passed: impressed, bored with a death in maze 6, and both sides of
+  the coin. Tagged `v0.2-run-loop` (local tag).
+- **2026-12-21, for Milestone 3: the Verdict screen's hunter lines.** Keep the Wyrm's change (how
+  far the modifier moved, after the clamp) as its line, and add the next cave's actual hunter
+  count as a separate line, e.g. "Next: Fungal Grotto · 3 hunters". Once caves have different
+  base counts, a jump caused by a harder cave must never look like the Wyrm's doing. Not built
+  yet.
+- **2026-12-21, for Milestone 4: Lava Rush is the same either way.** It plays the same whether
+  "bored" or the coin picked it: every hunter burns away, a beam reveals the exit, a 5 s countdown
+  runs, then every vent opens. Only the card's wording differs: the Lava Rush card reads
+  differently after "bored" and after the coin toss, and the challenge card differently after
+  "impressed" and after the coin toss. (Milestone 2's Lava Rush card always says "The Wyrm is
+  bored.", even after the coin.)
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -490,7 +580,7 @@ other 9 challenges and the other 5 enemy abilities.
 |---|---|---|
 | 0 | **Skeleton:** Vite + TS + Phaser 4, folder layout, every screen as a placeholder scene linked like the flow, Vitest sample test, ESLint, CLAUDE.md, README, GitHub Actions build + test + Pages deploy | Done (2026-12-19) |
 | 1 | **Vertical slice:** one maze + loader, BFS shortest path and par with tests, movement with one queued input, one enemy type (wander, detect, shout, chase with ramp and cap, search, safe zone), timer, lava flood fill that kills everyone, hearts + respawn invulnerability, HUD with tracking eyes, placeholder boxes and beeps. **Gate:** playtest "is running and escaping fun?" | Done (2026-12-19); gate passed 2026-12-21, tag `v0.1-slice` |
-| 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Not started |
+| 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop`; all six slots play Mossy Entrance until Milestone 3 |
 | 3 | **Content:** all 8 mazes and 8 enemy types from data, the full validator as tests, real atlases and audio, music per cave with fades, ambience and effects | Not started |
 | 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Not started |
 | 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | Not started |

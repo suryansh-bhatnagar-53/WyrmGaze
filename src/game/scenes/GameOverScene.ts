@@ -1,45 +1,62 @@
 import Phaser from 'phaser';
-import type { DeathCause } from '../../core/runShape';
+import type { RunState } from '../../core/run';
 import { GAME_WIDTH } from '../display';
 import { onAction } from '../input/actions';
 import { showDevLine, type DevLineData } from '../input/debugKeys';
+import { reportLines, type DeathRow } from '../runReport';
+import { newRun } from '../runSetup';
 import { SceneKey } from '../sceneKeys';
 import { createMenu } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
+import { drawReportTable } from '../ui/reportTable';
 import type { MazeSceneData } from './MazeScene';
 
 export interface GameOverSceneData extends DevLineData {
-  cause: DeathCause;
+  /** The run as it was when the hero died (the fatal maze is not in its results). */
+  run: RunState;
+  death: DeathRow;
 }
 
-/** The run is over: BURNED (touched lava) or CAUGHT (lost the last heart). */
+/**
+ * The run is over: BURNED (touched lava) or CAUGHT (lost the last heart).
+ * The first reveal of steps against par: a row for each maze cleared so far,
+ * then the maze the hero died in, with no verdict.
+ */
 export class GameOverScene extends Phaser.Scene {
   constructor() {
     super(SceneKey.GameOver);
   }
 
   create(data: GameOverSceneData): void {
-    const burned = data.cause === 'burned';
+    const burned = data.death.cause === 'burned';
     drawPlaceholder(this, {
       title: burned ? 'BURNED' : 'CAUGHT',
-      lines: [burned ? 'The lava took you.' : 'The hunters caught you.', 'Death means a new run of the chapter.'],
+      lines: [`${burned ? 'The lava took you.' : 'The hunters caught you.'} Death means a new run of the chapter.`],
       hint: 'Esc: title',
     });
+    const tableBottom = drawReportTable(this, 88, reportLines(data.run.results, data.death));
 
-    const toTitle = (): void => {
-      this.scene.start(SceneKey.Title);
+    // A local flag so a double press (key + click in one frame) acts once.
+    let leaving = false;
+    const leave = (start: () => void) => (): void => {
+      if (leaving) return;
+      leaving = true;
+      start();
     };
-    createMenu(this, GAME_WIDTH / 2, 150, [
+    const toTitle = leave(() => this.scene.start(SceneKey.Title));
+    const menuTop = Math.max(tableBottom + 14, 150);
+    createMenu(this, GAME_WIDTH / 2, menuTop, [
       {
         label: 'Try again',
-        onSelect: () => {
-          const mazeData: MazeSceneData = { mazeNumber: 1 };
+        // A new run from maze 1 (new seed, new order), without the intro.
+        onSelect: leave(() => {
+          const mazeData: MazeSceneData = { run: newRun() };
           this.scene.start(SceneKey.Maze, mazeData);
-        },
+        }),
       },
       { label: 'Title', onSelect: toTitle },
     ]);
     onAction(this, 'back', toTitle);
-    showDevLine(this, 196, data.devLine);
+    showDevLine(this, menuTop + 38, data.devLine);
   }
 }

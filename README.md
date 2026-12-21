@@ -35,7 +35,7 @@ This repository holds **Chapter 1: Humble Beginnings**, the first of five planne
 4. **The final trial, the Wyrm's Antechamber:** under the challenge or the Lava Rush it chose.
 5. **Chapter 1 complete:** your steps against par for every maze are finally revealed.
 
-Lose all 3 hearts or touch lava, and the run ends. The next run picks fresh mazes.
+Lose all 3 hearts or touch lava, and the run ends. The Game Over screen reveals your steps against par for every maze you got through, and the next run picks fresh mazes.
 
 ## Planned features (Chapter 1)
 
@@ -78,7 +78,7 @@ The split is enforced, not just promised: the linter fails if any file in `core/
 
 ## How each system works
 
-> Each system is marked with the milestone that builds it. Shortest path, hunters and lava are **built** (Milestone 1); the judgement is still **planned**. This section is updated as they land.
+> Each system is marked with the milestone that builds it. Shortest path, hunters and lava are **built** (Milestone 1), and so are the run, the verdicts and the mood (Milestone 2); the challenges and Lava Rush are still **planned**. This section is updated as they land.
 
 ### Shortest path and par: breadth-first search *(built, Milestone 1)*
 
@@ -114,19 +114,31 @@ If a hunter catches you after the lava has reached the entry, you come back on t
 
 To keep it fair, every maze must give at least `1.5 × par × step time + 3 s per hunter`, and the maze validator checks that automatically.
 
-### The Wyrm's judgement *(planned, Milestones 2 and 4)*
+### The run *(built, Milestone 2)*
+
+A run is one random seed. From it come the order of the six mazes (two easy, then two medium, then the Forge and the Antechamber), a seed for each maze's hunters, and the coin the Wyrm may flip later. The same seed always gives the same run. Until Milestone 3 adds the other caves, every slot plays Mossy Entrance.
+
+### The Wyrm's verdict and mood *(built, Milestone 2)*
 
 After each maze, the Wyrm compares your steps with the shortest path:
 
 | Your steps | Hunters next maze |
 |---|---|
 | exactly the shortest path | +3 |
-| within about 5% of it | +2 |
+| within about 5% of it (at least 2 steps) | +2 |
 | under par | +1 |
 | par to 1.5 × par | ±0 |
 | worse than 1.5 × par | −1 |
 
-The changes add up across the run, but the hunter count always stays between 1 and twice the maze's base. The five verdicts also add up to the Wyrm's **mood** (−5 to +15): **+8 or more** and it sets a challenge, **−3 or less** and it starts a Lava Rush, anything in between and it flips a coin.
+Why "at least 2 steps"? Colour the maze like a chessboard: every step changes the colour under your feet, so you can finish in the shortest path, or 2 more, or 4 more, but never exactly 1 more. For the same reason every maze needs a shortest path of at least 21, or one of the verdicts could never be earned. A test checks every maze size from 21 to 200.
+
+The changes add up across the run, but the hunter count always stays between 1 and twice the maze's base, and the Wyrm can't save up extra: once it's sending all it can, one bad maze brings the count straight down. In Mossy Entrance (2 hunters to start), +3, +3, −1 gives 4, 4, then 3 hunters. The screen between mazes shows the real change, or that the Wyrm can send no more.
+
+The five verdicts also add up to the Wyrm's **mood** (−5 to +15): **+8 or more** and it sets a challenge, **−3 or less** and it starts a Lava Rush, anything in between and it flips a coin.
+
+### Challenges and Lava Rush *(planned, Milestone 4)*
+
+The judgement already picks the right card. What happens in the final trial under The Gaze, Lights Out, Sealed Gate or Lava Rush comes in Milestone 4.
 
 ## Tech stack
 
@@ -170,7 +182,7 @@ npm run build    # production build in dist/
 
 Every push to `main` is type-checked, linted, tested and deployed by GitHub Actions: **[play the latest build](https://suryansh-bhatnagar-53.github.io/WyrmGaze/)**.
 
-In the dev server only, the number keys 1–3 fake maze outcomes so every screen can be reached before the real rules exist, and 4 sets the maze timer to 5 seconds to test the lava. After each attempt, the end screen shows a one-line playtest summary (result, hearts, time left, steps, seed, lava), and C copies it. The deployed build doesn't have any of these.
+In the dev server only, the number keys 1–3 clear a maze at once as a +3, 0 or −1 verdict, so a whole run can be tested in a minute, and 4 sets the maze timer to 5 seconds to test the lava. Add `?seed=123` to the address to replay a run. After each attempt, the end screen shows a one-line playtest summary (result, hearts, time left, steps, seed, lava, and the verdict or mood), and C copies it. The deployed build doesn't have any of these.
 
 ## Controls
 
@@ -188,7 +200,7 @@ In the dev server only, the number keys 1–3 fake maze outcomes so every screen
 
 - [x] **Milestone 0:** project skeleton, every screen as a placeholder, tests and auto-deploy
 - [x] **Milestone 1:** vertical slice: one maze, one enemy type, the lava clock. *Is running and escaping fun?*
-- [ ] **Milestone 2:** the full 6-maze run, verdicts and the Wyrm's mood
+- [x] **Milestone 2:** the full 6-maze run, verdicts and the Wyrm's mood
 - [ ] **Milestone 3:** all 8 caves and enemies, real art and audio, the full maze validator
 - [ ] **Milestone 4:** the Wyrm's judgement: challenges, the coin toss and Lava Rush
 - [ ] **Milestone 5:** polish: boot screens, title menu, saves, options, intro, tuning

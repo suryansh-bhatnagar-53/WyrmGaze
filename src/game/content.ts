@@ -1,0 +1,37 @@
+/**
+ * The game's content: every maze in src/data/mazes/, plus the cave (palette)
+ * and hunter type that go with each one.
+ *
+ * import.meta.glob is a Vite feature: at build time it finds every matching
+ * file and bundles it, so adding a maze is just adding its JSON file (the
+ * validator tests check it). `eager: true` loads them all at start-up, which
+ * is fine for a few small text files.
+ */
+import enemies from '../data/enemies.json';
+import environments from '../data/environments.json';
+import type { EnemyType } from '../core/enemy';
+import { findById, loadMaze, type Environment, type Maze, type MazeDef } from '../core/maze';
+import type { PoolMaze } from '../core/run';
+
+const mazeFiles = import.meta.glob<MazeDef>('../data/mazes/*.json', { eager: true, import: 'default' });
+
+/** Every maze, loaded and checked once. Sorted by id, so the pool's order never depends on the file system. */
+const MAZES: readonly Maze[] = Object.values(mazeFiles)
+  .map(loadMaze)
+  .sort((a, b) => a.id.localeCompare(b.id));
+
+export function mazeById(id: string): Maze {
+  return findById(MAZES, id, 'maze');
+}
+
+/** What the run planner sees: each maze's id and difficulty. */
+export function mazePool(): PoolMaze[] {
+  return MAZES.map((maze) => ({ id: maze.id, difficulty: maze.difficulty }));
+}
+
+/** The cave a maze is set in, and the hunters that live there. */
+export function caveFor(maze: Maze): { readonly environment: Environment; readonly enemyType: EnemyType } {
+  const environment = findById(environments, maze.environmentId, 'environment');
+  const enemyType = findById(enemies, environment.enemyTypeId, 'enemy type');
+  return { environment, enemyType };
+}

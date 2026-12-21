@@ -1,30 +1,38 @@
 import Phaser from 'phaser';
-import enemies from '../../data/enemies.json';
-import environments from '../../data/environments.json';
-import mossyEntrance from '../../data/mazes/mossy-entrance.json';
-import { findById, loadMaze } from '../../core/maze';
 import { createMazeSim, setTimeLeft, tick, type MazeSim, type SimEvent } from '../../core/mazeSim';
-import { attemptReadout, mazeReadout, type AttemptResult } from '../../core/readout';
-import { FORGE_MAZE_NUMBER, type DeathCause, type FinalTrialMode } from '../../core/runShape';
+import { attemptReadout, judgementReadout, mazeReadout, verdictReadout } from '../../core/readout';
+import {
+  afterClear,
+  currentMazeId,
+  currentMazeSeed,
+  huntersFor,
+  mazeNumber,
+  nextMazeId,
+  recordClear,
+  type RunState,
+} from '../../core/run';
+import type { DeathCause } from '../../core/runShape';
+import { devClearSteps } from '../../core/scoring';
 import { TICK_MS } from '../../core/tuning';
 import { playBeep } from '../audio/beeps';
 import { enableMuteKey } from '../audio/mute';
+import { caveFor, mazeById } from '../content';
 import { TILE_SIZE } from '../display';
 import { onAction } from '../input/actions';
-import { createDebugReadout, onDebugKey, showDebugHint, type DevLineData } from '../input/debugKeys';
+import { createDebugReadout, onDebugKey, showDebugHint } from '../input/debugKeys';
 import { createMovementInput, type MovementInput } from '../input/movementInput';
 import { createActorView, type ActorView } from '../render/actorView';
 import { createMazeView, layoutFor, type MazeView } from '../render/mazeView';
 import { SceneKey } from '../sceneKeys';
+import type { ChapterCompleteSceneData } from './ChapterCompleteScene';
 import type { GameOverSceneData } from './GameOverScene';
 import type { HudSceneData } from './HudScene';
+import type { JudgementSceneData } from './JudgementScene';
 import type { VerdictSceneData } from './VerdictScene';
 
 export interface MazeSceneData {
-  /** 1–6 within the run. */
-  mazeNumber: number;
-  /** Only for maze 6: how the Wyrm set up the final trial. */
-  finalTrial?: FinalTrialMode;
+  /** The run so far; the maze to play is the next one in its order. */
+  run: RunState;
 }
 
 /**
@@ -40,11 +48,12 @@ const END_DELAY_MS = 900;
  * One maze. The rules live in core/mazeSim.ts; this scene only feeds them
  * input, runs them at a fixed 60 ticks a second, draws the result and plays
  * beeps for the events they report. The HUD is a separate scene on top.
+ * Which maze, how many hunters and where a clear leads come from the run
+ * (core/run.ts).
  */
 export class MazeScene extends Phaser.Scene {
-  private mazeNumber = 1;
-  private finalTrial: FinalTrialMode | undefined;
-  // Set in create(), which Phaser always runs before update().
+  // Set in init() and create(), which Phaser always runs before update().
+  private run!: RunState;
   private sim!: MazeSim;
   private movement!: MovementInput;
   private mazeView!: MazeView;
@@ -60,25 +69,23 @@ export class MazeScene extends Phaser.Scene {
   }
 
   init(data: MazeSceneData): void {
-    this.mazeNumber = data.mazeNumber;
-    this.finalTrial = data.finalTrial;
+    this.run = data.run;
     this.accumulatorMs = 0;
     this.ending = false;
   }
 
   create(): void {
-    // Milestone 1: every maze number plays Mossy Entrance. The run picks real caves in Milestone 2.
-    const maze = loadMaze(mossyEntrance);
-    const environment = findById(environments, maze.environmentId, 'environment');
-    const enemyType = findById(enemies, environment.enemyTypeId, 'enemy type');
-    this.sim = createMazeSim(maze, enemyType, chooseSeed(), maze.baseEnemyCount);
+    const maze = mazeById(currentMazeId(this.run));
+    const { environment, enemyType } = caveFor(maze);
+    const hunters = huntersFor(maze.baseEnemyCount, this.run.modifier);
+    this.sim = createMazeSim(maze, enemyType, currentMazeSeed(this.run), hunters);
 
     const layout = layoutFor(maze.grid);
     this.mazeView = createMazeView(this, maze, environment, layout);
     this.actorView = createActorView(this, this.sim, layout);
     this.movement = createMovementInput(this);
 
-    const hudData: HudSceneData = { mazeNumber: this.mazeNumber, caveName: maze.name, sim: this.sim };
+    const hudData: HudSceneData = { mazeNumber: mazeNumber(this.run), caveName: maze.name, sim: this.sim };
     this.scene.launch(SceneKey.Hud, hudData);
 
     onAction(this, 'pause', () => this.openPause());
@@ -100,7 +107,7 @@ export class MazeScene extends Phaser.Scene {
     }
     this.actorView.update(this.sim);
     // Inside the DEV check so a production build doesn't build the text every frame (or contain it).
-    if (import.meta.env.DEV) this.showReadout(mazeReadout(this.sim, this.finalTrial));
+    if (import.meta.env.DEV) this.showReadout(mazeReadout(this.sim, this.run));
   }
 
   private handleEvents(events: readonly SimEvent[]): void {
@@ -130,7 +137,7 @@ export class MazeScene extends Phaser.Scene {
         case 'cleared':
           playBeep(this, 'cleared');
           this.cameras.main.flash(250, 255, 255, 255);
-          this.finish(() => this.clearMaze());
+          this.finish(() => this.clearMaze(this.sim.hero.steps));
           break;
         case 'burned':
           playBeep(this, 'death');
@@ -152,21 +159,21 @@ export class MazeScene extends Phaser.Scene {
     this.time.delayedCall(END_DELAY_MS, next);
   }
 
+  /**
+   * Dev keys 1–3 clear the maze at once as if it took a set number of steps,
+   * so a whole run can be tested without pacing exact step counts.
+   */
   private setUpDebugKeys(readoutY: number): void {
-    showDebugHint(this, 38, '1 clear  2 burned  3 caught  4 lava in 5 s');
+    const steps = devClearSteps(this.sim.maze.shortestPath);
+    showDebugHint(this, 38, '1 clear +3  2 clear 0  3 clear -1  4 lava in 5 s');
     this.showReadout = createDebugReadout(this, 12, readoutY);
     const unlessEnding = (action: () => void) => (): void => {
       if (!this.ending) action();
     };
-    onDebugKey(this, 'ONE', unlessEnding(() => this.clearMaze()));
-    onDebugKey(this, 'TWO', unlessEnding(() => this.endRun('burned')));
-    onDebugKey(this, 'THREE', unlessEnding(() => this.endRun('caught')));
+    onDebugKey(this, 'ONE', unlessEnding(() => this.clearMaze(steps.perfect, true)));
+    onDebugKey(this, 'TWO', unlessEnding(() => this.clearMaze(steps.atPar, true)));
+    onDebugKey(this, 'THREE', unlessEnding(() => this.clearMaze(steps.tooMany, true)));
     onDebugKey(this, 'FOUR', () => setTimeLeft(this.sim, 5));
-  }
-
-  /** The end-screen playtest line, in dev builds only (undefined in production). */
-  private devLine(result: AttemptResult): string | undefined {
-    return import.meta.env.DEV ? attemptReadout(result, this.sim, this.finalTrial) : undefined;
   }
 
   /**
@@ -199,38 +206,67 @@ export class MazeScene extends Phaser.Scene {
     this.scene.launch(SceneKey.Pause);
   }
 
-  /**
-   * Where a cleared maze leads (CLAUDE.md, "Run structure").
-   * Milestone 2 moves this decision into core/ along with the real run state.
-   */
-  private clearMaze(): void {
-    const devLine: DevLineData = { devLine: this.devLine('cleared') };
-    if (this.mazeNumber < FORGE_MAZE_NUMBER) {
-      const data: VerdictSceneData = { mazeNumber: this.mazeNumber, ...devLine };
-      this.scene.start(SceneKey.Verdict, data);
-    } else if (this.mazeNumber === FORGE_MAZE_NUMBER) {
-      this.scene.start(SceneKey.Judgement, devLine);
-    } else {
-      this.scene.start(SceneKey.ChapterComplete, devLine);
+  /** Records the clear in the run and goes where it leads (CLAUDE.md, "Run structure"). */
+  private clearMaze(steps: number, viaDevKey = false): void {
+    this.ending = true;
+    const maze = this.sim.maze;
+    const nextId = nextMazeId(this.run);
+    const nextBase = nextId === null ? null : mazeById(nextId).baseEnemyCount;
+    const cleared = { mazeId: maze.id, name: maze.name, shortestPath: maze.shortestPath, par: maze.par, steps };
+    const { run, verdict, modifierChange } = recordClear(this.run, cleared, nextBase);
+
+    // Each dev line is built inside an `import.meta.env.DEV` check, so production builds
+    // contain neither the text nor the readout functions.
+    switch (afterClear(run)) {
+      case 'verdict': {
+        if (verdict === null || nextBase === null) throw new Error('mazes 1–4 always get a verdict');
+        const data: VerdictSceneData = { run, verdict, modifierChange };
+        if (import.meta.env.DEV) {
+          const after = verdictReadout(verdict, run.modifier, huntersFor(nextBase, run.modifier));
+          data.devLine = clearDevLine(this.sim, this.run, steps, viaDevKey, after);
+        }
+        this.scene.start(SceneKey.Verdict, data);
+        break;
+      }
+      case 'judgement': {
+        const data: JudgementSceneData = { run };
+        if (import.meta.env.DEV) data.devLine = clearDevLine(this.sim, this.run, steps, viaDevKey, judgementReadout(run));
+        this.scene.start(SceneKey.Judgement, data);
+        break;
+      }
+      case 'chapterComplete': {
+        const data: ChapterCompleteSceneData = { run };
+        if (import.meta.env.DEV) data.devLine = clearDevLine(this.sim, this.run, steps, viaDevKey, '');
+        this.scene.start(SceneKey.ChapterComplete, data);
+        break;
+      }
     }
   }
 
   private endRun(cause: DeathCause): void {
-    const data: GameOverSceneData = { cause, devLine: this.devLine(cause) };
+    const maze = this.sim.maze;
+    const data: GameOverSceneData = {
+      run: this.run,
+      death: {
+        mazeNumber: mazeNumber(this.run),
+        name: maze.name,
+        shortestPath: maze.shortestPath,
+        par: maze.par,
+        steps: this.sim.hero.steps,
+        cause,
+      },
+      devLine: import.meta.env.DEV ? attemptReadout(cause, this.sim, this.run) : undefined,
+    };
     this.scene.start(SceneKey.GameOver, data);
   }
 }
 
 /**
- * The seed for this maze's randomness. Math.random() is fine here: only core/
- * must be repeatable, and the seed is its input. In dev builds `?seed=123` in
- * the address bar replays a seed: the hunters wander the same way until they
- * first spot the hero (after that, the hero's own moves change what they do).
+ * The dev playtest line after a clear: this attempt (with `run` as it was
+ * while the maze was played), then what it led to. Only called in dev builds;
+ * a plain function, not a method, so a production build drops it entirely.
  */
-function chooseSeed(): number {
-  if (import.meta.env.DEV) {
-    const fromUrl = Number(new URLSearchParams(window.location.search).get('seed'));
-    if (Number.isInteger(fromUrl) && fromUrl > 0) return fromUrl;
-  }
-  return Math.floor(Math.random() * 0xfffffffe) + 1;
+function clearDevLine(sim: MazeSim, run: RunState, steps: number, viaDevKey: boolean, after: string): string {
+  const parts = [attemptReadout('cleared', sim, run, steps), after, viaDevKey ? '(dev key)' : ''];
+  return parts.filter((part) => part !== '').join('  ');
 }

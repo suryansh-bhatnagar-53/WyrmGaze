@@ -27,6 +27,8 @@ export const COLORS = {
   dimText: '#8a8496',
   disabledText: '#4a4656',
   highlight: '#ffd36e',
+  /** The highlight colour as a number, for shapes (text takes the string). */
+  highlightFill: 0xffd36e,
   crimson: 0xc0283a,
   crimsonText: '#e0485a',
 } as const;

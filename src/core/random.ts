@@ -37,3 +37,21 @@ export function pickOne<T>(random: Random, items: readonly T[]): T {
   if (item === undefined) throw new RangeError('pickOne: the list is empty');
   return item;
 }
+
+/**
+ * A shuffled copy of the list (Fisher–Yates: every order is equally likely).
+ * Walks from the end, swapping each item with a random one at or before it.
+ */
+export function shuffled<T>(random: Random, items: readonly T[]): T[] {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = nextInt(random, i + 1);
+    const a = result[i];
+    const b = result[j];
+    // Both indexes are inside the list; the check only satisfies the type checker.
+    if (a === undefined || b === undefined) continue;
+    result[i] = b;
+    result[j] = a;
+  }
+  return result;
+}

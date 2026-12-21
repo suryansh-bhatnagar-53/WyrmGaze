@@ -62,8 +62,12 @@ export const LAVA_FLEE_RADIUS = 4;
 
 // --- Maze rules checked by the validator ----------------------------------
 
-/** Every maze's shortest path must be at least this long, so all verdict rows stay distinct. */
-export const MIN_SHORTEST_PATH = 20;
+/**
+ * Every maze's shortest path must be at least this long, so every verdict row
+ * can be earned. At 20, par is 24 and +2 ends at 22, so +1 would need exactly
+ * 23 steps: an odd count, which a 20-step maze never allows (see scoring.ts).
+ */
+export const MIN_SHORTEST_PATH = 21;
 /** Fairness: timeLimit ≥ 1.5 × par × stepTime + 3 s per active enemy. */
 export const FAIR_TIME_FACTOR = 1.5;
 export const FAIR_SECONDS_PER_ENEMY = 3;

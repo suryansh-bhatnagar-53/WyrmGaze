@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
-import { FINAL_TRIAL_MAZE_NUMBER } from '../../core/runShape';
+import { withTrial } from '../../core/run';
 import { SceneKey } from '../sceneKeys';
 import { createCard } from '../ui/card';
+import type { CardSceneData } from './ChallengeCardScene';
 import type { MazeSceneData } from './MazeScene';
 
 /**
@@ -14,14 +15,14 @@ export class LavaRushCardScene extends Phaser.Scene {
     super(SceneKey.LavaRushCard);
   }
 
-  create(): void {
+  create(data: CardSceneData): void {
     createCard(this, {
       heading: 'LAVA RUSH',
       name: 'The Wyrm is bored.',
       rule: 'Every vent opens. Reach the exit before the lava does.',
       onReady: () => {
-        const data: MazeSceneData = { mazeNumber: FINAL_TRIAL_MAZE_NUMBER, finalTrial: 'lavaRush' };
-        this.scene.start(SceneKey.Maze, data);
+        const mazeData: MazeSceneData = { run: withTrial(data.run, 'lavaRush') };
+        this.scene.start(SceneKey.Maze, mazeData);
       },
     });
   }
