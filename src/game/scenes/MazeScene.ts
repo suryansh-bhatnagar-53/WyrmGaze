@@ -3,14 +3,15 @@ import enemies from '../../data/enemies.json';
 import environments from '../../data/environments.json';
 import mossyEntrance from '../../data/mazes/mossy-entrance.json';
 import { findById, loadMaze } from '../../core/maze';
-import { createMazeSim, secondsLeft, setTimeLeft, tick, type MazeSim, type SimEvent } from '../../core/mazeSim';
+import { createMazeSim, setTimeLeft, tick, type MazeSim, type SimEvent } from '../../core/mazeSim';
+import { attemptReadout, mazeReadout, type AttemptResult } from '../../core/readout';
 import { FORGE_MAZE_NUMBER, type DeathCause, type FinalTrialMode } from '../../core/runShape';
 import { TICK_MS } from '../../core/tuning';
 import { playBeep } from '../audio/beeps';
 import { enableMuteKey } from '../audio/mute';
 import { TILE_SIZE } from '../display';
 import { onAction } from '../input/actions';
-import { createDebugReadout, onDebugKey, showDebugHint } from '../input/debugKeys';
+import { createDebugReadout, onDebugKey, showDebugHint, type DevLineData } from '../input/debugKeys';
 import { createMovementInput, type MovementInput } from '../input/movementInput';
 import { createActorView, type ActorView } from '../render/actorView';
 import { createMazeView, layoutFor, type MazeView } from '../render/mazeView';
@@ -98,7 +99,8 @@ export class MazeScene extends Phaser.Scene {
       }
     }
     this.actorView.update(this.sim);
-    this.showReadout(this.readoutText());
+    // Inside the DEV check so a production build doesn't build the text every frame (or contain it).
+    if (import.meta.env.DEV) this.showReadout(mazeReadout(this.sim, this.finalTrial));
   }
 
   private handleEvents(events: readonly SimEvent[]): void {
@@ -162,11 +164,9 @@ export class MazeScene extends Phaser.Scene {
     onDebugKey(this, 'FOUR', () => setTimeLeft(this.sim, 5));
   }
 
-  private readoutText(): string {
-    const sim = this.sim;
-    const lava = sim.lava.started ? `lava on, nearest ${sim.closestLava ?? '-'}` : `lava in ${secondsLeft(sim)} s`;
-    const trial = this.finalTrial ? `  trial: ${this.finalTrial === 'challenge' ? 'challenge' : 'Lava Rush'}` : '';
-    return `seed ${sim.seed}  shortest ${sim.maze.shortestPath}  par ${sim.maze.par}  ${lava}${trial}`;
+  /** The end-screen playtest line, in dev builds only (undefined in production). */
+  private devLine(result: AttemptResult): string | undefined {
+    return import.meta.env.DEV ? attemptReadout(result, this.sim, this.finalTrial) : undefined;
   }
 
   /**
@@ -204,18 +204,19 @@ export class MazeScene extends Phaser.Scene {
    * Milestone 2 moves this decision into core/ along with the real run state.
    */
   private clearMaze(): void {
+    const devLine: DevLineData = { devLine: this.devLine('cleared') };
     if (this.mazeNumber < FORGE_MAZE_NUMBER) {
-      const data: VerdictSceneData = { mazeNumber: this.mazeNumber };
+      const data: VerdictSceneData = { mazeNumber: this.mazeNumber, ...devLine };
       this.scene.start(SceneKey.Verdict, data);
     } else if (this.mazeNumber === FORGE_MAZE_NUMBER) {
-      this.scene.start(SceneKey.Judgement);
+      this.scene.start(SceneKey.Judgement, devLine);
     } else {
-      this.scene.start(SceneKey.ChapterComplete);
+      this.scene.start(SceneKey.ChapterComplete, devLine);
     }
   }
 
   private endRun(cause: DeathCause): void {
-    const data: GameOverSceneData = { cause };
+    const data: GameOverSceneData = { cause, devLine: this.devLine(cause) };
     this.scene.start(SceneKey.GameOver, data);
   }
 }

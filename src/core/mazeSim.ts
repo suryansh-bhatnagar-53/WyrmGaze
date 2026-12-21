@@ -11,13 +11,22 @@
  *   2. the timer counts down (at 0 the vents open)
  *   3. the lava spreads
  *   4. the hunters decide and move
- *   5. collisions: lava first (BURNED), then the exit (cleared), then hunters (a heart)
+ *   5. collisions: lava first (BURNED), then the exit (cleared), then hunters
+ *      (a heart; every hunter on the hero's trail cools down)
  * The fixed order is what makes ties fair and repeatable: reaching the exit in
  * the same tick a hunter touches the hero counts as cleared.
  */
 import { distanceAt, distancesFrom, nearestWhere, UNREACHABLE } from './bfs';
 import { samePoint, type Point } from './grid';
-import { createHunter, recruitAround, updateHunter, type EnemyType, type Hunter, type HunterWorld } from './enemy';
+import {
+  coolDownAfterCatch,
+  createHunter,
+  recruitAround,
+  updateHunter,
+  type EnemyType,
+  type Hunter,
+  type HunterWorld,
+} from './enemy';
 import { createLava, isLava, openVents, updateLava, type Lava } from './lava';
 import { clamp } from './math';
 import { isOpenTile, type Maze } from './maze';
@@ -52,6 +61,8 @@ export interface MazeSim {
   readonly lava: Lava;
   /** BFS steps from the hero over hunter tiles, refreshed every tick. */
   heroDistance: number[];
+  /** Playtest measure: the elapsedTicks value when the vents opened. null = not yet. */
+  lavaStartTick: number | null;
   /** Playtest measure: the closest the lava came to the hero, in BFS steps. null = it never started. */
   closestLava: number | null;
 }
@@ -74,6 +85,7 @@ export function createMazeSim(maze: Maze, enemyType: EnemyType, seed: number, hu
     hunters: maze.spawnSlots.slice(0, count).map((slot) => createHunter(slot.id, { x: slot.x, y: slot.y })),
     lava: createLava(maze.grid),
     heroDistance: [],
+    lavaStartTick: null,
     closestLava: null,
   };
   sim.heroDistance = heroDistanceMap(sim);
@@ -118,6 +130,7 @@ export function tick(sim: MazeSim, input: MoveInput): SimEvent[] {
     sim.ticksLeft -= 1;
     if (sim.ticksLeft === 0) {
       openVents(lava, grid, maze.vents);
+      sim.lavaStartTick = sim.elapsedTicks;
       events.push({ type: 'lavaStarted' });
     }
   } else {
@@ -192,6 +205,9 @@ function resolveCollisions(sim: MazeSim, events: SimEvent[]): void {
   placeAt(hero, respawn);
   hero.queued = null;
   hero.invulnerableTicks = INVULNERABLE_TICKS;
+  // Every hunter on the hero's trail forgets him for a while, so a catch
+  // isn't followed straight away by another one.
+  coolDownAfterCatch(sim.hunters);
 }
 
 /**

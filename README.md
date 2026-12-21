@@ -93,13 +93,15 @@ The same BFS does most of the game's thinking: one ripple from the hero each tic
 Each hunter is a small state machine:
 
 ```
- wander ──(hero within N steps)──► shout ──► chase ──(hero gone ~3 s)──► search last-seen tile ──► wander
+ wander ──(hero within N steps)──► shout ──► chase ──(hero gone 2 s, or 8 s of chasing)──► search last-seen tile ──► wander
 ```
 
 - **Wander:** pick a random tile, walk there by BFS, never turn straight back.
 - **Detect:** distance is measured in BFS steps, not a straight line, so hunters can't sense you through walls.
 - **Shout:** an "!" and an alert sound. Every hunter within about 8 tiles joins the chase. Those 8 tiles are also counted in BFS steps from the shouter, so the sound follows the corridors. Hunters that join don't shout again, so one shout can't wake the whole cave.
-- **Chase:** starts at about 75% of your speed and ramps up to a cap of about 90%. One hunter can always be outrun; the danger is dead ends, pincers and packs.
+- **Chase:** starts at about 75% of your speed and ramps up to a cap of about 85%. One hunter can always be outrun; the danger is dead ends, pincers and packs.
+- **Giving up:** a hunter that falls more than a few tiles behind for 2 s gives up, and no chase lasts more than 8 s. A hunter that ran out of breath can't spot you again for 3 s.
+- **After a catch:** every hunter on your trail forgets you for 4 s and wanders off, away from the entrance, so one catch isn't followed straight away by the next.
 - Hunters never enter the 3-tile safe zone around the entrance, and can't see you while you stand in it.
 
 ### The lava flood *(built, Milestone 1)*
@@ -168,7 +170,7 @@ npm run build    # production build in dist/
 
 Every push to `main` is type-checked, linted, tested and deployed by GitHub Actions: **[play the latest build](https://suryansh-bhatnagar-53.github.io/WyrmGaze/)**.
 
-In the dev server only, the number keys 1–3 fake maze outcomes so every screen can be reached before the real rules exist, and 4 sets the maze timer to 5 seconds to test the lava. The deployed build doesn't have them.
+In the dev server only, the number keys 1–3 fake maze outcomes so every screen can be reached before the real rules exist, and 4 sets the maze timer to 5 seconds to test the lava. After each attempt, the end screen shows a one-line playtest summary (result, hearts, time left, steps, seed, lava), and C copies it. The deployed build doesn't have any of these.
 
 ## Controls
 

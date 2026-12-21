@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { COLORS, GAME_WIDTH } from '../display';
-import { onDebugKey, showDebugHint } from '../input/debugKeys';
+import { onDebugKey, showDebugHint, showDevLine, type DevLineData } from '../input/debugKeys';
 import { SceneKey } from '../sceneKeys';
 import { drawPlaceholder } from '../ui/placeholder';
 import { addText } from '../ui/text';
@@ -24,13 +24,15 @@ export class JudgementScene extends Phaser.Scene {
     super(SceneKey.Judgement);
   }
 
-  create(): void {
+  /** Reached by clearing the Forge (maze 5); the data carries its dev playtest line. */
+  create(data: DevLineData): void {
     drawPlaceholder(this, {
       title: "THE WYRM'S JUDGEMENT",
       lines: ['Mood: ? (the real judgement arrives in Milestone 4)'],
     });
     this.drawMoodBar();
 
+    showDevLine(this, 150, data.devLine);
     showDebugHint(this, 200, '1 impressed  2 bored  3 coin toss');
     onDebugKey(this, 'ONE', () => this.scene.start(SceneKey.ChallengeCard));
     onDebugKey(this, 'TWO', () => this.scene.start(SceneKey.LavaRushCard));

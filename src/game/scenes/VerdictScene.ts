@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
 import { GAME_WIDTH } from '../display';
 import { onAction } from '../input/actions';
+import { showDevLine, type DevLineData } from '../input/debugKeys';
 import { SceneKey } from '../sceneKeys';
 import { createTextButton } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
 import type { MazeSceneData } from './MazeScene';
 
-export interface VerdictSceneData {
+export interface VerdictSceneData extends DevLineData {
   /** The maze just cleared. */
   mazeNumber: number;
 }
@@ -36,5 +37,6 @@ export class VerdictScene extends Phaser.Scene {
     };
     createTextButton(this, GAME_WIDTH / 2, 220, 'Next maze (Enter)', next);
     onAction(this, 'confirm', next);
+    showDevLine(this, 150, data.devLine);
   }
 }

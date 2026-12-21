@@ -2,12 +2,13 @@ import Phaser from 'phaser';
 import type { DeathCause } from '../../core/runShape';
 import { GAME_WIDTH } from '../display';
 import { onAction } from '../input/actions';
+import { showDevLine, type DevLineData } from '../input/debugKeys';
 import { SceneKey } from '../sceneKeys';
 import { createMenu } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
 import type { MazeSceneData } from './MazeScene';
 
-export interface GameOverSceneData {
+export interface GameOverSceneData extends DevLineData {
   cause: DeathCause;
 }
 
@@ -39,5 +40,6 @@ export class GameOverScene extends Phaser.Scene {
       { label: 'Title', onSelect: toTitle },
     ]);
     onAction(this, 'back', toTitle);
+    showDevLine(this, 196, data.devLine);
   }
 }

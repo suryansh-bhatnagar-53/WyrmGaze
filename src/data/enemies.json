@@ -5,8 +5,8 @@
     "spriteKey": "cave-bat",
     "wanderStepMs": 280,
     "chaseStartPct": 75,
-    "chaseCapPct": 90,
-    "chaseRampPerSec": 3,
+    "chaseCapPct": 85,
+    "chaseRampPerSec": 2,
     "detectRadius": 5,
     "shoutRadius": 8,
     "ability": null

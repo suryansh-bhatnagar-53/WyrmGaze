@@ -35,10 +35,21 @@ export const MIN_SPAWN_DISTANCE = 10;
 export const EXIT_AVOID_RADIUS = 3;
 /** How long a hunter stands still shouting "!" before it starts the chase. */
 export const SHOUT_PAUSE_MS = 400;
-/** A chaser keeps tracking the hero while the hero is within this many BFS steps. */
-export const LOSE_RADIUS = 10;
-/** A chaser that can't track the hero for this long goes to search the last-seen tile. */
-export const LOSE_AFTER_MS = 3000;
+/**
+ * A chaser keeps tracking the hero while the hero is within its type's
+ * detectRadius + LOSE_MARGIN BFS steps (Cave Bat: 5 + 3 = 8).
+ */
+export const LOSE_MARGIN = 3;
+/** A chaser that can't track the hero for this long gives up and searches the last-seen tile. */
+export const LOSE_AFTER_MS = 2000;
+/** Chase stamina: one chase lasts at most this long, then the hunter gives up the same way. */
+export const MAX_CHASE_MS = 8000;
+/** A hunter that ran out of stamina can't detect the hero or be recruited for this long. */
+export const STAMINA_COOLDOWN_MS = 3000;
+/** After a catch, every hunter on the hero's trail forgets him and cools down for this long. */
+export const POST_CATCH_COOLDOWN_MS = 4000;
+/** While cooling down after a catch, hunters only wander to tiles at least this far from the entry. */
+export const COOLDOWN_MIN_ENTRY_DISTANCE = 8;
 /** Hero and hunter touch when their drawn positions are closer than this (in tiles). */
 export const CONTACT_DISTANCE = 0.5;
 

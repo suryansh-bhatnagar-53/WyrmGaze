@@ -1,9 +1,15 @@
 /**
  * Hunters: the enemy types (data) and the state machine every hunter runs.
  *
- *   wander --detects the hero--> shout --0.4 s--> chase --lost for 3 s--> search --> wander
+ *   wander --detects the hero--> shout --0.4 s--> chase --gives up--> search --> wander
  *                                  |                ^
  *                                  +-- recruits ----+  (hunters in earshot join the chase)
+ *
+ *   A chase gives up when the hero has been out of range for 2 s, or after
+ *   8 s of chasing (stamina: then 3 s of cooldown too).
+ *   After a catch, every hunter shouting, chasing or searching forgets the
+ *   hero: cooldown (4 s, wandering away from the entry), then wander.
+ *   While cooling down, a hunter can't detect the hero or be recruited.
  *
  * Every distance here is in BFS steps, never a straight line, so walls block
  * sight and sound follows the corridors.
@@ -15,12 +21,16 @@ import { advance, createMover, currentTile, isMoving, standStill, startStep, typ
 import { HERO_TILES_PER_TICK } from './player';
 import { pickOne, type Random } from './random';
 import {
+  COOLDOWN_MIN_ENTRY_DISTANCE,
   EXIT_AVOID_RADIUS,
   LAVA_FLEE_RADIUS,
   LOSE_AFTER_MS,
-  LOSE_RADIUS,
+  LOSE_MARGIN,
+  MAX_CHASE_MS,
   msToTicks,
+  POST_CATCH_COOLDOWN_MS,
   SHOUT_PAUSE_MS,
+  STAMINA_COOLDOWN_MS,
   TICK_MS,
   TICKS_PER_SECOND,
 } from './tuning';
@@ -46,7 +56,7 @@ export interface EnemyType {
   readonly ability: string | null;
 }
 
-export type HunterState = 'wander' | 'shout' | 'chase' | 'search';
+export type HunterState = 'wander' | 'shout' | 'chase' | 'search' | 'cooldown';
 
 export interface Hunter extends Mover {
   readonly id: string;
@@ -63,6 +73,11 @@ export interface Hunter extends Mover {
   lostTicks: number;
   /** Where the hero was last seen: the search goes there. */
   lastSeen: Point | null;
+  /**
+   * While above 0, the hunter can't detect the hero or be recruited by a shout.
+   * Set after a catch (with the 'cooldown' state) and when a chase runs out of stamina.
+   */
+  cooldownTicks: number;
 }
 
 /** What a hunter needs to know about the world this tick. Built by mazeSim.ts. */
@@ -81,6 +96,14 @@ export interface HunterWorld {
 
 export const SHOUT_TICKS = msToTicks(SHOUT_PAUSE_MS);
 export const LOSE_TICKS = msToTicks(LOSE_AFTER_MS);
+export const MAX_CHASE_TICKS = msToTicks(MAX_CHASE_MS);
+export const STAMINA_COOLDOWN_TICKS = msToTicks(STAMINA_COOLDOWN_MS);
+export const POST_CATCH_COOLDOWN_TICKS = msToTicks(POST_CATCH_COOLDOWN_MS);
+
+/** A chaser keeps tracking the hero within this many BFS steps (Cave Bat: 5 + 3 = 8). */
+export function loseRadius(type: EnemyType): number {
+  return type.detectRadius + LOSE_MARGIN;
+}
 
 export function createHunter(id: string, at: Point): Hunter {
   return {
@@ -94,6 +117,7 @@ export function createHunter(id: string, at: Point): Hunter {
     chaseTicks: 0,
     lostTicks: 0,
     lastSeen: null,
+    cooldownTicks: 0,
   };
 }
 
@@ -102,7 +126,7 @@ export function chasePct(type: EnemyType, chaseTicks: number): number {
   return Math.min(type.chaseCapPct, type.chaseStartPct + (type.chaseRampPerSec * chaseTicks) / TICKS_PER_SECOND);
 }
 
-/** Tiles per tick. Wandering and searching use the wander pace; chasing uses the ramp. */
+/** Tiles per tick. Chasing uses the ramp; every other moving state uses the wander pace. */
 export function hunterSpeed(hunter: Hunter, type: EnemyType): number {
   switch (hunter.state) {
     case 'chase':
@@ -111,6 +135,7 @@ export function hunterSpeed(hunter: Hunter, type: EnemyType): number {
       return 0;
     case 'wander':
     case 'search':
+    case 'cooldown':
       return TICK_MS / type.wanderStepMs;
   }
 }
@@ -122,6 +147,12 @@ export function hunterSpeed(hunter: Hunter, type: EnemyType): number {
 export function updateHunter(hunter: Hunter, world: HunterWorld): boolean {
   if (!hunter.alive) return false;
 
+  if (hunter.cooldownTicks > 0) {
+    hunter.cooldownTicks -= 1;
+    // The cooldown after a catch ends in ordinary wandering (it keeps its current route).
+    if (hunter.cooldownTicks === 0 && hunter.state === 'cooldown') hunter.state = 'wander';
+  }
+
   if (hunter.state === 'shout') {
     hunter.shoutTicksLeft -= 1;
     if (hunter.shoutTicksLeft <= 0) startChase(hunter, world.heroTile);
@@ -131,16 +162,14 @@ export function updateHunter(hunter: Hunter, world: HunterWorld): boolean {
   if (hunter.state === 'chase') {
     hunter.chaseTicks += 1;
     const distance = distanceAt(world.maze.grid, world.heroDistance, currentTile(hunter));
-    if (distance !== UNREACHABLE && distance <= LOSE_RADIUS) {
+    if (distance !== UNREACHABLE && distance <= loseRadius(world.type)) {
       hunter.lostTicks = 0;
       hunter.lastSeen = world.heroTile;
     } else {
       hunter.lostTicks += 1;
-      if (hunter.lostTicks >= LOSE_TICKS) {
-        hunter.state = 'search';
-        hunter.route = [];
-      }
     }
+    if (hunter.lostTicks >= LOSE_TICKS) giveUp(hunter, 0);
+    else if (hunter.chaseTicks >= MAX_CHASE_TICKS) giveUp(hunter, STAMINA_COOLDOWN_TICKS);
   }
 
   const leaving = hunter.from;
@@ -166,8 +195,8 @@ function decide(hunter: Hunter, world: HunterWorld): boolean {
     }
   }
 
-  // 2. Wandering or searching hunters look for the hero.
-  if (hunter.state === 'wander' || hunter.state === 'search') {
+  // 2. Wandering or searching hunters look for the hero, unless they are cooling down.
+  if ((hunter.state === 'wander' || hunter.state === 'search') && hunter.cooldownTicks === 0) {
     const distance = distanceAt(grid, world.heroDistance, here);
     if (distance !== UNREACHABLE && distance <= world.type.detectRadius) {
       hunter.state = 'shout';
@@ -191,11 +220,36 @@ function decide(hunter: Hunter, world: HunterWorld): boolean {
       hunter.lastSeen = null;
     }
   }
-  if (hunter.state === 'wander') next = wanderStep(hunter, world);
+  if (hunter.state === 'wander' || hunter.state === 'cooldown') next = wanderStep(hunter, world);
 
   if (next) startStep(hunter, next);
   else standStill(hunter);
   return false;
+}
+
+/**
+ * Ends a chase: go and look at the last-seen tile, then wander. Out of
+ * stamina, it also can't detect the hero or be recruited for a while.
+ */
+function giveUp(hunter: Hunter, cooldownTicks: number): void {
+  hunter.state = 'search';
+  hunter.route = [];
+  hunter.cooldownTicks = cooldownTicks;
+}
+
+/**
+ * After a catch: every hunter shouting, chasing or searching forgets the hero
+ * and cools down, wandering away from the entry. Wandering hunters carry on.
+ */
+export function coolDownAfterCatch(hunters: readonly Hunter[]): void {
+  for (const hunter of hunters) {
+    if (!hunter.alive) continue;
+    if (hunter.state !== 'shout' && hunter.state !== 'chase' && hunter.state !== 'search') continue;
+    hunter.state = 'cooldown';
+    hunter.cooldownTicks = POST_CATCH_COOLDOWN_TICKS;
+    hunter.lastSeen = null;
+    hunter.route = [];
+  }
 }
 
 /** The first step of a BFS route towards `target`, or null if already there or no route. */
@@ -224,14 +278,19 @@ function fleeStep(here: Point, world: HunterWorld): Point | null {
   return best;
 }
 
-/** Follows the current wander route, picking a new random destination when it runs out. */
+/**
+ * Follows the current wander route, picking a new random destination when it
+ * runs out. Cooling down after a catch, it only picks tiles far from the entry
+ * (any tile, if the maze has none that far).
+ */
 function wanderStep(hunter: Hunter, world: HunterWorld): Point | null {
   const next = hunter.route[0];
   if (next && world.canWalk(next)) {
     hunter.route.shift();
     return next;
   }
-  hunter.route = pickWanderRoute(hunter, world);
+  if (hunter.state === 'cooldown') hunter.route = pickWanderRoute(hunter, world, COOLDOWN_MIN_ENTRY_DISTANCE);
+  if (hunter.state !== 'cooldown' || hunter.route.length === 0) hunter.route = pickWanderRoute(hunter, world);
   return hunter.route.shift() ?? null;
 }
 
@@ -239,9 +298,10 @@ function wanderStep(hunter: Hunter, world: HunterWorld): Point | null {
  * A route to a random tile. The tile it just came from is blocked, so it never
  * turns straight back; in a dead end that leaves nowhere to go, so it tries
  * again without the block. Destinations near the exit are skipped so hunters
- * don't camp there.
+ * don't camp there, and so are those closer than `minEntryDistance` BFS steps
+ * to the entry.
  */
-export function pickWanderRoute(hunter: Hunter, world: HunterWorld): Point[] {
+export function pickWanderRoute(hunter: Hunter, world: HunterWorld, minEntryDistance = 0): Point[] {
   const grid = world.maze.grid;
   const attempts = hunter.previous ? [hunter.previous, null] : [null];
 
@@ -249,7 +309,9 @@ export function pickWanderRoute(hunter: Hunter, world: HunterWorld): Point[] {
     const canEnter = (point: Point): boolean => world.canWalk(point) && !(blocked && samePoint(point, blocked));
     const distances = distancesFrom(grid, [hunter.from], canEnter);
     const destinations = reachableTiles(grid, distances).filter(
-      (point) => distanceAt(grid, world.maze.distanceFromExit, point) > EXIT_AVOID_RADIUS,
+      (point) =>
+        distanceAt(grid, world.maze.distanceFromExit, point) > EXIT_AVOID_RADIUS &&
+        distanceAt(grid, world.maze.distanceFromStart, point) >= minEntryDistance,
     );
     if (destinations.length > 0) {
       return routeTo(grid, distances, pickOne(world.random, destinations)) ?? [];
@@ -277,10 +339,10 @@ function startChase(hunter: Hunter, heroTile: Point): void {
 
 /**
  * A shout: every wandering or searching hunter within the shouter's shoutRadius
- * joins the chase at once. Distance is BFS steps through open tiles from the
- * shouter, so sound follows the corridors instead of passing through walls.
- * Recruits don't shout themselves, so one shout can't chain across the cave.
- * Returns the ids of the hunters that joined.
+ * joins the chase at once, unless it is cooling down. Distance is BFS steps
+ * through open tiles from the shouter, so sound follows the corridors instead
+ * of passing through walls. Recruits don't shout themselves, so one shout
+ * can't chain across the cave. Returns the ids of the hunters that joined.
  */
 export function recruitAround(shouter: Hunter, hunters: readonly Hunter[], world: HunterWorld): string[] {
   const grid = world.maze.grid;
@@ -289,6 +351,7 @@ export function recruitAround(shouter: Hunter, hunters: readonly Hunter[], world
   for (const hunter of hunters) {
     if (hunter === shouter || !hunter.alive) continue;
     if (hunter.state !== 'wander' && hunter.state !== 'search') continue;
+    if (hunter.cooldownTicks > 0) continue;
     const distance = distanceAt(grid, heard, currentTile(hunter));
     if (distance !== UNREACHABLE && distance <= world.type.shoutRadius) {
       startChase(hunter, world.heroTile);

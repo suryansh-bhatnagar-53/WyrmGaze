@@ -14,9 +14,12 @@ const HUNTER_COLORS: Record<HunterState, number> = {
   shout: 0xffd36e,
   chase: 0xd23c50,
   search: 0xe0a030,
+  cooldown: 0x56607a,
 };
 /** A small mark above a hunter, so its state can be read at a glance. */
-const HUNTER_MARKS: Record<HunterState, string> = { wander: '', shout: '!', chase: '!', search: '?' };
+const HUNTER_MARKS: Record<HunterState, string> = { wander: '', shout: '!', chase: '!', search: '?', cooldown: 'z' };
+/** Any hunter that can't detect the hero right now (after a catch, or out of stamina) shows this. */
+const COOLDOWN_MARK = 'z';
 const FACING_OFFSET: Record<Direction, Point> = {
   up: { x: 0, y: -4 },
   right: { x: 4, y: 0 },
@@ -74,7 +77,8 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
         sprite.body.setPosition(at.x, at.y);
         sprite.body.setFillStyle(HUNTER_COLORS[hunter.state]);
         sprite.mark.setPosition(at.x, at.y - ACTOR_SIZE / 2);
-        if (sprite.mark.text !== HUNTER_MARKS[hunter.state]) sprite.mark.setText(HUNTER_MARKS[hunter.state]);
+        const mark = hunter.cooldownTicks > 0 ? COOLDOWN_MARK : HUNTER_MARKS[hunter.state];
+        if (sprite.mark.text !== mark) sprite.mark.setText(mark);
       }
     },
 

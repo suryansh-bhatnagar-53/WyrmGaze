@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import mossyEntrance from '../../src/data/mazes/mossy-entrance.json';
 import { pathBetween } from '../../src/core/bfs';
 import { DIRECTIONS, type Point } from '../../src/core/grid';
-import type { Hunter } from '../../src/core/enemy';
+import { POST_CATCH_COOLDOWN_TICKS, type Hunter } from '../../src/core/enemy';
 import { isLava, openVents } from '../../src/core/lava';
 import { isOpenTile, loadMaze } from '../../src/core/maze';
 import {
@@ -67,9 +67,11 @@ describe('timer and lava', () => {
     expect(secondsLeft(sim)).toBe(1);
     for (let i = 0; i < TICKS_PER_SECOND - 1; i++) expect(tick(sim, NO_INPUT)).toEqual([]);
     expect(isLava(sim.lava, maze.grid, { x: 9, y: 1 })).toBe(false);
+    expect(sim.lavaStartTick).toBeNull();
     expect(tick(sim, NO_INPUT)).toEqual([{ type: 'lavaStarted' }]);
     expect(isLava(sim.lava, maze.grid, { x: 9, y: 1 })).toBe(true);
     expect(secondsLeft(sim)).toBe(0);
+    expect(sim.lavaStartTick).toBe(TICKS_PER_SECOND); // for the dev readout: "lava at 00:01"
   });
 
   it('measures how close the lava came to the hero, for the playtest notes', () => {
@@ -81,10 +83,13 @@ describe('timer and lava', () => {
 
   it('DEV key 4: setTimeLeft() sets the timer, but not once the lava is out', () => {
     const sim = createMazeSim(makeMaze(CORRIDOR, [], 60), CAVE_BAT, 1, 0);
+    for (let i = 0; i < 2 * TICKS_PER_SECOND; i++) tick(sim, NO_INPUT);
     setTimeLeft(sim, 5);
     expect(sim.ticksLeft).toBe(5 * TICKS_PER_SECOND);
     for (let i = 0; i < 5 * TICKS_PER_SECOND; i++) tick(sim, NO_INPUT);
     expect(sim.lava.started).toBe(true);
+    expect(sim.lavaStartTick).toBe(7 * TICKS_PER_SECOND); // 2 s played + 5 s: elapsed time, not the timer
+
     setTimeLeft(sim, 5);
     expect(sim.ticksLeft).toBe(0);
   });
@@ -139,6 +144,45 @@ describe('hearts', () => {
     bat.lastSeen = { x: 6, y: 1 };
     runUntil(sim, () => hold('right'), 200, (e) => e.some((event) => event.type === 'heartLost'));
     expect(sim.hero.hearts).toBe(STARTING_HEARTS - 1);
+  });
+});
+
+describe('hunters after a catch', () => {
+  it('every hunter shouting, chasing or searching forgets the hero and cools down for 4 s; wanderers carry on', () => {
+    // a touches the hero; b chases, c searches, d wanders, all too far away to see the hero.
+    const sim = createMazeSim(
+      makeMaze(CORRIDOR, [
+        { x: 8, y: 1 },
+        { x: 14, y: 1 },
+        { x: 15, y: 1 },
+        { x: 16, y: 1 },
+      ]),
+      CAVE_BAT,
+      1,
+      4,
+    );
+    const [a, b, c, d] = sim.hunters;
+    if (!a || !b || !c || !d) throw new Error('expected four hunters');
+    placeAt(sim.hero, { x: 8, y: 1 });
+    freezeHunter(a, { x: 8, y: 1 }); // shouting
+    b.state = 'chase';
+    b.lastSeen = { x: 8, y: 1 };
+    c.state = 'search';
+    c.lastSeen = { x: 10, y: 1 };
+
+    expect(tick(sim, NO_INPUT)).toEqual([{ type: 'heartLost', heartsLeft: STARTING_HEARTS - 1 }]);
+    for (const hunter of [a, b, c]) {
+      expect(hunter.state).toBe('cooldown');
+      expect(hunter.cooldownTicks).toBe(POST_CATCH_COOLDOWN_TICKS);
+      expect(hunter.lastSeen).toBeNull();
+    }
+    expect(d.state).toBe('wander');
+    expect(d.cooldownTicks).toBe(0);
+
+    for (let i = 0; i < POST_CATCH_COOLDOWN_TICKS - 1; i++) tick(sim, NO_INPUT);
+    expect([a.state, b.state, c.state]).toEqual(['cooldown', 'cooldown', 'cooldown']);
+    tick(sim, NO_INPUT);
+    expect([a.state, b.state, c.state]).toEqual(['wander', 'wander', 'wander']);
   });
 });
 
