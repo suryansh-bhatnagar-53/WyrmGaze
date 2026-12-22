@@ -14,9 +14,12 @@ import {
   LAVA_SPREAD_SFX,
   MAZE_ART_HEIGHT,
   MAZE_ART_WIDTH,
+  PLACEHOLDER_SFX,
   SFX,
   alertSfx,
+  audioFiles,
   bootFiles,
+  commonSounds,
   ladderSounds,
   mazeAssetInfo,
   mazeImages,
@@ -160,9 +163,21 @@ describe('audio.json', () => {
     }
   });
 
-  it("has every effect the game plays, and each enemy type's alert_<spriteKey>", () => {
+  it("has every effect the game plays (or its stand-in), and each enemy type's alert_<spriteKey>", () => {
     const names = [...Object.values(SFX), ...LAVA_SPREAD_SFX, ...allEnemyTypes().map((type) => alertSfx(type.spriteKey))];
-    for (const name of names) expect(audioList.sfx, name).toHaveProperty([name]);
+    for (const name of names) expect(audioList.sfx, name).toHaveProperty([PLACEHOLDER_SFX[name] ?? name]);
+  });
+
+  it('still needs every stand-in (once the pack has the real sound, delete its PLACEHOLDER_SFX line)', () => {
+    for (const [name, standIn] of Object.entries(PLACEHOLDER_SFX)) {
+      expect(audioList.sfx, `${name} has arrived: remove its stand-in`).not.toHaveProperty([name]);
+      expect(audioList.sfx, `${name}'s stand-in`).toHaveProperty([standIn]);
+    }
+  });
+
+  it('loads a stand-in under the real name, from the stand-in files', () => {
+    const beam = commonSounds(audioList).find((sound) => sound.key === SFX.beamReveal);
+    expect(beam?.files).toEqual(audioFiles(audioList.sfx[PLACEHOLDER_SFX[SFX.beamReveal] ?? ''] ?? ''));
   });
 
   it('ships every sound in both formats', () => {

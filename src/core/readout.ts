@@ -5,7 +5,7 @@
  *   in the maze:  seed 2024  maze 1/6  shortest 50  par 60  lava at 01:00 · closest 4 tiles
  *   end screen:   CAUGHT  hearts 0  time left 00:00  steps 83  seed 2024  maze 1/6  shortest 50  par 60  lava at 01:00 · closest 4 tiles
  *   verdict:      verdict +2  modifier +2  next hunters 4
- *   judgement:    verdicts +3 +3 0 -1 +2  mood 7  coin toss  trial Lava Rush
+ *   judgement:    verdicts +3 +3 0 -1 +2  mood 7  coin toss  trial Lava Rush  (or: trial challenge the-gaze)
  *
  * The seed is the run seed: in a dev build, ?seed=2024 replays the same run.
  * The end-screen line starts with the result and the run numbers, so one line
@@ -13,7 +13,7 @@
  */
 import { secondsLeft, type MazeSim, type SimStatus } from './mazeSim';
 import { judgeRun, mazeNumber, moodScore, trialFor, verdictsSoFar, type RunState } from './run';
-import { MAZES_PER_RUN, type FinalTrialMode } from './runShape';
+import { MAZES_PER_RUN, type ChallengeId, type FinalTrialMode } from './runShape';
 import { formatVerdict } from './scoring';
 import { TICKS_PER_SECOND } from './tuning';
 
@@ -28,8 +28,9 @@ export function formatClock(seconds: number): string {
   return `${mm}:${ss}`;
 }
 
-export function trialName(trial: FinalTrialMode): string {
-  return trial === 'challenge' ? 'challenge' : 'Lava Rush';
+/** "Lava Rush", or "challenge" and which one, e.g. "challenge the-gaze". */
+export function trialName(trial: FinalTrialMode, challenge: ChallengeId): string {
+  return trial === 'challenge' ? `challenge ${challenge}` : 'Lava Rush';
 }
 
 /**
@@ -41,7 +42,7 @@ export function trialName(trial: FinalTrialMode): string {
 export function mazeReadout(sim: MazeSim, run: RunState): string {
   const lavaAt = sim.lavaStartTick === null ? '--:--' : formatClock(sim.lavaStartTick / TICKS_PER_SECOND);
   const lava = `lava at ${lavaAt} · closest ${sim.closestLava ?? '--'} tiles`;
-  const trial = run.trial ? `  trial: ${trialName(run.trial)}` : '';
+  const trial = run.trial ? `  trial: ${trialName(run.trial, run.challenge)}` : '';
   return `seed ${run.seed}  maze ${mazeNumber(run)}/${MAZES_PER_RUN}  shortest ${sim.maze.shortestPath}  par ${sim.maze.par}  ${lava}${trial}`;
 }
 
@@ -65,5 +66,5 @@ export function verdictReadout(verdict: number, modifier: number, nextHunters: n
 export function judgementReadout(run: RunState): string {
   const verdicts = verdictsSoFar(run).map(formatVerdict).join(' ');
   const outcome = { impressed: 'impressed', bored: 'bored', coinToss: 'coin toss' }[judgeRun(run)];
-  return `verdicts ${verdicts}  mood ${moodScore(run)}  ${outcome}  trial ${trialName(trialFor(run))}`;
+  return `verdicts ${verdicts}  mood ${moodScore(run)}  ${outcome}  trial ${trialName(trialFor(run), run.challenge)}`;
 }

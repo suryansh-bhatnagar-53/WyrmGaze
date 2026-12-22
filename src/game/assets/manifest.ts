@@ -166,7 +166,19 @@ export const SFX = {
   verdictMore: 'verdict_more_hunters',
   verdictFewer: 'verdict_fewer_hunters',
   verdictSame: 'verdict_no_change',
+  // Milestone 4, the final trial (stand-ins until asset pack v1.6: PLACEHOLDER_SFX).
+  beamReveal: 'beam_reveal',
 } as const;
+
+/**
+ * Milestone 4's new sounds, by the names asset pack v1.6 will give them, each with an existing
+ * sound to play until v1.6 is here. A sound is still loaded and played under its own name, only
+ * from the stand-in's files, so nothing else changes when the real one arrives.
+ * assets.test.ts fails once the pack has a sound that is still listed here: then delete the line.
+ */
+export const PLACEHOLDER_SFX: Readonly<Record<string, string>> = {
+  beam_reveal: 'respawn_at_entry',
+};
 
 /** One of these plays for each ring the lava spreads (not for each tile). */
 export const LAVA_SPREAD_SFX = ['lava_spread_1', 'lava_spread_2', 'lava_spread_3'] as const;
@@ -279,8 +291,11 @@ export function shippedFiles(mazes: readonly MazeAssetInfo[], list: AudioList): 
 // ---------------------------------------------------------------------------
 // Helpers.
 
+/** An effect's files: its own, or its stand-in's while the pack doesn't have it yet (PLACEHOLDER_SFX). */
 function effect(list: AudioList, name: string): SoundFile {
-  return { key: name, files: audioFiles(lookUp(list.sfx, name, 'sfx')) };
+  const standIn = PLACEHOLDER_SFX[name];
+  const source = list.sfx[name] === undefined && standIn !== undefined ? standIn : name;
+  return { key: name, files: audioFiles(lookUp(list.sfx, source, 'sfx')) };
 }
 
 function lookUp(table: Readonly<Record<string, string>>, key: string, what: string): string {

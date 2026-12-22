@@ -7,11 +7,14 @@
  * validator tests check it). `eager: true` loads them all at start-up, which
  * is fine for a few small text files.
  */
+import challenges from '../data/challenges.json';
 import enemies from '../data/enemies.json';
 import environments from '../data/environments.json';
+import { checkChallengeDef, type ChallengeDef } from '../core/challenge';
 import { checkEnemyType, type EnemyType } from '../core/enemy';
 import { findById, loadMaze, type Environment, type Maze, type MazeDef } from '../core/maze';
 import type { PoolMaze } from '../core/run';
+import type { ChallengeId } from '../core/runShape';
 import { mazeAssetInfo, type MazeAssetInfo } from './assets/manifest';
 
 const mazeFiles = import.meta.glob<MazeDef>('../data/mazes/*.json', { eager: true, import: 'default' });
@@ -22,6 +25,17 @@ const MAZES: readonly Maze[] = MAZE_DEFS.map(loadMaze).sort((a, b) => a.id.local
 
 /** Every enemy type, checked once (movesOn must be 'land', 'water' or 'amphibious'). */
 const ENEMY_TYPES: readonly EnemyType[] = enemies.map(checkEnemyType);
+
+/** Every challenge, checked once (ids must be MVP_CHALLENGES ids, params numbers). */
+const CHALLENGES: readonly ChallengeDef[] = (challenges as unknown[]).map(checkChallengeDef);
+
+export function allChallenges(): readonly ChallengeDef[] {
+  return CHALLENGES;
+}
+
+export function challengeById(id: ChallengeId): ChallengeDef {
+  return findById(CHALLENGES, id, 'challenge');
+}
 
 export function mazeById(id: string): Maze {
   return findById(MAZES, id, 'maze');

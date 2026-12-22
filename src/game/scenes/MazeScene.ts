@@ -15,6 +15,7 @@ import {
 } from '../../core/run';
 import type { DeathCause } from '../../core/runShape';
 import { devClearSteps } from '../../core/scoring';
+import { finalTrialRules, isLavaRush } from '../../core/trials/finalTrial';
 import { TICK_MS } from '../../core/tuning';
 import { SFX, alertSfx, ambienceKey, musicKey } from '../assets/manifest';
 import { MAZE_ART_TRIES } from '../assets/mazeArtLedger';
@@ -25,7 +26,9 @@ import { COLORS, GAME_HEIGHT, GAME_WIDTH, TILE_SIZE } from '../display';
 import { onAction } from '../input/actions';
 import { createDebugReadout, onDebugKey, showDebugHint, showFrameTime } from '../input/debugKeys';
 import { createMovementInput, type MovementInput } from '../input/movementInput';
+import { beamAppearsOn } from '../lavaRushTimeline';
 import { createActorView, type ActorView } from '../render/actorView';
+import { createLavaRushView, type LavaRushView } from '../render/lavaRushView';
 import { createLavaView, type LavaView } from '../render/lavaView';
 import type { Rgb } from '../render/light';
 import { createLitMaze, type LitMaze } from '../render/mazeLighting';
@@ -90,6 +93,8 @@ export class MazeScene extends Phaser.Scene {
   private lavaView!: LavaView;
   /** The lit maze, or null when it is drawn unlit from placeholder blocks. */
   private litMaze: LitMaze | null = null;
+  /** The beam and the countdown, only when the final trial is Lava Rush. */
+  private lavaRushView: LavaRushView | null = null;
   private loadingText: Phaser.GameObjects.Text | null = null;
   private lavaLoop: GameSound | null = null;
   private footsteps: { readonly land: string; readonly water: string } | null = null;
@@ -114,6 +119,7 @@ export class MazeScene extends Phaser.Scene {
     this.started = false;
     this.ending = false;
     this.litMaze = null;
+    this.lavaRushView = null;
     this.lavaLoop = null;
     this.loadingText = null;
   }
@@ -146,6 +152,10 @@ export class MazeScene extends Phaser.Scene {
         this.accumulatorMs -= TICK_MS;
         this.handleEvents(tick(this.sim, this.movement.next()));
         this.playStateSounds();
+        if (this.lavaRushView && beamAppearsOn(this.sim.elapsedTicks)) {
+          playSfx(this, SFX.beamReveal);
+          this.lavaRushView.reveal();
+        }
       }
     }
     const litMaze = this.litMaze;
@@ -153,6 +163,7 @@ export class MazeScene extends Phaser.Scene {
     litMaze?.setTorch(this.actorView.torch());
     litMaze?.update();
     this.lavaView.update(this.time.now);
+    this.lavaRushView?.update(this.sim);
     // Inside the DEV check so a production build doesn't build the text every frame (or contain it).
     if (import.meta.env.DEV) this.showReadout(mazeReadout(this.sim, this.run));
   }
@@ -163,7 +174,8 @@ export class MazeScene extends Phaser.Scene {
     const maze = this.maze;
     const { environment, enemyType } = caveFor(maze);
     const hunters = huntersFor(maze.baseEnemyCount, this.run.modifier);
-    this.sim = createMazeSim(maze, enemyType, currentMazeSeed(this.run), hunters);
+    // Maze 6 brings the final trial's rules (Lava Rush or a challenge); mazes 1–5 have none.
+    this.sim = createMazeSim(maze, enemyType, currentMazeSeed(this.run), hunters, finalTrialRules(this.run));
     this.lastSteps = 0;
     this.lastSecondsShown = secondsLeft(this.sim);
 
@@ -185,6 +197,8 @@ export class MazeScene extends Phaser.Scene {
     }
     this.lavaView = createLavaView(this, maze.grid, layout);
     this.actorView = createActorView(this, this.sim, layout);
+    // Drawn after the actors, so the beam and the digits are on top.
+    if (isLavaRush(this.run)) this.lavaRushView = createLavaRushView(this, layout, maze.exit);
     this.movement = createMovementInput(this);
     // Filters (bloom) need WebGL.
     if (this.renderer.type === Phaser.WEBGL) Phaser.Actions.AddEffectBloom(this.cameras.main, BLOOM);
@@ -206,8 +220,10 @@ export class MazeScene extends Phaser.Scene {
   }
 
   private handleEvents(events: readonly SimEvent[]): void {
-    // Several hunters can shout in the same tick: one alert is enough.
+    // Several hunters can shout, or burn, in the same tick: one sound is enough
+    // (Lava Rush burns every hunter at once).
     let shoutPlayed = false;
+    let burnPlayed = false;
     for (const event of events) {
       switch (event.type) {
         case 'bumped':
@@ -227,7 +243,8 @@ export class MazeScene extends Phaser.Scene {
           this.addLava(event.tiles);
           break;
         case 'hunterBurned':
-          playSfx(this, SFX.enemyBurn);
+          if (!burnPlayed) playSfx(this, SFX.enemyBurn);
+          burnPlayed = true;
           this.actorView.showBurn(event.hunterId);
           break;
         case 'heartLost':

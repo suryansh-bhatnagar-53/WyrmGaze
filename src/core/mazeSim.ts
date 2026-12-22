@@ -15,6 +15,9 @@
  *      (a heart; every hunter on the hero's trail cools down)
  * The fixed order is what makes ties fair and repeatable: reaching the exit in
  * the same tick a hunter touches the hero counts as cleared.
+ *
+ * The final trial (maze 6) adds its own rules through hooks at fixed points in
+ * this order (core/trial.ts); mazes 1–5 have none.
  */
 import { distanceAt, distancesFrom, nearestWhere, UNREACHABLE } from './bfs';
 import { canStandOn, findTiles, samePoint, tileAt, type Point } from './grid';
@@ -33,6 +36,7 @@ import { isOpenTile, type Maze } from './maze';
 import { currentTile, distanceBetween, placeAt } from './mover';
 import { createHero, updateHero, type Hero, type MoveInput } from './player';
 import { createRandom, type Random } from './random';
+import type { TrialRules } from './trial';
 import {
   AMPHIBIOUS_HOME_RANGE,
   CONTACT_DISTANCE,
@@ -61,6 +65,8 @@ export interface MazeSim {
   readonly enemyType: EnemyType;
   readonly seed: number;
   readonly random: Random;
+  /** The final trial's rules (maze 6), or null for mazes 1–5. */
+  readonly trial: TrialRules | null;
   status: SimStatus;
   elapsedTicks: number;
   ticksLeft: number;
@@ -79,14 +85,24 @@ export interface MazeSim {
 
 export const INVULNERABLE_TICKS = msToTicks(INVULNERABLE_MS);
 
-/** Starts a maze. Hunters take the first `hunterCount` spawn slots, in order. */
-export function createMazeSim(maze: Maze, enemyType: EnemyType, seed: number, hunterCount: number): MazeSim {
+/**
+ * Starts a maze. Hunters take the first `hunterCount` spawn slots, in order.
+ * `trial` is the final trial's rules, for maze 6 only.
+ */
+export function createMazeSim(
+  maze: Maze,
+  enemyType: EnemyType,
+  seed: number,
+  hunterCount: number,
+  trial: TrialRules | null = null,
+): MazeSim {
   const count = clamp(hunterCount, 0, maze.spawnSlots.length);
   const sim: MazeSim = {
     maze,
     enemyType,
     seed,
     random: createRandom(seed),
+    trial,
     status: 'playing',
     elapsedTicks: 0,
     ticksLeft: Math.round(maze.timeLimitSec * TICKS_PER_SECOND),
@@ -100,6 +116,7 @@ export function createMazeSim(maze: Maze, enemyType: EnemyType, seed: number, hu
     closestLava: null,
   };
   sim.heroDistance = heroDistanceMap(sim);
+  trial?.onMazeStart?.(sim);
   return sim;
 }
 
@@ -146,23 +163,30 @@ export function setTimeLeft(sim: MazeSim, seconds: number): void {
 export function tick(sim: MazeSim, input: MoveInput): SimEvent[] {
   if (sim.status !== 'playing') return [];
   const events: SimEvent[] = [];
-  const { maze, hero, lava } = sim;
+  const { maze, hero, lava, trial } = sim;
   const grid = maze.grid;
   sim.elapsedTicks += 1;
 
   // 1. The hero moves. Walls block; lava doesn't (stepping on it burns).
   if (hero.invulnerableTicks > 0) hero.invulnerableTicks -= 1;
+  const stepsBefore = hero.steps;
   if (updateHero(hero, input, (point) => isOpenTile(grid, point))) events.push({ type: 'bumped' });
+  if (hero.steps > stepsBefore) trial?.onPlayerStep?.(sim, events);
 
-  // 2 and 3. The timer counts down; at 0 the vents open, and after that the lava spreads.
-  if (sim.ticksLeft > 0) {
+  // 2. The timer counts down; at 0 the vents open (the lava spreads from the next tick).
+  const lavaWasOut = sim.ticksLeft <= 0;
+  if (!lavaWasOut) {
     sim.ticksLeft -= 1;
     if (sim.ticksLeft === 0) {
       openVents(lava, grid, maze.vents);
       sim.lavaStartTick = sim.elapsedTicks;
       events.push({ type: 'lavaStarted' });
     }
-  } else {
+  }
+  trial?.onTick?.(sim, events);
+
+  // 3. The lava spreads.
+  if (lavaWasOut) {
     const lit = updateLava(lava, grid);
     if (lit.length > 0) events.push({ type: 'lavaSpread', tiles: lit });
   }
@@ -171,6 +195,7 @@ export function tick(sim: MazeSim, input: MoveInput): SimEvent[] {
   sim.heroDistance = heroDistanceMap(sim);
   const world = hunterWorld(sim);
   for (const hunter of sim.hunters) {
+    if (hunter.alive) trial?.onEnemyDecide?.(sim, hunter);
     if (updateHunter(hunter, world)) {
       const recruited = recruitAround(hunter, sim.hunters, world);
       events.push({ type: 'shout', hunterId: hunter.id, at: currentTile(hunter), recruited });
@@ -202,7 +227,8 @@ function resolveCollisions(sim: MazeSim, events: SimEvent[]): void {
   }
 
   // Then the exit, before hunters: a tie goes to the player (Chapter 1 is meant to be easy).
-  if (samePoint(heroTile, maze.exit)) {
+  // A final trial may keep it shut for now (canExit).
+  if (samePoint(heroTile, maze.exit) && (sim.trial?.canExit?.(sim) ?? true)) {
     sim.status = 'cleared';
     events.push({ type: 'cleared' });
     return;

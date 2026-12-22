@@ -1,0 +1,23 @@
+[
+  {
+    "id": "the-gaze",
+    "name": "The Gaze",
+    "description": "Every 10 s the Wyrm's eyes open wide for 2 s, after a 1 s warning. Moving while they are open alerts every hunter.",
+    "params": { "firstWarningMs": 7000, "warningMs": 1000, "openMs": 2000, "cycleMs": 10000 },
+    "inMvp": true
+  },
+  {
+    "id": "lights-out",
+    "name": "Lights Out",
+    "description": "The wall torches go dark: only the hero's torch lights about 4 tiles around him, and the exit still glows. Hunters outside the light are heard, not seen.",
+    "params": { "ambient": 0.03, "exitGlowTiles": 2, "hearSteps": 10, "hearNearest": 2 },
+    "inMvp": true
+  },
+  {
+    "id": "sealed-gate",
+    "name": "Sealed Gate",
+    "description": "The exit is sealed until the hero picks up every rune key. The keys are placed far apart when the maze starts.",
+    "params": { "runes": 2, "minRuneDistance": 12 },
+    "inMvp": true
+  }
+]

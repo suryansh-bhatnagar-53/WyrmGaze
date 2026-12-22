@@ -17,6 +17,8 @@ function enemyFromData(id: string): EnemyType {
 export const CAVE_BAT: EnemyType = enemyFromData('cave-bat');
 /** The real Cave Eel numbers from enemies.json: it is amphibious (water and land). */
 export const CAVE_EEL: EnemyType = enemyFromData('cave-eel');
+/** The real Drake Hatchling numbers: the Wyrm's Antechamber's hunters. */
+export const DRAKE_HATCHLING: EnemyType = enemyFromData('drake-hatchling');
 
 const SLOT_IDS = 'abcdefgh';
 

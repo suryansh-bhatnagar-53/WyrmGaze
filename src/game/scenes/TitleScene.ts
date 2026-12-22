@@ -1,9 +1,11 @@
 import Phaser from 'phaser';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../display';
+import { devTrialFromUrl, newRunAtFinalTrial } from '../runSetup';
 import { SceneKey } from '../sceneKeys';
 import { createMenu } from '../ui/menu';
 import { addText } from '../ui/text';
 import { assetsOf } from './AssetScene';
+import type { CardSceneData } from './ChallengeCardScene';
 import type { OptionsSceneData } from './OptionsScene';
 
 /**
@@ -24,13 +26,30 @@ export class TitleScene extends Phaser.Scene {
     addText(this, centerX, 72, 'Rise of the Slayer', 'body', COLORS.highlight).setOrigin(0.5);
 
     createMenu(this, centerX, 130, [
-      { label: 'New Game', onSelect: () => this.scene.start(SceneKey.Intro) },
+      { label: 'New Game', onSelect: () => this.newGame() },
       { label: 'Continue Game', onSelect: () => undefined, enabled: false },
       { label: 'Options', onSelect: () => this.openOptions() },
       { label: 'Exit', onSelect: () => this.scene.start(SceneKey.Thanks) },
     ]);
 
     addText(this, centerX, GAME_HEIGHT - 12, 'Arrows/WASD + Enter, or click', 'small', COLORS.dimText).setOrigin(0.5);
+  }
+
+  /**
+   * New Game plays the intro, then maze 1. In dev builds, `?trial=gaze|lights|gate|rush` skips
+   * straight to that final trial's card instead (CLAUDE.md, section 8). The check is written
+   * out here, inside `import.meta.env.DEV`, so a production build contains none of it.
+   */
+  private newGame(): void {
+    if (import.meta.env.DEV) {
+      const trial = devTrialFromUrl();
+      if (trial) {
+        const data: CardSceneData = { run: newRunAtFinalTrial(trial) };
+        this.scene.start(trial.card === 'challenge' ? SceneKey.ChallengeCard : SceneKey.LavaRushCard, data);
+        return;
+      }
+    }
+    this.scene.start(SceneKey.Intro);
   }
 
   /** Options is an overlay: the title stays underneath, paused, until Options closes. */

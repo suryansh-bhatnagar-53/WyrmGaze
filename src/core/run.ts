@@ -9,8 +9,15 @@
  */
 import { clamp } from './math';
 import type { Difficulty } from './maze';
-import { nextInt, shuffled, type Random } from './random';
-import { FINAL_TRIAL_MAZE_NUMBER, FORGE_MAZE_NUMBER, MAZES_PER_RUN, type FinalTrialMode } from './runShape';
+import { nextInt, pickOne, shuffled, type Random } from './random';
+import {
+  FINAL_TRIAL_MAZE_NUMBER,
+  FORGE_MAZE_NUMBER,
+  MAZES_PER_RUN,
+  MVP_CHALLENGES,
+  type ChallengeId,
+  type FinalTrialMode,
+} from './runShape';
 import { judgeMood, verdictFor, type Judgement, type Verdict } from './scoring';
 
 /** What the run planner needs to know about each maze in the pool. */
@@ -41,6 +48,8 @@ export interface RunState {
   readonly mazeSeeds: readonly number[];
   /** The coin, tossed when the run starts. Only used if the mood lands in the middle. */
   readonly coin: FinalTrialMode;
+  /** The challenge the Wyrm sets if the final trial is a challenge (impressed, or the coin's eye sigil). */
+  readonly challenge: ChallengeId;
   /** One entry per cleared maze, in order. */
   readonly results: readonly MazeResult[];
   /** Hunters added to (or taken from) the next maze's base count. See recordClear(). */
@@ -71,13 +80,16 @@ export function planRunOrder(pool: readonly PoolMaze[], random: Random): string[
 
 /**
  * Starts a run. `random` is the run's own generator, createRandom(seed),
- * already used to plan `order`; the maze seeds and the coin come next from it.
+ * already used to plan `order`; the maze seeds, the coin and the challenge
+ * come next from it, in that order. The challenge is drawn last, so every
+ * seed kept its maze order, maze seeds and coin when Milestone 4 added it.
  */
 export function startRun(seed: number, order: readonly string[], random: Random): RunState {
   if (order.length !== MAZES_PER_RUN) throw new RangeError(`a run needs ${MAZES_PER_RUN} mazes, got ${order.length}`);
   const mazeSeeds = order.map(() => nextInt(random, 0xfffffffe) + 1);
   const coin: FinalTrialMode = nextInt(random, 2) === 0 ? 'challenge' : 'lavaRush';
-  return { seed, order: [...order], mazeSeeds, coin, results: [], modifier: 0, trial: null };
+  const challenge = pickOne(random, MVP_CHALLENGES);
+  return { seed, order: [...order], mazeSeeds, coin, challenge, results: [], modifier: 0, trial: null };
 }
 
 /** 1–6: the maze being played (or about to be). */

@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest';
+import { checkChallengeDef } from '../../src/core/challenge';
 import { minimumFairTimeSec, validateMaze, type MazeDef } from '../../src/core/maze';
 import { createRandom } from '../../src/core/random';
-import { planRunOrder } from '../../src/core/run';
+import { planRunOrder, startRun } from '../../src/core/run';
+import { MVP_CHALLENGES } from '../../src/core/runShape';
 import { MAX_CHASE_MS, TIME_LIMIT_SLACK } from '../../src/core/tuning';
-import { allEnemyTypes, allEnvironments, allMazes, caveFor, mazeById, mazePool } from '../../src/game/content';
+import {
+  allChallenges,
+  allEnemyTypes,
+  allEnvironments,
+  allMazes,
+  caveFor,
+  challengeById,
+  mazeById,
+  mazePool,
+} from '../../src/game/content';
 
 // The real content: every maze, cave and enemy type in src/data/.
 const mazeFiles = import.meta.glob<MazeDef>('../../src/data/mazes/*.json', { eager: true, import: 'default' });
@@ -59,6 +70,44 @@ describe('a run from the real pool', () => {
   it('uses every cave in some run', () => {
     const seen = new Set(runs.flatMap((order) => order ?? []));
     expect([...seen].sort()).toEqual(allMazes().map((maze) => maze.id));
+  });
+
+  it('keeps every seed as it was before Milestone 4 drew a challenge (?seed= hand tests still replay)', () => {
+    // Recorded with the Milestone 3 code: order, maze seeds and coin for three seeds.
+    const before = [
+      { seed: 2, order: ['fungal-grotto', 'bone-hollow', 'kobold-mines', 'flooded-tunnels'], mazeSeeds: [3759333106, 2709408572, 2144054433, 1534354113, 3356898788, 489762524], coin: 'lavaRush' },
+      { seed: 4, order: ['fungal-grotto', 'bone-hollow', 'flooded-tunnels', 'kobold-mines'], mazeSeeds: [1005010505, 2183977358, 332393912, 4182705099, 2671630626, 2967029764], coin: 'lavaRush' },
+      { seed: 2024, order: ['bone-hollow', 'fungal-grotto', 'crystal-veins', 'kobold-mines'], mazeSeeds: [2228833735, 2858743617, 1547667217, 681987076, 1976513794, 3015992855], coin: 'lavaRush' },
+    ];
+    for (const old of before) {
+      const random = createRandom(old.seed);
+      const run = startRun(old.seed, planRunOrder(mazePool(), random) ?? [], random);
+      expect(run.order, `seed ${old.seed}`).toEqual([...old.order, 'obsidian-forge', 'wyrms-antechamber']);
+      expect(run.mazeSeeds, `seed ${old.seed}`).toEqual(old.mazeSeeds);
+      expect(run.coin, `seed ${old.seed}`).toBe(old.coin);
+    }
+  });
+});
+
+describe('challenges', () => {
+  it('has exactly the Chapter 1 challenges, each in the MVP, with its name and description', () => {
+    expect(allChallenges().map((c) => c.id)).toEqual([...MVP_CHALLENGES]);
+    for (const challenge of allChallenges()) {
+      expect(challenge.inMvp).toBe(true);
+      expect(challenge.name.length).toBeGreaterThan(0);
+      expect(challenge.description.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps the numbers Suryansh decided (Decisions log, 2026-12-22)', () => {
+    expect(challengeById('the-gaze').params).toEqual({ firstWarningMs: 7000, warningMs: 1000, openMs: 2000, cycleMs: 10000 });
+    expect(challengeById('lights-out').params).toMatchObject({ ambient: 0.03, exitGlowTiles: 2 });
+    expect(challengeById('sealed-gate').params).toMatchObject({ runes: 2 });
+  });
+
+  it('refuses a broken entry with a clear message', () => {
+    expect(() => checkChallengeDef({ id: 'the-stare', name: 'x', description: 'x', params: {}, inMvp: true })).toThrow(/unknown id/);
+    expect(() => checkChallengeDef({ id: 'the-gaze', name: 'x', description: 'x', params: { openMs: '2' }, inMvp: true })).toThrow(/must be a number/);
   });
 });
 

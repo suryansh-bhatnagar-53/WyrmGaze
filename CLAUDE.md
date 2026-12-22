@@ -129,7 +129,9 @@ npm run preview      serve dist/ locally
 5. **Content as data.** Mazes are text grids in JSON; environments, enemy types and challenges are
    JSON too. **Shortest path and par are computed with BFS when a maze loads**, never typed by hand.
 6. **Challenges and enemy abilities are plug-ins** using a few hooks: `onMazeStart`, `onTick`,
-   `onPlayerStep`, `canExit`, `onEnemyDecide`.
+   `onPlayerStep`, `canExit`, `onEnemyDecide`. Built in Milestone 4 as `TrialRules`
+   (`core/trial.ts`); where each hook runs inside a tick is in section 9, "One tick". A maze with no
+   trial plays exactly as before the hooks (`tests/core/noTrial.test.ts`).
 7. **Input goes through actions** (`move`, `confirm`, `back`, `pause`, `replay`, `mute`, `skip`),
    so touch controls and key rebinding can be added later. In code, `move` is four actions
    (`moveUp`, `moveDown`, `moveLeft`, `moveRight`): see `src/game/input/actions.ts`.
@@ -157,11 +159,13 @@ public/assets/                the asset pack: GENERATED OUTPUT, never hand-edite
   logo/                       the SURYABIT GAMES logo: not used until Milestone 5, not shipped
 scripts/publicFiles.js        Node helpers for vite.config.ts and the tests: read public/ files, shipOnly() (the
                               Vite plugin that copies only the listed files to dist/); .d.ts for TypeScript
+scripts/simRecording.js       reads and writes tests/core/noTrialRecording.json (how to re-record: its comment)
 src/
   main.ts                     Phaser game config + the scene list (list order = draw order)
   core/                       RULES ONLY, no Phaser (lint-enforced)
     math.ts                   clamp()
-    runShape.ts               MAZES_PER_RUN, FORGE_MAZE_NUMBER, FINAL_TRIAL_MAZE_NUMBER, FinalTrialMode, DeathCause
+    runShape.ts               MAZES_PER_RUN, FORGE_MAZE_NUMBER, FINAL_TRIAL_MAZE_NUMBER, FinalTrialMode, DeathCause,
+                              MVP_CHALLENGES, ChallengeId
     tuning.ts                 every tunable number (section 9, "Tuning"); msToTicks()
     grid.ts                   Point, Direction, tiles parsed from the text grid, neighbours (fixed order);
                               Terrain ('land' | 'water' | 'amphibious') and canStandOn()
@@ -178,33 +182,43 @@ src/
     enemy.ts                  EnemyType, checkEnemyType() and the hunter state machine; recruitAround() (the shout)
     lava.ts                   vents, one ring per spread, the exit never burns; lava distance map
     mazeSim.ts                one maze: createMazeSim(), tick() -> events, collisions, hearts, timer;
-                              isInHomeRange() (amphibious hunters)
+                              isInHomeRange() (amphibious hunters); calls the final trial's hooks
+    trial.ts                  TrialRules: the five hooks a final trial plugs in (architecture rule 6)
+    challenge.ts              ChallengeDef, checkChallengeDef(), challengeParam()
+    trials/finalTrial.ts      finalTrialRules(run): maze 6's rules (null for mazes 1–5); isLavaRush()
+    trials/lavaRush.ts        Lava Rush: every hunter burns at 0.3 s, a 6 s timer (1 s intro + 5 s countdown),
+                              500 ms rings
     readout.ts                the dev readout's text: mazeReadout(), attemptReadout(), verdictReadout(),
                               judgementReadout(), formatClock()
   data/                       content as JSON (section 7)
     mazes/<id>.json           the 8 mazes, one file per cave; the file name is the maze id
     enemies.json              the 8 enemy types (spriteKey = the frame name in the actors atlas)
     environments.json         the 8 caves (audioKey = the cave's key in audio.json; palette = placeholder fallback)
+    challenges.json           the 3 MVP challenges and their numbers (params)
   game/                       drawing, sound, input
     display.ts                480×270, TILE_SIZE, HUD_HEIGHT, placeholder COLORS, keepPixelPerfectZoom()
     pixelZoom.ts              pixelPerfectZoom(): zoom in whole device pixels (no Phaser, unit-tested)
     sceneKeys.ts              every scene name as a constant
     content.ts                every maze in data/mazes/ (import.meta.glob); mazeById(), mazePool(), caveFor(),
-                              allMazes(), allEnemyTypes(), allEnvironments(), mazeAssetInfoFor()
+                              allMazes(), allEnemyTypes(), allEnvironments(), mazeAssetInfoFor(), allChallenges(),
+                              challengeById()
     assets/manifest.ts        every asset path and key in one place: ATLASES, bootFiles() (the first load), maze
-                              layers, the ladder's files and sounds, SFX names, audio.json reader, shippedFiles()
-                              (what goes in dist/). Type-only imports, because vite.config.ts and Node tests
-                              import it too (no Phaser)
+                              layers, the ladder's files and sounds, SFX names, PLACEHOLDER_SFX (stand-ins until
+                              pack v1.6), audio.json reader, shippedFiles() (what goes in dist/). Type-only
+                              imports, because vite.config.ts and Node tests import it too (no Phaser)
     assets/mazeArtLedger.ts   each maze's art in tries: loading / ready / retry / failed, which files failed, the
                               10 s request time-out, 2 failed tries in a row = placeholder (no Phaser,
                               unit-tested); AssetScene feeds it the loader's events
-    runSetup.ts               newRun(): the run seed (DEV ?seed=) and the maze order
+    runSetup.ts               newRun(): the run seed (DEV ?seed=) and the maze order; DEV ?trial=:
+                              devTrialFromUrl(), newRunAtFinalTrial()
     verdictText.ts            the Verdict / Judgement / coin words; verdictScreenLines() (the Verdict
                               screen's lines, picked by how the clamp moved the hunters), nextCaveLine()
                               (no Phaser, unit-tested)
     runReport.ts              the end-screen table, steps vs par (no Phaser, unit-tested)
     ladderTimeline.ts         the ladder between mazes: readLadderSpec() (ladder.json) and the scene's whole
                               timeline as one pure function, ladderMoment() (no Phaser, unit-tested; section 10)
+    lavaRushTimeline.ts       Lava Rush on screen, from the sim's clock: beamStrength(), beamAppearsOn(),
+                              countdownDigit() (no Phaser, unit-tested)
     scenes/                   one file per screen (18 scenes, section 6); MazeScene runs the fixed step;
                               LadderScene draws ladderMoment(); AssetScene (invisible, launched by Boot, runs
                               all game): loading, music, ambience
@@ -220,6 +234,7 @@ src/
     render/lavaView.ts        animated lava tiles (lava0-7 at 8 fps, staggered) and the crust line
     render/actorView.ts       atlas sprites: shadows, lit tint, glow pass, flip, bob, blink; "!" / "?" / "z"
                               marks, noise ring, burn flash
+    render/lavaRushView.ts    Lava Rush: the beam over the exit (drawn in code) and the big 5-4-3-2-1 digits
     audio/mute.ts             M toggles global mute; keeps its own muted flag (Phaser's getter lags)
     audio/sfx.ts              playSfx(), playStep(), playLavaSpread(), startLoop(): effects at the mix volume
     audio/music.ts            LoopChannel: one looping track at a time with the fade rule (music, ambience)
@@ -230,13 +245,16 @@ src/
     ui/card.ts                createCard(): the challenge / Lava Rush card layout
     ui/reportTable.ts         drawReportTable(): runReport.ts's lines, centred, header dimmed
     storage/                  empty until Milestone 5
-tests/core/                   Vitest unit tests for core/ (testMazes.ts: shared helpers, not a test)
+tests/core/                   Vitest unit tests for core/ (testMazes.ts: shared helpers, not a test);
+                              noTrial.test.ts replays 16 recorded runs tick by tick (noTrialRecording.json);
+                              lavaRush.test.ts checks Lava Rush and its 10% spare on the real Antechamber
 tests/game/                   unit tests for pure game/ helpers (only files with no Phaser import);
                               content.test.ts runs the validator on every maze file and checks the content;
                               assets.test.ts checks the pack against the code (every file, frame and sound,
                               the ladder's too), what ships and the first load; light.test.ts checks the
                               lighting formula; mazeArtLedger.test.ts checks maze art loading, failure, retry
-                              and the time-out; ladderTimeline.test.ts checks the ladder's timeline
+                              and the time-out; ladderTimeline.test.ts checks the ladder's timeline;
+                              lavaRushTimeline.test.ts the Lava Rush beam and countdown
 tools/                        maze text -> JSON converter; art/ and audio/: the Python pipeline (from the pack)
 .venv/                        git-ignored: Python 3.12 for tools/ (section 3)
 private/                      git-ignored: never committed
@@ -305,6 +323,8 @@ spawnSlots: { id, x, y }[]   // ordered; length = 2 × baseEnemyCount; the Wyrm'
   `~` water tile when the cave's enemy is a water or amphibious hunter (Milestone 3A; amphibious
   since 2026-12-22).
 - **ChallengeDef:** `id, name, description, params, inMvp`
+  (`data/challenges.json`; `params` is an object of numbers, the challenge's own tunables, e.g. The
+  Gaze's `cycleMs`; `checkChallengeDef()` refuses a broken entry with a clear message)
 - **SaveData** (in `localStorage`, behind the storage adapter):
   `version, chapterReached, chaptersCompleted[], introSeen, settings`.
   Progress is saved per chapter, so death means a new run of that chapter.
@@ -352,8 +372,15 @@ Also dev-only, in the maze: a green readout on the bottom wall row (run seed, ma
 par, then the playtest line `lava at mm:ss · closest N tiles`: the time into the maze when the vents
 opened, and the closest the lava has come to the hero in BFS steps; `--` until it happens; on maze 6
 also the trial), and `?seed=123` in the address bar to replay a **run**: the same maze order, maze
-seeds and coin. A seed replays the hunters' wandering exactly until they first spot the hero;
+seeds, coin and challenge. A seed replays the hunters' wandering exactly until they first spot the hero;
 after that the hero's own moves change what they do.
+
+Also dev-only: **`?trial=gaze`, `lights`, `gate` or `rush`** in the address bar (Milestone 4, so each
+trial can be hand-tested as it lands). New Game skips the intro and mazes 1–5, recording each as
+cleared at par (verdict 0, so the modifier stays 0 and the Antechamber gets its base 3 hunters), and
+goes straight to that trial's card (with that challenge), then the ladder and the Antechamber. It
+works with `?seed=`. The end screens show five "at par" rows. Until steps 4–8 build them, the
+three challenges play the Antechamber with no extra rules.
 
 **End-screen playtest line** (dev only): the screen a maze leads to (GameOver; Verdict, Judgement or
 ChapterComplete after a clear) shows the whole attempt on one line, built by `attemptReadout()` in
@@ -375,8 +402,8 @@ The readout text is only built inside `import.meta.env.DEV` checks, so productio
 contain it. Never hand dev-only work to a helper as a closure (`helper(() => readout())`): the
 helper's body is stripped, but the closure, and the readout function it names, stay in the bundle.
 Check after each build by searching `dist/assets/*.js` for plain words from the readouts ("lava at",
-"next hunters", "verdicts", "(dev key)", "[DEV]", "worst ", "copy this line", "URLSearchParams",
-"placeholder blocks");
+"next hunters", "verdicts", "(dev key)", "[DEV]", "worst ", "copy this line", "URLSearchParams"
+(it also covers `?trial=`), "placeholder blocks"); search case-sensitively (`verdictSame` is real code);
 the minifier rewrites template literals, so don't search for `${`. ("closest" does appear: in
 Phaser's physics code and the sim's own `closestLava` field.)
 
@@ -390,8 +417,11 @@ run. Clearing the final trial shows **Chapter 1 complete**.
   pair, come from the run seed (`planRunOrder()`). The pool is tagged by `difficulty`: 3 `easy`,
   3 `medium`, the Forge `hard`, the Antechamber `final`.
 - **One seed fixes the run.** `startRun()` draws, from the run seed's generator and in this order:
-  the maze order, one seed per maze (for its hunters), and the coin. A run is one immutable
-  `RunState` object handed from scene to scene.
+  the maze order, one seed per maze (for its hunters), the coin, and the challenge the Wyrm sets
+  if the trial is a challenge (one of `MVP_CHALLENGES`, the same draw whether impressed or the
+  coin's eye). The challenge is drawn last (Milestone 4), so every seed keeps the mazes and coin it
+  had before (`content.test.ts` pins seeds 2, 4 and 2024). A run is one immutable `RunState` object
+  handed from scene to scene.
 - `newRun()` stops with an error if the pool can't fill a run (it needs 2+ easy, 2+ medium, 1 hard
   and 1 final maze); the content tests make sure the shipped pool always can.
 
@@ -508,14 +538,17 @@ tile at a time** by flood fill.
   front moves one tile along every corridor at once.
 - **The exit tile never becomes lava**, so a race to the exit can always be won.
 
-**One tick (1/60 s), always in this order** (`core/mazeSim.ts`):
-1. the hero moves
-2. the timer counts down; at 0 the vents open
+**One tick (1/60 s), always in this order** (`core/mazeSim.ts`). The final trial's hooks
+(`core/trial.ts`, Milestone 4, order approved by Suryansh) run at the points in brackets;
+`onMazeStart` runs once, as the maze is created, and may set the timer or the lava's ring time:
+1. the hero moves (`onPlayerStep`, when a step started this tick)
+2. the timer counts down; at 0 the vents open (then `onTick`)
 3. the lava spreads
-4. the hunters decide and move
+4. the hunters decide and move (`onEnemyDecide`, before each living hunter)
 5. collisions: **lava first** (the hero burns: BURNED; hunters on lava burn), **then the exit**
-   (cleared), **then hunters** (a heart, a lava-safe respawn and the post-catch cooldown; or
-   CAUGHT on the last one; or BURNED if no lava-free respawn tile is reachable)
+   (cleared, if `canExit` allows it), **then hunters** (a heart, a lava-safe respawn and the
+   post-catch cooldown; or CAUGHT on the last one; or BURNED if no lava-free respawn tile is
+   reachable)
 
 - **A tie goes to the player:** reaching the exit in the same tick a hunter touches the hero counts
   as cleared (Chapter 1 is meant to be easy). Because the exit never becomes lava, lava and the
@@ -533,6 +566,7 @@ tile at a time** by flood fill.
 | Chase stamina / stamina cooldown | 8 s / 3 s |
 | Post-catch cooldown / its wander distance from the entry | 4 s / ≥ 8 steps |
 | Lava spread / hunter flee distance | 400 ms per ring / 4 steps |
+| Lava Rush: burn / intro / countdown / ring | 0.3 s / 1 s / 5 s / 500 ms per ring (9.7% spare, measured) |
 | Maze size / smallest eel pool | 29 × 15 / 10 water tiles |
 | Amphibious hunters on land / home range | × 0.75 chase and wander speed / water + land within 3 steps of it |
 | Time-limit slack | × 2.4 on the fair minimum, rounded up to 5 s (a starting point; Milestone 5 tunes it) |
@@ -651,6 +685,24 @@ sees. Lose distance = detect + 3.
 - The **Lava Rush card** works the same way. After Ready: every enemy in the Antechamber burns
   away; a beam of light reveals the exit; a 5 s countdown runs while the player can already move;
   then every vent opens, tuned so the shortest path wins with about 10% of the time to spare.
+- **Lava Rush as built** (Milestone 4, `core/trials/lavaRush.ts`; Suryansh's D6): the card stays
+  before the ladder, and the rest plays in the maze, timed from the moment it appears (the end of
+  the ladder's fade). The hero may move from that moment.
+  - **0.3 s:** every hunter burns (`hunterBurned`: the usual flash, one burn sound for all), the beam
+    appears over the exit with three rings and `beam_reveal`; full by 0.6 s.
+  - **1 s:** the countdown, big digits 5-4-3-2-1 in the middle of the maze. It *is* the maze timer
+    (set to 6 s by `onMazeStart`), so the HUD and the timer's tick sound follow it. The beam settles
+    to half strength and stays, so the exit can still be found.
+  - **6 s:** the vents open as in any maze (roar, vents, panic music); the beam fades over 0.4 s.
+  - **Ring time 500 ms** (`LAVA_RUSH_SPREAD_MS`; other mazes 400). Tuned so a hero who starts
+    walking when the countdown starts, along the better of the two shortest routes (58 steps,
+    486 ticks = 8.1 s), has about 10% to spare. Measured by `lavaRush.test.ts` on the real rules:
+    the latest start that still wins is 47 ticks (0.78 s) after the countdown starts, 9.7%; 9% late
+    clears and 11% late burns on both routes. At 400 ms the spare was 7%.
+  - **The vent at (26, 3) moved to (25, 4)** (D6, option C): (26, 3) was next to tile (27, 3),
+    which both shortest routes reach at step 40, so that one tile decided the race, and 10% spare
+    would have needed a far slower ring time everywhere. (25, 4) still passes every validator rule
+    (no vent on a shortest route). The art was re-rendered (only the Antechamber's layers changed).
 - **Lava Rush plays the same whether "bored" or the coin picked it.** Only the wording differs:
   the Lava Rush card reads differently after "bored" and after the coin toss, and the challenge
   card differently after "impressed" and after the coin toss (Milestone 4; Decisions log,
@@ -955,6 +1007,40 @@ Rules settled after the original brief, with the date they were decided:
   - **The floor taunt fits a single hunter** (Suryansh, after reading f48c230): in Chapter 1 the
     floor always means exactly 1 hunter, so "Even these few are too many for you." became "Even one
     hunter is too many for you." A test checks the floor is 1 hunter for every maze base.
+- **2026-12-22, Milestone 4 decisions** (Suryansh's answers to the Milestone 4 plan; 13 steps, with a
+  checkpoint commit after step 3, Lava Rush, and after step 8, all four trials):
+  - **D1 Live mini-maze demos** on the cards; their grids live in `src/data/demos/`, not in
+    `src/data/mazes/` (the run pool and the validator read every file there).
+  - **D2 Tick order** as in section 9, "One tick". Kept as a test: **no trial = today's events, tick
+    by tick** (`tests/core/noTrial.test.ts`: 16 scripted runs, two per cave, recorded *before* the
+    hooks were added; a checksum per second names the first second that differs). Checked that it
+    bites: a ring time of 420 ms failed it at second 25. The Antechamber runs there on its grid as
+    recorded (the vent move below is a content change, not a rules change).
+  - **D3 Lights Out:** option A: hunters outside the torch light aren't drawn at all (no body, glow,
+    shadow or mark), but heard: each drake step plays `drake_step_1..3`, louder the fewer BFS steps
+    away and panned by x, only the nearest 2 within 10 steps; shouts still play and show their ring.
+  - **D4:** new sounds `gaze_warning` and `gaze_spotted`; the red edge is a soft pulse, never a flash.
+  - **D5 The Gaze:** a fixed 10 s cycle, 7 s shut, 1 s warning, 2 s open (`challenges.json`).
+    "Moving" means starting a step (a step already under way when the eyes open is safe); being
+    seen recruits every hunter not cooling down, as a shout would, once per open window.
+  - **D6 Lava Rush:** option C (move the vent at (26, 3) to (25, 4), re-render the art), and the burn
+    and the beam play first (about 1 s from the maze appearing), then the 5-4-3-2-1 countdown; the
+    hero may move from the moment the maze appears; the ring time gives a hero who starts at the
+    countdown about 10% spare. *Why:* the plan's spare assumed a hero moving the instant the maze
+    appears, and a first-time player watching the drakes burn would lose every time. Built as
+    section 9, "Lava Rush as built" (500 ms rings, 9.7% measured).
+  - **D7 Sealed Gate:** always 2 runes; placement and time limit as planned (each rune at least 12
+    BFS steps from S, X and the other rune; the 2.4 rule on par through the best rune order).
+  - **D8** winnable in tests = the rules alone with no hunters, plus the fairness rule adjusted for
+    the time a trial takes away. **D9** the challenge is drawn from the run seed after the coin.
+    **D10** the card stays before the ladder. **D12** `?trial=` (section 8; moved to step 1 so each
+    trial can be hand-tested as it lands), and challenge-card keys 1/2/3 switch the challenge.
+  - **D11:** the four card wordings and three rule lines are drafted for Suryansh before step 11.
+  - **Art and sound:** asset pack v1.6 (v1.5 is the title screen for Milestone 5; v1.6 includes it).
+    Until then, shapes drawn in code and stand-in sounds under the final names (section 10).
+  - **Small calls while building Lava Rush** (open to change): the beam stays at half strength during
+    the countdown instead of going out at 1 s, so a player who looked away can still find the exit;
+    when several hunters burn in one tick, one burn sound plays (like shouts).
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -1053,6 +1139,13 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
   0.3 s later; maze clear; the lava death. Pause pauses the lava loop and the ambience.
 - **Screens:** menu move / select / back on every menu; verdict stingers (more, fewer, same
   hunters); the Game Over and Chapter Complete stingers.
+- **Stand-in sounds (Milestone 4):** the new sounds are played by the names asset pack v1.6 will
+  give them (`gaze_warning`, `gaze_spotted`, `lights_out`, `drake_step_1..3`, `rune_pickup`,
+  `gate_unseal`, `beam_reveal`). Until v1.6 arrives, `PLACEHOLDER_SFX` in `manifest.ts` loads each
+  under its own name from an existing sound's files (so far `beam_reveal` ← `respawn_at_entry`).
+  `assets.test.ts` fails once the pack has a sound that still has a stand-in: then delete its line.
+- **Lava Rush's beam** is drawn in code (`render/lavaRushView.ts`): two small canvas textures (a
+  shaft, a round glow) stretched over the exit with the ADD blend, so the camera's bloom catches them.
 
 **Loading and what ships:**
 - Boot loads the atlases and `audio.json` before "Press any key" (`bootFiles()`; first load budget:
@@ -1096,7 +1189,7 @@ other 9 challenges and the other 5 enemy abilities.
 | 1 | **Vertical slice:** one maze + loader, BFS shortest path and par with tests, movement with one queued input, one enemy type (wander, detect, shout, chase with ramp and cap, search, safe zone), timer, lava flood fill that kills everyone, hearts + respawn invulnerability, HUD with tracking eyes, placeholder boxes and beeps. **Gate:** playtest "is running and escaping fun?" | Done (2026-12-19); gate passed 2026-12-21, tag `v0.1-slice` |
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
 | 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | Done (2026-12-22): 3A `ba6414e`, 3B `355d7b9`, then the maze-art fix `c822915` and the amphibious eel `c41876b`; tag `v0.3-content` |
-| 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Not started |
+| 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | In progress: steps 1–3 of 13 (trial hooks, the challenge draw, `?trial=`, Lava Rush) |
 | 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | Not started |
 
 After the first push, Suryansh must set **Settings → Pages → Source: GitHub Actions** once, or the

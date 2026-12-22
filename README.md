@@ -59,7 +59,7 @@ This project is built to show real algorithms, not just to look good:
 |---|---|
 | Maze scoring | **Breadth-first search** for the shortest path; par = shortest + 20% |
 | Hunters | BFS wandering, line-of-sight-free detection by BFS distance, shout propagation, speed ramp with a cap, search state |
-| Lava | **Flood fill**, one ring every 400 ms |
+| Lava | **Flood fill**, one ring every 400 ms (500 ms in Lava Rush, tuned by simulation for a 10% margin) |
 | The Wyrm | Adaptive difficulty: per-maze verdicts, a clamped hunter modifier and a cumulative mood score |
 | Simulation | **Fixed 60 Hz time step** with **seeded randomness**, so the same seed and inputs always replay the same run |
 | Fairness | An automated **maze validator** proves every maze is reachable, has a fair timer and stays winnable under every challenge |
@@ -81,7 +81,7 @@ The split is enforced, not just promised: the linter fails if any file in `core/
 
 ## How each system works
 
-> Each system is marked with the milestone that builds it. Shortest path, hunters and lava are **built** (Milestone 1), and so are the run, the verdicts and the mood (Milestone 2), the eight caves with the maze validator (Milestone 3A), and the real art, lighting and audio (Milestone 3B); the challenges, Lava Rush and the hunters' special abilities are still **planned**. This section is updated as they land.
+> Each system is marked with the milestone that builds it. Shortest path, hunters and lava are **built** (Milestone 1), and so are the run, the verdicts and the mood (Milestone 2), the eight caves with the maze validator (Milestone 3A), the real art, lighting and audio (Milestone 3B), and Lava Rush (Milestone 4, in progress); the three challenges and the hunters' special abilities are still **planned**. This section is updated as they land.
 
 ### Shortest path and par: breadth-first search *(built, Milestone 1)*
 
@@ -194,9 +194,21 @@ The ladder is also the **loading screen**. It climbs for at least 1.2 seconds, a
 
 The whole timeline (climb, wait, approach, landing, fade, when a skip is allowed) is one small function of time with no engine code, so it is unit-tested like the game rules.
 
-### Challenges and Lava Rush *(planned, Milestone 4)*
+### Lava Rush *(built, Milestone 4)*
 
-The judgement already picks the right card. What happens in the final trial under The Gaze, Lights Out, Sealed Gate or Lava Rush comes in Milestone 4.
+When the Wyrm is bored (or the coin shows the flame), the final trial is a race. The moment the Antechamber appears, every drake in it bursts into flame, and a beam of light falls on the exit. A second later a big 5-4-3-2-1 countdown starts, and then every vent opens at once. You can move from the very first moment.
+
+How hard should that race be? The rule was: someone who starts walking when the countdown starts, and takes the shortest route, should reach the exit with about **10% of the walk to spare**. Rather than guess, a test plays it on the real rules: it walks both shortest routes, starting later and later after the countdown, and finds the latest start that still wins. With the lava spreading one ring every 500 ms, that is 0.78 s on an 8.1 s walk: 9.7%. Start 9% late and you make it; 11% late and you burn. (One vent sat right next to both shortest routes, so that single tile decided every race; it moved one tile over.)
+
+The beam and the countdown are drawn from the game's own clock, not the screen's, so pausing pauses them too, and they are unit-tested like the rules.
+
+### The final trial's rules *(built, Milestone 4)*
+
+The final trial plugs its rules into the maze through five small hooks: when the maze starts, when the hero starts a step, every tick, before each hunter decides, and whether the exit may open yet. The first four mazes and the Forge use none of them, and a test proves they still play exactly as before: 16 scripted runs were recorded before the hooks existed, and every tick of every run is compared against that recording.
+
+### Challenges *(planned, Milestone 4)*
+
+The judgement already picks the right card. What happens in the final trial under The Gaze, Lights Out or Sealed Gate comes next in Milestone 4.
 
 ## Tech stack
 
@@ -241,7 +253,7 @@ npm run build    # production build in dist/
 
 Every push to `main` is type-checked, linted, tested and deployed by GitHub Actions: **[play the latest build](https://suryansh-bhatnagar-53.github.io/WyrmGaze/)**.
 
-In the dev server only, the number keys 1–3 clear a maze at once as a +3, 0 or −1 verdict, so a whole run can be tested in a minute, and 4 sets the maze timer to 5 seconds to test the lava. Add `?seed=123` to the address to replay a run. After each attempt, the end screen shows a one-line playtest summary (result, hearts, time left, steps, seed, lava, and the verdict or mood), and C copies it. In a maze, the top right shows the slowest frame of the last two seconds. The deployed build doesn't have any of these.
+In the dev server only, the number keys 1–3 clear a maze at once as a +3, 0 or −1 verdict, so a whole run can be tested in a minute, and 4 sets the maze timer to 5 seconds to test the lava. Add `?seed=123` to the address to replay a run, or `?trial=rush` (or `gaze`, `lights`, `gate`) to jump straight to that final trial. After each attempt, the end screen shows a one-line playtest summary (result, hearts, time left, steps, seed, lava, and the verdict or mood), and C copies it. In a maze, the top right shows the slowest frame of the last two seconds. The deployed build doesn't have any of these.
 
 ## Controls
 

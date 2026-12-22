@@ -3,7 +3,8 @@ import mossyEntrance from '../../src/data/mazes/mossy-entrance.json';
 import { pathBetween } from '../../src/core/bfs';
 import { isOpenTile, loadMaze } from '../../src/core/maze';
 import { createMazeSim, tick } from '../../src/core/mazeSim';
-import { createRandom } from '../../src/core/random';
+import { createRandom, nextInt } from '../../src/core/random';
+import { MVP_CHALLENGES } from '../../src/core/runShape';
 import {
   afterClear,
   currentMazeId,
@@ -139,6 +140,24 @@ describe('startRun', () => {
 
   it('refuses an order that is not six mazes', () => {
     expect(() => startRun(1, ['a', 'b'], createRandom(1))).toThrow(RangeError);
+  });
+
+  it('draws the challenge last, after the coin (so it changed nothing else a seed decides)', () => {
+    const random = createRandom(7);
+    const order = planRunOrder(POOL, random) ?? [];
+    const run = startRun(7, order, random);
+    // Replay the draws by hand: maze seeds, the coin, then one more draw for the challenge.
+    const replay = createRandom(7);
+    planRunOrder(POOL, replay);
+    order.forEach(() => nextInt(replay, 0xfffffffe));
+    nextInt(replay, 2);
+    expect(run.challenge).toBe(MVP_CHALLENGES[nextInt(replay, MVP_CHALLENGES.length)]);
+  });
+
+  it('every MVP challenge comes up across seeds', () => {
+    const challenges = new Set<string>();
+    for (let seed = 1; seed <= 50; seed++) challenges.add(runForSeed(seed).challenge);
+    expect([...challenges].sort()).toEqual([...MVP_CHALLENGES].sort());
   });
 });
 

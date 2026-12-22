@@ -20,6 +20,8 @@ export interface Lava {
   started: boolean;
   /** One flag per tile (index = y × width + x). */
   tiles: boolean[];
+  /** Ticks between rings: LAVA_SPREAD_TICKS, unless a final trial sets its own (Lava Rush). */
+  spreadTicks: number;
   /** Counts down to the next ring. */
   ticksToNextRing: number;
   /**
@@ -29,12 +31,13 @@ export interface Lava {
   distance: number[];
 }
 
-export function createLava(grid: Grid): Lava {
+export function createLava(grid: Grid, spreadTicks: number = LAVA_SPREAD_TICKS): Lava {
   const size = grid.width * grid.height;
   return {
     started: false,
     tiles: new Array<boolean>(size).fill(false),
-    ticksToNextRing: LAVA_SPREAD_TICKS,
+    spreadTicks,
+    ticksToNextRing: spreadTicks,
     distance: new Array<number>(size).fill(UNREACHABLE),
   };
 }
@@ -52,7 +55,7 @@ export function isLava(lava: Lava, grid: Grid, point: Point): boolean {
 /** Opens every vent. Returns the tiles that just became lava. */
 export function openVents(lava: Lava, grid: Grid, vents: readonly Point[]): Point[] {
   lava.started = true;
-  lava.ticksToNextRing = LAVA_SPREAD_TICKS;
+  lava.ticksToNextRing = lava.spreadTicks;
   const lit = vents.filter((vent) => canLavaEnter(grid, vent));
   for (const vent of lit) lava.tiles[indexOf(grid, vent)] = true;
   updateDistance(lava, grid);
@@ -81,7 +84,7 @@ export function updateLava(lava: Lava, grid: Grid): Point[] {
   if (!lava.started) return [];
   lava.ticksToNextRing -= 1;
   if (lava.ticksToNextRing > 0) return [];
-  lava.ticksToNextRing = LAVA_SPREAD_TICKS;
+  lava.ticksToNextRing = lava.spreadTicks;
   return spreadOnce(lava, grid);
 }
 

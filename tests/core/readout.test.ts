@@ -116,10 +116,9 @@ describe('judgementReadout', () => {
   }
   const { perfect, atPar, tooMany } = devClearSteps(50);
 
-  it('the five verdicts, the mood, the outcome and the trial', () => {
-    expect(judgementReadout(judgedRun([perfect, perfect, perfect, perfect, 52]))).toBe(
-      'verdicts +3 +3 +3 +3 +2  mood 14  impressed  trial challenge',
-    );
+  it('the five verdicts, the mood, the outcome and the trial (with the challenge the run drew)', () => {
+    const impressed = judgedRun([perfect, perfect, perfect, perfect, 52]);
+    expect(judgementReadout(impressed)).toBe(`verdicts +3 +3 +3 +3 +2  mood 14  impressed  trial challenge ${impressed.challenge}`);
     expect(judgementReadout(judgedRun([tooMany, tooMany, tooMany, atPar, atPar]))).toBe(
       'verdicts -1 -1 -1 0 0  mood -3  bored  trial Lava Rush',
     );
@@ -127,7 +126,7 @@ describe('judgementReadout', () => {
 
   it('a coin toss names the trial the coin gives', () => {
     const run = judgedRun([perfect, perfect, atPar, tooMany, 52]);
-    const trial = run.coin === 'challenge' ? 'challenge' : 'Lava Rush';
+    const trial = run.coin === 'challenge' ? `challenge ${run.challenge}` : 'Lava Rush';
     expect(judgementReadout(run)).toBe(`verdicts +3 +3 0 -1 +2  mood 7  coin toss  trial ${trial}`);
   });
 });
