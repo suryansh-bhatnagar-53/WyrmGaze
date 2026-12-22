@@ -9,7 +9,7 @@ import { showDevLine, type DevLineData } from '../input/debugKeys';
 import { SceneKey } from '../sceneKeys';
 import { createTextButton, onConfirm } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
-import { hunterChangeLines, nextCaveLine, wyrmLine } from '../verdictText';
+import { verdictScreenLines } from '../verdictText';
 import type { LadderSceneData } from './LadderScene';
 
 export interface VerdictSceneData extends DevLineData {
@@ -21,9 +21,10 @@ export interface VerdictSceneData extends DevLineData {
 }
 
 /**
- * Between mazes 1–4: the Wyrm's verdict line, the hunter change, and the next
- * cave with its real hunter count. Steps against par stay hidden until the end
- * screen (CLAUDE.md).
+ * Between mazes 1–4: the Wyrm's judgement and threat (or its taunt, when the
+ * clamp stops the hunters), the real hunter change, and the next cave with its
+ * real hunter count (verdictScreenLines() in verdictText.ts). Steps against
+ * par stay hidden until the end screen (CLAUDE.md).
  */
 export class VerdictScene extends Phaser.Scene {
   constructor() {
@@ -42,13 +43,13 @@ export class VerdictScene extends Phaser.Scene {
     const hunters = huntersFor(nextMaze.baseEnemyCount, data.run.modifier);
     drawPlaceholder(this, {
       title: "THE WYRM'S VERDICT",
-      lines: [
-        `Maze ${cleared} cleared.`,
-        wyrmLine(data.verdict),
-        '',
-        ...hunterChangeLines(data.verdict, data.modifierChange),
-        nextCaveLine(nextMaze.name, hunters),
-      ],
+      lines: verdictScreenLines({
+        mazesCleared: cleared,
+        verdict: data.verdict,
+        modifierChange: data.modifierChange,
+        nextCaveName: nextMaze.name,
+        nextHunters: hunters,
+      }),
     });
 
     // A local flag so a double press (key + click in one frame) moves on once.
@@ -62,7 +63,7 @@ export class VerdictScene extends Phaser.Scene {
     };
     createTextButton(this, GAME_WIDTH / 2, 220, 'Next maze (Enter)', next);
     onConfirm(this, next);
-    // Below the last body line: at most 6 lines, the last centred at y 142.
+    // Below the last body line: at most 6 lines (VERDICT_MAX_LINES), the last centred at y 142.
     showDevLine(this, 160, data.devLine);
   }
 }

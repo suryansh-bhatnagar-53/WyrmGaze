@@ -5,37 +5,85 @@
 import type { Judgement, Verdict } from '../core/scoring';
 import type { FinalTrialMode } from '../core/runShape';
 
-/** What the Wyrm says for each verdict. Placeholders until the real lines are written. */
-const WYRM_LINES: Record<Verdict, string> = {
-  3: '"Not one step wasted. Then I shall send more."',
-  2: '"Nearly perfect. Let us raise the stakes."',
-  1: '"Better than most. A little harder, then."',
-  0: '"Adequate. Nothing changes."',
-  '-1': '"Lost, little slayer? I will call some back."',
+/**
+ * What the Wyrm says for each verdict, in two parts: its judgement of the maze just cleared, and
+ * its threat for the next one. The threat is said only when it comes true: when the clamp stops it,
+ * the Wyrm taunts instead (verdictScreenLines()). Placeholders until the real lines are written.
+ */
+export const WYRM_WORDS: Record<Verdict, { readonly judgement: string; readonly threat: string }> = {
+  3: { judgement: 'Not one step wasted.', threat: 'Then I shall send more.' },
+  2: { judgement: 'Nearly perfect.', threat: 'Let us raise the stakes.' },
+  1: { judgement: 'Better than most.', threat: 'A little harder, then.' },
+  0: { judgement: 'Adequate.', threat: 'Nothing changes.' },
+  '-1': { judgement: 'Lost, little slayer?', threat: 'I will call some back.' },
 };
 
-export function wyrmLine(verdict: Verdict): string {
-  return WYRM_LINES[verdict];
-}
-
-/** Placeholder lines for when the clamp stops the verdict from moving the hunters. */
-export const CAP_LINE = 'The Wyrm can send no more.';
-export const FLOOR_LINE = 'The Wyrm can call back no more.';
+/** The cap stops the whole rise: said instead of the threat. */
+export const TAUNT_ALL_SENT = 'Every hunter I have is already after you. Keep this up, if you can.';
+/** The cap stops part of the rise: said after the real change. */
+export const TAUNT_LAST_SENT = 'That is every hunter I have. Keep this up, if you can.';
+/** The floor stops a −1: said instead of the threat. */
+export const TAUNT_NONE_BACK = "I'll call none back. Even these few are too many for you.";
 
 /**
- * The hunter change, as it really happens after the clamp (`change` is the
- * modifier's change, not the verdict). Never shows "+3" when the count
- * doesn't move: if the cap or the floor stops the verdict, it says so.
+ * The Verdict screen fits 6 body lines: they start at y 72, 14 px apart, so the 6th sits at 142,
+ * above the dev line (160) and the button (220). Each line is 10 px monospace on a 480 px screen.
  */
-export function hunterChangeLines(verdict: Verdict, change: number): string[] {
-  if (change > 0) {
-    const line = `Hunters in the next maze: +${change}`;
-    return change < verdict ? [line, CAP_LINE] : [line];
+export const VERDICT_MAX_LINES = 6;
+
+export interface VerdictScreen {
+  /** How many mazes are cleared (the run has already moved on to the next). */
+  readonly mazesCleared: number;
+  readonly verdict: Verdict;
+  /** How far the modifier really moved after the clamp (core/run.ts recordClear), not the verdict. */
+  readonly modifierChange: number;
+  readonly nextCaveName: string;
+  /** The next maze's real hunter count. */
+  readonly nextHunters: number;
+}
+
+/**
+ * Every body line of the Verdict screen. No two lines may contradict each other, so the Wyrm's
+ * threat ("Then I shall send more.") is said only when the hunters really move that way, and the
+ * Wyrm itself taunts when the clamp stops it (no narrator line):
+ * - **normal** (the change is the verdict): judgement and threat, then the change;
+ * - **the cap stops the whole rise**: the judgement, then TAUNT_ALL_SENT, and no change line
+ *   (the Next line already gives the count);
+ * - **the cap stops part of it**: judgement and threat, the real change, then TAUNT_LAST_SENT;
+ * - **the floor stops a −1**: the judgement, then TAUNT_NONE_BACK, and no change line.
+ * The last line is always the next cave and its real count (nextCaveLine()).
+ */
+export function verdictScreenLines(screen: VerdictScreen): string[] {
+  const { verdict, modifierChange: change } = screen;
+  const { judgement, threat } = WYRM_WORDS[verdict];
+  const lines = [`Maze ${screen.mazesCleared} cleared.`];
+  if (change === verdict) {
+    lines.push(said(`${judgement} ${threat}`), '', hunterChangeLine(change));
+  } else if (verdict > 0 && change === 0) {
+    lines.push(said(judgement), said(TAUNT_ALL_SENT), '');
+  } else if (verdict > 0 && change > 0 && change < verdict) {
+    lines.push(said(`${judgement} ${threat}`), '', hunterChangeLine(change), said(TAUNT_LAST_SENT));
+  } else if (verdict < 0 && change === 0) {
+    lines.push(said(judgement), said(TAUNT_NONE_BACK), '');
+  } else {
+    // A change against the verdict, or bigger than it. The clamp can't do that while a run's base
+    // counts never shrink (easy 2, then 3 from the first medium on), but if it ever did, the Wyrm
+    // makes no threat at all rather than a wrong one.
+    lines.push(said(judgement), '', hunterChangeLine(change));
   }
-  if (change < 0) return [`Hunters in the next maze: ${change}`];
-  if (verdict > 0) return [CAP_LINE];
-  if (verdict < 0) return [FLOOR_LINE];
-  return ['Hunters in the next maze: no change'];
+  lines.push(nextCaveLine(screen.nextCaveName, screen.nextHunters));
+  return lines;
+}
+
+/** "Hunters in the next maze: +2" (or -1, or no change). */
+function hunterChangeLine(change: number): string {
+  if (change === 0) return 'Hunters in the next maze: no change';
+  return `Hunters in the next maze: ${change > 0 ? '+' : ''}${change}`;
+}
+
+/** The Wyrm's words are in quotes. */
+function said(words: string): string {
+  return `"${words}"`;
 }
 
 /**

@@ -199,7 +199,8 @@ src/
                               10 s request time-out, 2 failed tries in a row = placeholder (no Phaser,
                               unit-tested); AssetScene feeds it the loader's events
     runSetup.ts               newRun(): the run seed (DEV ?seed=) and the maze order
-    verdictText.ts            the Verdict / Judgement / coin words; hunterChangeLines(), nextCaveLine()
+    verdictText.ts            the Verdict / Judgement / coin words; verdictScreenLines() (the Verdict
+                              screen's lines, picked by how the clamp moved the hunters), nextCaveLine()
                               (no Phaser, unit-tested)
     runReport.ts              the end-screen table, steps vs par (no Phaser, unit-tested)
     ladderTimeline.ts         the ladder between mazes: readLadderSpec() (ladder.json) and the scene's whole
@@ -254,7 +255,7 @@ private/                      git-ignored: never committed
 | Maze + Hud | a maze; the HUD is a parallel scene drawn on top. The run (`core/run.ts`) travels in the scene data from screen to screen | Verdict / Judgement / ChapterComplete / GameOver |
 | Pause (overlay) | Resume (3-2-1 countdown) · Options · Quit to title; Esc resumes; hiding the tab pauses | Maze / Options / Title |
 | Options (overlay) | Audio, Display, Gameplay, Accessibility, Data | back to Title or Pause |
-| Verdict | after mazes 1–4: verdict line + the real hunter change after the clamp only | Ladder, then the next Maze |
+| Verdict | after mazes 1–4: the Wyrm's words + the real hunter change after the clamp (the Wyrm taunts instead when the cap or floor stops it) | Ladder, then the next Maze |
 | Judgement | after the Forge: five verdict chips (the Forge's revealed last), the mood bar fills, then laugh / "meh" / coin toss; Enter during the reveal shows it all | ChallengeCard / LavaRushCard / CoinToss |
 | CoinToss | the coin spins, then lands: eye sigil = challenge, flame sigil = Lava Rush | a card |
 | ChallengeCard, LavaRushCard | name, one rule line, looping demo, Replay (R), Ready (Enter) | Ladder, then Maze 6 (final trial) |
@@ -595,11 +596,31 @@ sees. Lose distance = detect + 3.
   the hunter count) means a perfect start can't bank extra +3s above the cap, so the moment the
   player struggles, the Wyrm eases off. Mossy (base 2): +3, +3, −1 gives 4, 4, 3 hunters
   (a running sum would still give 4). `recordClear()` in `core/run.ts`, unit-tested.
-- Between mazes 1–4 the player sees only the verdict line and the hunter change (Verdict screen).
-  The change shown is the **real** one after the clamp. When the cap stops a positive verdict the
-  screen says "The Wyrm can send no more." (placeholder), and when the floor stops a −1, "The Wyrm
-  can call back no more."; it never shows "+3" when the count doesn't move
-  (`hunterChangeLines()` in `game/verdictText.ts`). The Wyrm's lines are placeholders for now.
+- Between mazes 1–4 the player sees only the Wyrm's words and the hunter change (Verdict screen,
+  `verdictScreenLines()` in `game/verdictText.ts`). The change shown is the **real** one after the
+  clamp, and **no two lines on the screen may contradict each other**. Each verdict's line is a
+  judgement and a threat (`WYRM_WORDS`, e.g. "Not one step wasted." + "Then I shall send more."),
+  and the Wyrm speaks every taunt itself (no narrator line about the cap or floor):
+  - **Normal** (the change is the whole verdict): judgement and threat, then "Hunters in the next
+    maze: +3" (or "-1", or "no change").
+  - **Full cap** (a positive verdict, no change): the judgement, then "Every hunter I have is
+    already after you. Keep this up, if you can." instead of the threat. No change line (the Next
+    line already shows the count).
+  - **Part cap** (only some of the rise): judgement and threat, the real "+n", then "That is every
+    hunter I have. Keep this up, if you can."
+  - **Floor** (a −1, no change): "Lost, little slayer?", then "I'll call none back. Even these few
+    are too many for you." No change line.
+  - The change never has the opposite sign to the verdict, or more than it, because the base never
+    shrinks along a run (2, 2, 3, 3, 3). If it ever did, the screen would show the judgement and
+    the real change with no threat.
+  - Every case fits the screen's **6 body lines** (`VERDICT_MAX_LINES`: from y 72, 14 px apart, above
+    the dev line at 160); the widest line is 379 px of 480 at the real 10 px monospace (Consolas),
+    414 px even at Courier New's 6 px a character. `verdictText.test.ts` covers each case, checks
+    every verdict against every change for a contradiction, and replays seed 4.
+  - **Dev keys on `?seed=4`:** key 1 on maze 1 = part cap (+2); 1, 1 = part cap again on the second
+    screen (+1); 1, 1, 1 = full cap on the third screen; 3, 3, 3 = the floor on the third screen
+    (the first two really call one back). The verdict lines are placeholders for now.
+
   Below them, a separate line gives the next cave and its actual hunter count, e.g. "Next: Bone
   Hollow · 4 hunters" (`nextCaveLine()`, Milestone 3A), so a harder cave's jump never looks like
   the Wyrm's doing (Decisions log, 2026-12-21). Example (seed 4: Fungal, Bone, Flooded, Kobold),
@@ -739,7 +760,8 @@ Rules settled after the original brief, with the date they were decided:
     `clamp(modifier + verdict, 1 − nextBase, nextBase)`, so the Wyrm eases off as soon as the
     player struggles. The mood still adds up the raw verdicts.
   - **The Verdict screen shows the real change after the clamp**, with a placeholder line when the
-    cap (or floor) stops it; never "+3" when the count doesn't move.
+    cap (or floor) stops it; never "+3" when the count doesn't move. (The placeholder lines were
+    replaced by the Wyrm's own taunts on 2026-12-22.)
   - **Game Over reveals steps against par** for every maze so far plus the fatal one (CAUGHT or
     BURNED, no verdict).
   - **Dev keys:** maze 1 / 2 / 3 now clear as +3 / 0 / −1 through the real rules; 4 and C stay;
@@ -916,6 +938,19 @@ Rules settled after the original brief, with the date they were decided:
     with the art loaded, maze at 0.91 s; Enter before the art was ready ignored; Verdict, Lava Rush
     card and "Try again" all go down the ladder; steps every 0.3 s and the landing at 4.8 s; no
     "Loading…" in any of them.
+  - Committed as `e91a22d`, together with the asset pack v1.4 files. No tag.
+- **2026-12-22, the Verdict screen never contradicts itself** (Suryansh's rule: a full cap showed
+  "Then I shall send more." followed by "The Wyrm can send no more."):
+  - **No two lines on the Verdict screen may contradict each other, and the Wyrm speaks the taunt
+    itself** (no narrator line about the cap or floor). `CAP_LINE` and `FLOOR_LINE` are gone.
+  - Each Wyrm line is split into its **judgement** and its **threat**; how the clamp moved the
+    hunters decides which are shown, with which taunt (section 9, "The Wyrm's verdict"). A full cap
+    and the floor show no hunter-change line, because the Next line already shows the count.
+  - Tested: each case, every verdict against every change (no screen has a threat to send more next
+    to a blocked rise; a threat is only made when the change happens; no "+" without a rise), the
+    6-line limit and line length for every cave, and the seed-4 dev keys through the real run rules.
+    Checked in the browser on `?seed=4`: keys 1 (part cap, +2), 1, 1 (part cap, +1), 1, 1, 1 (full
+    cap) and 3, 3, 3 (floor), each screen inside its 6 lines.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
