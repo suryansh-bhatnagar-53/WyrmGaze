@@ -78,6 +78,10 @@ It succeeds if a player finishes a run and immediately wants another.
   `AssetScene` checks both itself. `load.start()` while a batch is loading adds the files to that
   batch. A file that downloads but fails to *decode* fires neither `FILE_COMPLETE` nor
   `FILE_LOAD_ERROR`; `COMPLETE` (fired at the very end of a batch) is the safety net.
+  A request has **no time-out** unless `xhrSettings.timeout` is set (it covers the whole download,
+  not just silence; a time-out fails the file like a refused request), and a failed file is quietly
+  **retried 5 times** (`loader.maxRetries`, with growing pauses) before `FILE_LOAD_ERROR`.
+  Per file: `this.load.image(key, url, { responseType: 'blob', timeout, maxRetries })`.
 - A Web Audio sound keeps its own reference to the decoded buffer, so removing a key from
   `cache.audio` doesn't break a sound that is still playing. `sound.add()` returns a union type:
   `ReturnType<Phaser.Scene['sound']['add']>` (`GameSound` in `audio/sfx.ts`).
@@ -157,7 +161,7 @@ src/
     runShape.ts               MAZES_PER_RUN, FORGE_MAZE_NUMBER, FINAL_TRIAL_MAZE_NUMBER, FinalTrialMode, DeathCause
     tuning.ts                 every tunable number (section 9, "Tuning"); msToTicks()
     grid.ts                   Point, Direction, tiles parsed from the text grid, neighbours (fixed order);
-                              Terrain ('land' | 'water') and canStandOn()
+                              Terrain ('land' | 'water' | 'amphibious') and canStandOn()
     bfs.ts                    distancesFrom() (multi-source BFS), nextStepToward(), routeTo(), pathBetween()
     random.ts                 seeded generator (mulberry32): one number of state; pickOne(), shuffled()
     scoring.ts                parFor(), verdictFor() (the parity comment), devClearSteps(), judgeMood()
@@ -170,7 +174,8 @@ src/
     player.ts                 the hero: MoveInput, one queued input, hold to repeat, turn buffering
     enemy.ts                  EnemyType, checkEnemyType() and the hunter state machine; recruitAround() (the shout)
     lava.ts                   vents, one ring per spread, the exit never burns; lava distance map
-    mazeSim.ts                one maze: createMazeSim(), tick() -> events, collisions, hearts, timer
+    mazeSim.ts                one maze: createMazeSim(), tick() -> events, collisions, hearts, timer;
+                              isInHomeRange() (amphibious hunters)
     readout.ts                the dev readout's text: mazeReadout(), attemptReadout(), verdictReadout(),
                               judgementReadout(), formatClock()
   data/                       content as JSON (section 7)
@@ -186,6 +191,9 @@ src/
     assets/manifest.ts        every asset path and key in one place: ATLASES, maze layers, SFX names, audio.json
                               reader, shippedFiles() (what goes in dist/). Type-only imports, because
                               vite.config.ts and Node tests import it too (no Phaser)
+    assets/mazeArtLedger.ts   each maze's art in tries: loading / ready / retry / failed, which files failed, the
+                              10 s request time-out, 2 failed tries in a row = placeholder (no Phaser,
+                              unit-tested); AssetScene feeds it the loader's events
     runSetup.ts               newRun(): the run seed (DEV ?seed=) and the maze order
     verdictText.ts            the Verdict / Judgement / coin words; hunterChangeLines(), nextCaveLine()
                               (no Phaser, unit-tested)
@@ -218,7 +226,8 @@ tests/core/                   Vitest unit tests for core/ (testMazes.ts: shared 
 tests/game/                   unit tests for pure game/ helpers (only files with no Phaser import);
                               content.test.ts runs the validator on every maze file and checks the content;
                               assets.test.ts checks the pack against the code (every file, frame and sound)
-                              and what ships; light.test.ts checks the lighting formula
+                              and what ships; light.test.ts checks the lighting formula;
+                              mazeArtLedger.test.ts checks maze art loading, failure, retry and the time-out
 tools/                        maze text -> JSON converter; art/ and audio/: the Python pipeline (from the pack)
 .venv/                        git-ignored: Python 3.12 for tools/ (section 3)
 private/                      git-ignored: never committed
@@ -271,11 +280,13 @@ spawnSlots: { id, x, y }[]   // ordered; length = 2 × baseEnemyCount; the Wyrm'
 - **EnemyType:** `id, name, spriteKey, movesOn, wanderStepMs, chaseStartPct, chaseCapPct, chaseRampPerSec, detectRadius, shoutRadius, ability`
   (`spriteKey` is the frame name in the actors atlas, `"bat"` ... `"drake"`, and the alert sound
   is `alert_<spriteKey>` (tested);
-  `movesOn` is `"land"` or `"water"`: land hunters walk on every open tile, water hunters only on
-  `~`; percentages as whole numbers: `75` = 75% of the hero's speed; `chaseRampPerSec` in percentage
+  `movesOn` is `"land"`, `"water"` or `"amphibious"`: land hunters walk on every open tile, water
+  hunters only on `~` (no type uses it now), amphibious hunters on every open tile, slower on land
+  and kept near the water (section 9, "Water and amphibious hunters"); percentages as whole numbers: `75` = 75% of the hero's speed; `chaseRampPerSec` in percentage
   points per second; radii in BFS steps; `ability` is `null` for none)
 - **Spawn slot ids** are short strings (`"a"`, `"b"`...); a spawn slot must be a `.` floor tile, or a
-  `~` water tile when the cave's enemy moves on water (Milestone 3A).
+  `~` water tile when the cave's enemy is a water or amphibious hunter (Milestone 3A; amphibious
+  since 2026-12-22).
 - **ChallengeDef:** `id, name, description, params, inMvp`
 - **SaveData** (in `localStorage`, behind the storage adapter):
   `version, chapterReached, chaptersCompleted[], introSeen, settings`.
@@ -289,7 +300,7 @@ spawnSlots: { id, x, y }[]   // ordered; length = 2 × baseEnemyCount; the Wyrm'
 | 2 Fungal Grotto | easy | Spore Crawler | land |
 | 3 Bone Hollow | easy | Skeleton Rat | land |
 | 4 Crystal Veins | medium | Shard Golem | land |
-| 5 Flooded Tunnels | medium | Cave Eel | water |
+| 5 Flooded Tunnels | medium | Cave Eel | amphibious |
 | 6 Kobold Mines | medium | Kobold Miner | land |
 | 7 Obsidian Forge | hard | Fire Imp | land |
 | 8 Wyrm's Antechamber | final | Drake Hatchling | land |
@@ -347,7 +358,8 @@ The readout text is only built inside `import.meta.env.DEV` checks, so productio
 contain it. Never hand dev-only work to a helper as a closure (`helper(() => readout())`): the
 helper's body is stripped, but the closure, and the readout function it names, stay in the bundle.
 Check after each build by searching `dist/assets/*.js` for plain words from the readouts ("lava at",
-"next hunters", "verdicts", "(dev key)", "[DEV]", "worst ", "copy this line", "URLSearchParams");
+"next hunters", "verdicts", "(dev key)", "[DEV]", "worst ", "copy this line", "URLSearchParams",
+"placeholder blocks");
 the minifier rewrites template literals, so don't search for `${`. ("closest" does appear: in
 Phaser's physics code and the sim's own `closestLava` field.)
 
@@ -413,13 +425,25 @@ run. Clearing the final trial shows **Chapter 1 complete**.
   from the entry**, can't detect the player and can't be recruited; then it wanders normally.
   Hunters that were already wandering carry on. The safe zone stays as it is.
 - Enemies flee lava and **burn if it reaches them**. Nothing ever stands on lava.
-- **Water (`~`, Milestone 3A, Flooded Tunnels only):** the hero wades through water at normal speed
-  and it costs normal steps. A hunter's `movesOn` says where it may stand (`canStandOn()` in
-  `core/grid.ts`): land hunters may stand on any open tile, water hunters (the Cave Eel) only on
-  water. The BFS from the hero runs over the tiles that hunter may stand on, so **an eel can't see
-  or touch a hero on dry land**, exactly as no hunter sees a hero in the safe zone. A hero who
-  climbs out loses the eel (the lose rule). The shout still travels through every open tile. Lava
-  spreads over water like floor. Tested in `tests/core/enemy.test.ts`.
+- **Water and amphibious hunters (`~`, Milestone 3A, Flooded Tunnels only; the eel became
+  amphibious on 2026-12-22):** the hero wades through water at normal speed and it costs normal
+  steps. A hunter's `movesOn` says where it may stand (`canStandOn()` in `core/grid.ts`): land and
+  amphibious hunters on any open tile, water hunters only on water (no type uses `"water"` now).
+  The Cave Eel is **amphibious**:
+  - **Seeing:** the normal BFS from the hero over the tiles it may stand on, so it sees and
+    catches a hero anywhere, on land too.
+  - **Speed:** while the tile it counts as standing on isn't water, its chase and wander speeds are
+    × **0.75** (`AMPHIBIOUS_LAND_SPEED`). In water it keeps its own numbers (80% → 90%), so on land
+    it chases at 60% → 67.5% and wanders at 320 ms a tile.
+  - **Home range:** water, plus land within **3** BFS steps of water (`AMPHIBIOUS_HOME_RANGE`;
+    `isInHomeRange()` in `core/mazeSim.ts`). Wandering, cooling down or giving up, it picks
+    destinations only there, and once it is home its wander *route* stays inside the home range
+    too: in Flooded Tunnels the river meets land only at its bends, and the shortest way between
+    two bends often runs overland, far from the water. A chase can take it anywhere. When it gives
+    up, it searches the last-seen tile only if that tile is in its home range; otherwise it heads
+    straight home.
+  - The shout still travels through every open tile. Lava spreads over water like floor and burns
+    eels like any hunter. Tested in `tests/core/enemy.test.ts`.
 - How Milestone 1 builds these (`core/enemy.ts`):
   - One BFS from the hero each tick, over tiles hunters may enter (not walls, lava or the safe
     zone), gives every hunter its detection distance and its next chase step. A hero standing in
@@ -449,8 +473,8 @@ including tests:
   then a 1 s stun. Needs new states and a line-of-sight scan; it must be dodgeable round a corner.
   About 1 day.
 - **Cave Eel lunge:** a 0.5 s telegraph, then a strike onto one dry tile next to the water. About
-  ½ day. It makes shores dangerous, so Flooded Tunnels' rules (an eel can't touch a hero on land)
-  would need another look.
+  ½ day. (Planned when eels were water-only; now that they chase onto land, the lunge needs another
+  look before it is built.)
 - **Drake Hatchling fire breath:** a telegraphed line of fire that costs a heart. Needs a new hazard
   layer and **a change to the tick order** (needs Suryansh's approval). About 1½–2 days.
 
@@ -493,6 +517,7 @@ tile at a time** by flood fill.
 | Post-catch cooldown / its wander distance from the entry | 4 s / ≥ 8 steps |
 | Lava spread / hunter flee distance | 400 ms per ring / 4 steps |
 | Maze size / smallest eel pool | 29 × 15 / 10 water tiles |
+| Amphibious hunters on land / home range | × 0.75 chase and wander speed / water + land within 3 steps of it |
 | Time-limit slack | × 2.4 on the fair minimum, rounded up to 5 s (a starting point; Milestone 5 tunes it) |
 
 **Enemy types** (`data/enemies.json`; Milestone 3A starting values, only the Cave Bat has been
@@ -506,7 +531,7 @@ sees. Lose distance = detect + 3.
 | Spore Crawler | 360 | 70% → 80%, +2%/s | 4 | 10 | slow and short-sighted, but its alarm carries |
 | Skeleton Rat | 220 | 75% → 85%, +3%/s | 4 | 6 | a fast wanderer, so it turns up anywhere |
 | Shard Golem | 400 | 65% → 88%, +4%/s | 7 | 8 | slow to start, sees far, keeps speeding up |
-| Cave Eel (water) | 240 | 80% → 90%, +3%/s | 5 | 8 | the fastest, but only in water |
+| Cave Eel (amphibious) | 240 | 80% → 90%, +3%/s | 5 | 8 | the fastest in water; × 0.75 on land, and it keeps near the river |
 | Kobold Miner | 300 | 75% → 85%, +2%/s | 5 | 12 | the loudest shout: one alarm wakes the mine |
 | Fire Imp | 240 | 80% → 88%, +3%/s | 6 | 8 | quick everywhere |
 | Drake Hatchling | 300 | 78% → 88%, +3%/s | 7 | 10 | keen senses, for the final trial |
@@ -629,15 +654,16 @@ purpose for **each** rule, to prove the rule really fires. A maze must:
 - have **`shortestPath >= 21`**, and every verdict (+3 … −1) must be walkable (grid parity)
 - give a **fair timer** at the most hunters the Wyrm can send (`2 × base`)
 - have **spawn slots** with unique ids, one per tile, on the right tile for the cave's hunters
-  (`.` for land, `~` for water), at least 10 BFS steps from S (so never in the safe zone) and more
-  than 3 steps from X
+  (`.` for land hunters, `~` for water and amphibious ones), at least 10 BFS steps from S (so never
+  in the safe zone) and more than 3 steps from X
 - have **at least one lava vent**, none in the safe zone, and **no vent on any shortest route**
   (a tile is on one exactly when `steps from S + steps to X = shortest`). Lava is meant to be a
   last chance to escape: a vent on the main route could cut off a player who still has a way out.
   So vents sit next to the route.
-- **water:** none in a land cave; in a water cave there must be water, none in the safe zone or
-  within 3 steps of X, every water spawn slot in a pool of at least 10 water tiles, and **every
-  route from S to X must cross water** (no dry way round the eels)
+- **water:** none in a land cave; in a cave with water or amphibious hunters there must be water,
+  none in the safe zone or within 3 steps of X, every water spawn slot in a pool of at least 10
+  water tiles, and **every route from S to X must cross water** (no dry way round the eels; the
+  self-tests run every water rule for both kinds)
 - fit its **tier band** (above)
 
 Still to come (Milestone 4): the Antechamber is winnable under each MVP challenge and under Lava
@@ -793,7 +819,62 @@ Rules settled after the original brief, with the date they were decided:
     caught three times (CAUGHT, 117 steps). Waiting on the bank, then taking the lower 3-tile ford
     at row 13: caught once, then cleared with 2 hearts, 122 steps, 1:02 left (verdict −1). Six eels
     guard a 27-tile river closely; whether that is fun is for Suryansh's own hand test and
-    Milestone 5 tuning.
+    Milestone 5 tuning. (These eels were still water-only: see the next two entries.)
+- **2026-12-22, Milestone 3B approved** and committed as `355d7b9`, together with the asset pack's
+  files. No tag yet.
+- **2026-12-22, the amphibious Cave Eel** (Suryansh's change after playtesting 3B: water-only eels
+  were too easy to avoid, because a hero on dry land was always safe):
+  - **Data format change (approved):** `EnemyType.movesOn` gains a third value, `"amphibious"`, and
+    the Cave Eel uses it. `"water"` stays valid, but no type uses it now.
+  - **Movement:** amphibious hunters stand on land and water. On land their chase and wander speeds
+    are × 0.75 (`AMPHIBIOUS_LAND_SPEED` in `core/tuning.ts`); in water the eel keeps its numbers
+    (80% → 90%).
+  - **Seeing:** the normal BFS over the tiles it can stand on, so it sees a hero anywhere. The old
+    "an eel can't see a hero on land" rule is gone.
+  - **Home range:** water, plus land within 3 steps of water (`AMPHIBIOUS_HOME_RANGE`). Wandering,
+    cooling down or giving up, an eel picks destinations only there.
+  - **One addition beyond the brief: the wander route stays home too.** Measured first without
+    it: in Flooded Tunnels the river meets land only at its four bends (18 bank tiles), the
+    shortest way between two bends often runs overland, and six wandering eels spent about 40% of
+    their time *outside* the home range (60 s each, seeds 1–5). With it: 0% outside, about 25% of
+    the time on the banks. A hunter outside its home range (after a chase) may use any tile to get
+    back. A test guards this, and fails without it.
+  - **Kept:** eel spawn slots on `~`, each slot's pool ≥ 10 tiles, no dry route to X in Flooded
+    Tunnels, lava burns eels. The validator's water rules apply to water and amphibious hunters
+    alike (its messages now say "land hunters" / "amphibious hunters").
+  - **Drawing:** the shadow ellipse follows the tile: none while an eel is in water, one on land.
+- **2026-12-22, bug: the Obsidian Forge drew its placeholder blocks** (reported by Suryansh:
+  `?seed=4`, maze 5/6, 4 hunters, the imps, hearts and eyes in real art).
+  - **Cause:** a failed download, made permanent and silent by the code. The dev server serving the
+    page was stopped mid-run (Claude stopped its own preview server at the end of a turn while the
+    game was still open in the app's browser pane, and the run went on there). Kobold Mines' art
+    was already loaded; the Forge's four layers (and its six sounds) are requested during maze 4,
+    and every request was refused (`net::ERR_CONNECTION_REFUSED`, `[vite] server connection
+    lost`). AssetScene marked the Forge `failed` and **never asked for it again**: a maze already
+    in its list was skipped, so a failed maze stayed failed for the whole session, while failed
+    sounds were retried. MazeScene then drew the placeholder without a word. On GitHub Pages one
+    dropped request would do the same to any cave.
+  - **Ruled out:** the Forge PNGs (valid, 464×240, byte-identical to a fresh `render_mazes.py`
+    run), the audio release step (audio only), texture-key collisions, a skipped duplicate load
+    and a time-out (the loader has none). Dev keys and normal play to the Forge both worked with
+    the server up.
+  - **Fix:** `assets/mazeArtLedger.ts` (no Phaser, unit-tested) keeps each maze's art state; a
+    failed maze is tried again the next time it is prefetched or entered (only its missing
+    layers). In dev builds, the fallback logs which maze and which files failed.
+  - **Regression test:** `tests/game/mazeArtLedger.test.ts`, "tries a failed maze again the next
+    time it is asked for": the Forge's layers fail, then the server is back. With the old rule
+    restored ("a known maze is never queued again") it fails.
+  - **Then the time-out (Suryansh's follow-up):** a request that never answers must not keep a
+    maze waiting for ever (a coming ladder scene would climb for ever). Phaser 4 has a request
+    time-out (`xhrSettings.timeout`, off by default), so maze layers use it: 10 s, with Phaser's
+    own 5 hidden retries turned off for them (with those, a hung layer took about a minute to
+    fail). After a failed try a waiting maze asks again; after 2 failed tries in a row it draws
+    the placeholder blocks with the dev warning. Tested in `mazeArtLedger.test.ts` (the settings,
+    and "gives up after two failed tries in a row"). Checked in the browser against a test server
+    that never answers: with it on for good, maze 1 started with its placeholder after two 10 s
+    time-outs, the warning naming all four files; with it lifted after try 1, try 2 loaded the art.
+  - **Lesson for the workflow:** a page served by a dev server dies with it. When Claude stops its
+    own server, it says so, and hand tests run on Suryansh's own `npm run dev`.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -829,14 +910,17 @@ git-ignored and never shipped.
   and uploaded as a small LINEAR texture. **At most one lava light per frame**
   (`LAVA_LIGHTS_PER_FRAME`): a whole ring at once was a 5 ms spike.
 - **Sprites:** tinted by the light where they stand (stepped like the maze, never below 0.62), an
-  additive pass with their emissive frames, a shadow ellipse (not under eels), a 1 px bob while
-  moving.
+  additive pass with their emissive frames, a shadow ellipse (not under a hunter in water: eels
+  swim, so an eel on land has one), a 1 px bob while moving.
 - **Lava tiles:** `lava0`–`lava7` at 8 fps, each tile starting on frame `(x + y) % 8`, with a 1 px
   crust in `#3a1a18` where lava meets dry floor.
 - **Bloom:** Phaser's built-in bloom on the maze camera, threshold 0.85 (additive, not the screen
   blend ASSETS.md describes; a custom bloom is Milestone 5).
 - **Fallbacks:** the Canvas renderer draws the maze unlit (colours plus glowing pixels, no bloom).
-  If a maze's art fails to load, that maze draws its placeholder palette blocks.
+  If a maze's art fails to load twice in a row, that maze draws its placeholder palette blocks, and
+  in dev builds the console says which maze and which files (`[WyrmGaze dev] <maze>: maze art failed
+  to load 2 times in a row (last try: ...)`). A failed maze is tried again the next time it is asked
+  for (below).
 - **Milestone 5:** soft shadows, enemy lights (the table in ASSETS.md), a custom bloom, vignette, the
   HUD eyes' glow layer, particles.
 
@@ -860,6 +944,19 @@ maze's width the hero is in; hearts use the `full` and `empty` frames.
   600 KB compressed** before that screen). `AssetScene` then loads the common sounds, and each
   maze's four layers, music, ambience, alert and footsteps: maze 1's during the Intro, the next
   maze's after the current one's. Other caves' music and ambience are released from memory.
+- **A failed file is tried again:** a sound the next time its maze is prefetched, a maze's art
+  (`assets/mazeArtLedger.ts`) the next time it is prefetched or entered, or at once if a maze is
+  waiting for it on screen.
+- **Maze art comes in tries, and no try lasts for ever:** one try is one request per missing
+  layer, each with Phaser's own request time-out of **10 s** (`MAZE_ART_TIMEOUT_MS`) and none of
+  Phaser's hidden retries (`maxRetries: 0`: with its default 5, each with its own time-out, a hung
+  layer would take about a minute to fail). A try ends when all its layers have loaded or failed.
+  After **2 failed tries in a row** (`MAZE_ART_TRIES`) the maze starts with its placeholder blocks
+  and the dev warning. So "Loading…" lasts at most about 20 s (the maze is entered while try 1 is
+  still on its way, and both time out), and usually at most 10 s (try 1 was the prefetch).
+  The time-out counts the whole download: a layer is at most 163 KB, so 10 s still allows a slow
+  connection, but one shared with the cave's music on a very slow line could fail. Sounds keep no
+  time-out (music is up to 1.7 MB, and nothing waits for a sound: it just doesn't play).
 - `vite.config.ts` turns off Vite's copy of `public/` and copies only the files the game can load
   (`shippedFiles()`; the `shipOnly()` plugin). `assets.test.ts` checks every listed file exists,
   that no preview, logo or eye-glow file ships (none is used yet), and that everything `index.html`
@@ -881,7 +978,7 @@ other 9 challenges and the other 5 enemy abilities.
 | 0 | **Skeleton:** Vite + TS + Phaser 4, folder layout, every screen as a placeholder scene linked like the flow, Vitest sample test, ESLint, CLAUDE.md, README, GitHub Actions build + test + Pages deploy | Done (2026-12-19) |
 | 1 | **Vertical slice:** one maze + loader, BFS shortest path and par with tests, movement with one queued input, one enemy type (wander, detect, shout, chase with ramp and cap, search, safe zone), timer, lava flood fill that kills everyone, hearts + respawn invulnerability, HUD with tracking eyes, placeholder boxes and beeps. **Gate:** playtest "is running and escaping fun?" | Done (2026-12-19); gate passed 2026-12-21, tag `v0.1-slice` |
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
-| 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | 3A done (2026-12-22); 3B done (2026-12-22), waiting for Suryansh's review; tag `v0.3-content` after 3B |
+| 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | 3A done (2026-12-22); 3B done and approved (2026-12-22, commit `355d7b9`); the amphibious eel change is not committed yet; tag `v0.3-content` not applied yet |
 | 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Not started |
 | 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | Not started |
 

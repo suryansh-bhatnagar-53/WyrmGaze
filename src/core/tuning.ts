@@ -52,6 +52,17 @@ export const POST_CATCH_COOLDOWN_MS = 4000;
 export const COOLDOWN_MIN_ENTRY_DISTANCE = 8;
 /** Hero and hunter touch when their drawn positions are closer than this (in tiles). */
 export const CONTACT_DISTANCE = 0.5;
+/**
+ * Amphibious hunters (the Cave Eel) out of the water: their chase and wander
+ * speeds are multiplied by this. In water they keep their enemies.json numbers.
+ */
+export const AMPHIBIOUS_LAND_SPEED = 0.75;
+/**
+ * An amphibious hunter's home range: water tiles, and land tiles within this
+ * many BFS steps of water. Wandering, cooling down or giving up, it only picks
+ * destinations there, so it lives in and around the river.
+ */
+export const AMPHIBIOUS_HOME_RANGE = 3;
 
 // --- Lava -------------------------------------------------------------------
 
@@ -69,8 +80,9 @@ export const LAVA_FLEE_RADIUS = 4;
 export const MAZE_WIDTH = 29;
 export const MAZE_HEIGHT = 15;
 /**
- * A water hunter's pool (the '~' tiles joined to its spawn slot) must be at
- * least this big, so a Cave Eel has room to wander instead of sitting in a puddle.
+ * A water or amphibious hunter's pool (the '~' tiles joined to its spawn slot)
+ * must be at least this big, so a Cave Eel has room to wander instead of
+ * sitting in a puddle.
  */
 export const MIN_POOL_TILES = 10;
 

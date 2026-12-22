@@ -17,7 +17,7 @@
  * the same tick a hunter touches the hero counts as cleared.
  */
 import { distanceAt, distancesFrom, nearestWhere, UNREACHABLE } from './bfs';
-import { canStandOn, samePoint, tileAt, type Point } from './grid';
+import { canStandOn, findTiles, samePoint, tileAt, type Point } from './grid';
 import {
   coolDownAfterCatch,
   createHunter,
@@ -33,7 +33,14 @@ import { isOpenTile, type Maze } from './maze';
 import { currentTile, distanceBetween, placeAt } from './mover';
 import { createHero, updateHero, type Hero, type MoveInput } from './player';
 import { createRandom, type Random } from './random';
-import { CONTACT_DISTANCE, INVULNERABLE_MS, msToTicks, SAFE_ZONE_RADIUS, TICKS_PER_SECOND } from './tuning';
+import {
+  AMPHIBIOUS_HOME_RANGE,
+  CONTACT_DISTANCE,
+  INVULNERABLE_MS,
+  msToTicks,
+  SAFE_ZONE_RADIUS,
+  TICKS_PER_SECOND,
+} from './tuning';
 
 export type SimStatus = 'playing' | 'cleared' | 'burned' | 'caught';
 
@@ -62,6 +69,8 @@ export interface MazeSim {
   readonly lava: Lava;
   /** BFS steps from the hero over hunter tiles, refreshed every tick. */
   heroDistance: number[];
+  /** BFS steps from the nearest water tile, over open tiles (all UNREACHABLE in a dry maze). Fixed per maze. */
+  readonly waterDistance: readonly number[];
   /** Playtest measure: the elapsedTicks value when the vents opened. null = not yet. */
   lavaStartTick: number | null;
   /** Playtest measure: the closest the lava came to the hero, in BFS steps. null = it never started. */
@@ -86,6 +95,7 @@ export function createMazeSim(maze: Maze, enemyType: EnemyType, seed: number, hu
     hunters: maze.spawnSlots.slice(0, count).map((slot) => createHunter(slot.id, { x: slot.x, y: slot.y })),
     lava: createLava(maze.grid),
     heroDistance: [],
+    waterDistance: distancesFrom(maze.grid, findTiles(maze.grid, 'water'), (point) => isOpenTile(maze.grid, point)),
     lavaStartTick: null,
     closestLava: null,
   };
@@ -101,15 +111,25 @@ export function isInSafeZone(maze: Maze, point: Point): boolean {
 
 /**
  * Hunters treat walls, lava and the safe zone alike: they can't go there.
- * Water movers (the Cave Eel) also can't leave the water. Because the BFS from
- * the hero runs over these tiles too, an eel can't see a hero on dry land,
- * just as no hunter can see a hero in the safe zone.
+ * Water-only movers also can't leave the water; amphibious ones (the Cave Eel)
+ * can. Because the BFS from the hero runs over these tiles too, a hunter sees
+ * the hero wherever it could walk to him: no hunter sees a hero in the safe zone.
  */
 export function canHunterWalk(sim: MazeSim, point: Point): boolean {
   const grid = sim.maze.grid;
   return (
     canStandOn(tileAt(grid, point), sim.enemyType.movesOn) && !isLava(sim.lava, grid, point) && !isInSafeZone(sim.maze, point)
   );
+}
+
+/**
+ * Where a hunter may choose to go. Every tile, except for amphibious hunters:
+ * their home range is the water and land within AMPHIBIOUS_HOME_RANGE steps of it.
+ */
+export function isInHomeRange(sim: MazeSim, point: Point): boolean {
+  if (sim.enemyType.movesOn !== 'amphibious') return true;
+  const distance = distanceAt(sim.maze.grid, sim.waterDistance, point);
+  return distance !== UNREACHABLE && distance <= AMPHIBIOUS_HOME_RANGE;
 }
 
 export function secondsLeft(sim: MazeSim): number {
@@ -243,6 +263,7 @@ export function hunterWorld(sim: MazeSim): HunterWorld {
     heroDistance: sim.heroDistance,
     heroTile: currentTile(sim.hero),
     lavaDistance: sim.lava.distance,
+    isHome: (point) => isInHomeRange(sim, point),
   };
 }
 

@@ -20,7 +20,7 @@ const MAZE_DEFS: readonly MazeDef[] = Object.values(mazeFiles);
 /** Every maze, loaded and checked once. Sorted by id, so the pool's order never depends on the file system. */
 const MAZES: readonly Maze[] = MAZE_DEFS.map(loadMaze).sort((a, b) => a.id.localeCompare(b.id));
 
-/** Every enemy type, checked once (movesOn must be 'land' or 'water'). */
+/** Every enemy type, checked once (movesOn must be 'land', 'water' or 'amphibious'). */
 const ENEMY_TYPES: readonly EnemyType[] = enemies.map(checkEnemyType);
 
 export function mazeById(id: string): Maze {

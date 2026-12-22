@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import floodedTunnels from '../../src/data/mazes/flooded-tunnels.json';
 import mossyEntrance from '../../src/data/mazes/mossy-entrance.json';
 import { distanceAt } from '../../src/core/bfs';
 import {
@@ -17,11 +18,17 @@ import {
 } from '../../src/core/enemy';
 import { neighbours, samePoint, tileAt, type Point } from '../../src/core/grid';
 import { openVents } from '../../src/core/lava';
-import { loadMaze, type Maze } from '../../src/core/maze';
-import { createMazeSim, hunterWorld, isInSafeZone, tick, type MazeSim } from '../../src/core/mazeSim';
-import { isMoving, placeAt } from '../../src/core/mover';
+import { loadMaze } from '../../src/core/maze';
+import { createMazeSim, hunterWorld, isInHomeRange, isInSafeZone, tick, type MazeSim } from '../../src/core/mazeSim';
+import { currentTile, isMoving, placeAt } from '../../src/core/mover';
 import { HERO_TILES_PER_TICK, NO_INPUT } from '../../src/core/player';
-import { COOLDOWN_MIN_ENTRY_DISTANCE, EXIT_AVOID_RADIUS, TICKS_PER_SECOND } from '../../src/core/tuning';
+import {
+  AMPHIBIOUS_HOME_RANGE,
+  AMPHIBIOUS_LAND_SPEED,
+  COOLDOWN_MIN_ENTRY_DISTANCE,
+  EXIT_AVOID_RADIUS,
+  TICKS_PER_SECOND,
+} from '../../src/core/tuning';
 import { CAVE_BAT, CAVE_EEL, makeMaze, press } from './testMazes';
 
 function hunter(sim: MazeSim, index = 0): Hunter {
@@ -70,7 +77,7 @@ describe('chase speed', () => {
     bat.state = 'chase';
     for (let t = 0; t < 60 * TICKS_PER_SECOND; t += 30) {
       bat.chaseTicks = t;
-      expect(hunterSpeed(bat, CAVE_BAT)).toBeLessThan(HERO_TILES_PER_TICK);
+      expect(hunterSpeed(bat, CAVE_BAT, false)).toBeLessThan(HERO_TILES_PER_TICK);
     }
   });
 });
@@ -334,45 +341,125 @@ describe('wandering', () => {
   });
 });
 
-describe('water hunters (the Cave Eel)', () => {
-  // Dry land at x 2–6 and 15–19, water at x 7–14. The safe zone is x <= 4.
-  const RIVER = ['######################', '#S.....~~~~~~~~.....X#', '######################'];
-  const isWater = (point: Point, maze: Maze): boolean => tileAt(maze.grid, point) === 'water';
+describe('amphibious hunters (the Cave Eel)', () => {
+  // Water at x 10–17, dry land on both sides. The eel's home range (water, or
+  // land within 3 steps of it) is x 7–20. The safe zone is x <= 4.
+  const RIVER = ['##############################', '#S........~~~~~~~~..........X#', '##############################'];
+  const onWater = (sim: MazeSim, point: Point): boolean => tileAt(sim.maze.grid, point) === 'water';
 
-  it('never leaves the water while wandering', () => {
-    const maze = makeMaze(RIVER, [{ x: 11, y: 1 }]);
-    const sim = createMazeSim(maze, CAVE_EEL, 5, 1);
+  it('sees a hero on dry land and catches them there', () => {
+    const sim = createMazeSim(makeMaze(RIVER, [{ x: 11, y: 1 }]), CAVE_EEL, 1, 1);
+    placeAt(sim.hero, { x: 7, y: 1 }); // dry land, 4 steps from the eel; it sees 5
+    expect(countShouts(sim, 1)).toBe(1);
+    runTicks(sim, 5 * TICKS_PER_SECOND); // the hero just stands there
+    expect(sim.hero.hearts).toBe(2);
+  });
+
+  it('chases a hero out of the water onto land, at 0.75 of its water speed there', () => {
+    expect(AMPHIBIOUS_LAND_SPEED).toBe(0.75);
+    // The real eel's 80% start without the ramp, so its speed only changes with
+    // the tile; and a longer lose distance, so the chase can start far away.
+    const steadyEel: EnemyType = {
+      ...CAVE_EEL,
+      chaseCapPct: CAVE_EEL.chaseStartPct,
+      chaseRampPerSec: 0,
+      detectRadius: 10,
+    };
+    const sim = createMazeSim(makeMaze(RIVER, [{ x: 17, y: 1 }]), steadyEel, 1, 1);
+    placeAt(sim.hero, { x: 5, y: 1 }); // dry land, just outside the safe zone
+    const eel = hunter(sim);
+    eel.state = 'chase';
+    eel.lastSeen = { x: 5, y: 1 };
+
+    // The tick on which the eel first counts as standing on each column.
+    const reached = new Map<number, number>();
+    for (let t = 0; t < 10 * TICKS_PER_SECOND && !reached.has(6); t++) {
+      tick(sim, NO_INPUT);
+      const x = currentTile(eel).x;
+      if (!reached.has(x)) reached.set(x, t);
+    }
+    const reachedAt = (x: number): number => {
+      const at = reached.get(x);
+      if (at === undefined) throw new Error(`the eel never reached x ${x}`);
+      return at;
+    };
+    expect(eel.state).toBe('chase');
+    const threeWaterTiles = reachedAt(13) - reachedAt(16); // standing on 16, 15, 14: all water
+    const threeLandTiles = reachedAt(6) - reachedAt(9); // standing on 9, 8, 7: all land
+    expect(Math.abs(threeLandTiles - threeWaterTiles / AMPHIBIOUS_LAND_SPEED)).toBeLessThanOrEqual(1);
+
+    // The same factor applies to the wander pace, and land hunters ignore it.
+    eel.state = 'wander';
+    expect(hunterSpeed(eel, CAVE_EEL, true)).toBeCloseTo(AMPHIBIOUS_LAND_SPEED * hunterSpeed(eel, CAVE_EEL, false));
+    expect(hunterSpeed(eel, CAVE_BAT, true)).toBe(hunterSpeed(eel, CAVE_BAT, false));
+  });
+
+  it('gives up on a hero who escapes, without searching far from the water, and goes home', () => {
+    const sim = createMazeSim(makeMaze(RIVER, [{ x: 12, y: 1 }]), CAVE_EEL, 1, 1);
+    // The hero has fled into the safe zone. The eel last saw them on dry land
+    // at x 5, outside its home range.
+    placeAt(sim.hero, { x: 2, y: 1 });
+    const eel = hunter(sim);
+    eel.state = 'chase';
+    eel.lastSeen = { x: 5, y: 1 };
+
+    let furthestWest = eel.from.x;
+    for (let i = 0; i < LOSE_TICKS; i++) {
+      tick(sim, NO_INPUT);
+      furthestWest = Math.min(furthestWest, currentTile(eel).x);
+    }
+    expect(furthestWest).toBeLessThan(7); // it chased the hero out of its home range
+    expect(eel.state).toBe('wander'); // no search: x 5 is too far from the water
+    expect(eel.lastSeen).toBeNull();
+
+    runTicks(sim, 2 * TICKS_PER_SECOND);
+    expect(isInHomeRange(sim, currentTile(eel))).toBe(true);
+  });
+
+  it('wanders only within its home range: the water and the land up to 3 steps from it', () => {
+    const sim = createMazeSim(makeMaze(RIVER, [{ x: 12, y: 1 }]), CAVE_EEL, 5, 1);
+    expect(AMPHIBIOUS_HOME_RANGE).toBe(3);
+    expect([6, 7, 20, 21].map((x) => isInHomeRange(sim, { x, y: 1 }))).toEqual([false, true, true, false]);
+
+    let ticksOnLand = 0;
     for (let i = 0; i < 3000; i++) {
       tick(sim, NO_INPUT); // the hero waits at the entry
-      expect(isWater(hunter(sim).from, maze)).toBe(true);
-      expect(isWater(hunter(sim).to, maze)).toBe(true);
+      const here = currentTile(hunter(sim));
+      expect(isInHomeRange(sim, here)).toBe(true);
+      if (!onWater(sim, here)) ticksOnLand += 1;
     }
+    expect(ticksOnLand).toBeGreaterThan(0); // it does climb out
   });
 
-  it("can't see or touch a hero on dry land, even right at the water's edge", () => {
-    const maze = makeMaze(RIVER, [{ x: 14, y: 1 }]);
-    const sim = createMazeSim(maze, CAVE_EEL, 1, 1);
-    placeAt(sim.hero, { x: 15, y: 1 }); // dry, next to the eel's tile
-    expect(countShouts(sim, 120)).toBe(0);
-    expect(sim.hero.hearts).toBe(3);
-
-    // The same eel spots a hero who wades in.
-    const control = createMazeSim(maze, CAVE_EEL, 1, 1);
-    placeAt(control.hero, { x: 12, y: 1 }); // in the water, 2 steps away
-    expect(countShouts(control, 1)).toBe(1);
+  it('stays in its home range in Flooded Tunnels, where the river only meets land at its bends', () => {
+    // Between two bends, the shortest way often runs overland, far from the
+    // water: wandering eels must take the river instead.
+    const sim = createMazeSim(loadMaze(floodedTunnels), CAVE_EEL, 3, 6);
+    let ticksOnLand = 0;
+    for (let i = 0; i < 60 * TICKS_PER_SECOND; i++) {
+      tick(sim, NO_INPUT); // the hero waits at the entry
+      for (const eel of sim.hunters) {
+        const here = currentTile(eel);
+        expect(isInHomeRange(sim, here)).toBe(true);
+        if (!onWater(sim, here)) ticksOnLand += 1;
+      }
+    }
+    expect(ticksOnLand).toBeGreaterThan(0);
   });
 
-  it('gives up the chase once the hero climbs out of the water', () => {
-    const maze = makeMaze(RIVER, [{ x: 14, y: 1 }]);
-    const sim = createMazeSim(maze, CAVE_EEL, 1, 1);
-    placeAt(sim.hero, { x: 10, y: 1 });
-    tick(sim, NO_INPUT);
-    expect(hunter(sim).state).toBe('shout');
-    placeAt(sim.hero, { x: 5, y: 1 }); // back on dry land
-    runTicks(sim, SHOUT_TICKS + LOSE_TICKS + 1);
-    expect(hunter(sim).state).not.toBe('chase');
-    expect(isWater(hunter(sim).from, maze)).toBe(true);
-    expect(sim.hero.hearts).toBe(3);
+  it('keeps cooldown wandering in its home range too', () => {
+    const sim = createMazeSim(loadMaze(floodedTunnels), CAVE_EEL, 3, 1);
+    const eel = hunter(sim);
+    const world = hunterWorld(sim);
+    for (let i = 0; i < 300; i++) {
+      const route = pickWanderRoute(eel, world, COOLDOWN_MIN_ENTRY_DISTANCE);
+      const end = route[route.length - 1];
+      if (!end) throw new Error('no route');
+      for (const step of route) expect(isInHomeRange(sim, step)).toBe(true);
+      expect(distanceAt(sim.maze.grid, sim.maze.distanceFromStart, end)).toBeGreaterThanOrEqual(COOLDOWN_MIN_ENTRY_DISTANCE);
+      placeAt(eel, end);
+      eel.previous = null;
+    }
   });
 });
 

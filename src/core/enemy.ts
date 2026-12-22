@@ -13,14 +13,21 @@
  *
  * Every distance here is in BFS steps, never a straight line, so walls block
  * sight and sound follows the corridors.
+ *
+ * Amphibious hunters (the Cave Eel) run the same machine, with two changes:
+ * out of the water they move at AMPHIBIOUS_LAND_SPEED, and they wander only
+ * in their home range (water, or land close to it): its tiles are their only
+ * destinations, and once home their routes stay inside it. After a chase onto
+ * land they go back to the river.
  */
 import { distanceAt, distancesFrom, nextStepToward, routeTo, UNREACHABLE } from './bfs';
-import { neighbours, pointAt, samePoint, TERRAINS, type Grid, type Point, type Terrain } from './grid';
+import { neighbours, pointAt, samePoint, TERRAINS, tileAt, type Grid, type Point, type Terrain } from './grid';
 import { isOpenTile, type Maze } from './maze';
 import { advance, createMover, currentTile, isMoving, standStill, startStep, type Mover } from './mover';
 import { HERO_TILES_PER_TICK } from './player';
 import { pickOne, type Random } from './random';
 import {
+  AMPHIBIOUS_LAND_SPEED,
   COOLDOWN_MIN_ENTRY_DISTANCE,
   EXIT_AVOID_RADIUS,
   LAVA_FLEE_RADIUS,
@@ -53,8 +60,10 @@ export interface EnemyType {
   /** Its shout reaches hunters within this many BFS steps. */
   readonly shoutRadius: number;
   /**
-   * 'land': every open tile. 'water': only '~' tiles (the Cave Eel), so it can
-   * only see, chase and catch a hero who is standing in water.
+   * 'land': every open tile. 'water': only '~' tiles, so it could only see,
+   * chase and catch a hero standing in water (no type uses it now).
+   * 'amphibious' (the Cave Eel): every open tile, slower on land, and it keeps
+   * to its home range near the water.
    */
   readonly movesOn: Terrain;
   /** A special ability (not built yet; see CLAUDE.md, "Enemy abilities"); null for none. */
@@ -67,10 +76,12 @@ export interface EnemyType {
  */
 export type EnemyTypeDef = Omit<EnemyType, 'movesOn'> & { readonly movesOn: string };
 
-/** Checks an enemy type from the JSON. Throws if `movesOn` isn't 'land' or 'water'. */
+/** Checks an enemy type from the JSON. Throws if `movesOn` isn't 'land', 'water' or 'amphibious'. */
 export function checkEnemyType(def: EnemyTypeDef): EnemyType {
   const movesOn = TERRAINS.find((terrain) => terrain === def.movesOn);
-  if (!movesOn) throw new Error(`Enemy type '${def.id}': movesOn must be 'land' or 'water', not '${def.movesOn}'`);
+  if (!movesOn) {
+    throw new Error(`Enemy type '${def.id}': movesOn must be 'land', 'water' or 'amphibious', not '${def.movesOn}'`);
+  }
   return { ...def, movesOn };
 }
 
@@ -110,6 +121,11 @@ export interface HunterWorld {
   readonly heroTile: Point;
   /** BFS steps from the nearest lava (all UNREACHABLE before the lava starts). */
   readonly lavaDistance: readonly number[];
+  /**
+   * Tiles it may pick as a destination: every tile for most hunters; for
+   * amphibious ones only their home range (water, or land near it).
+   */
+  readonly isHome: (point: Point) => boolean;
 }
 
 export const SHOUT_TICKS = msToTicks(SHOUT_PAUSE_MS);
@@ -144,8 +160,17 @@ export function chasePct(type: EnemyType, chaseTicks: number): number {
   return Math.min(type.chaseCapPct, type.chaseStartPct + (type.chaseRampPerSec * chaseTicks) / TICKS_PER_SECOND);
 }
 
-/** Tiles per tick. Chasing uses the ramp; every other moving state uses the wander pace. */
-export function hunterSpeed(hunter: Hunter, type: EnemyType): number {
+/**
+ * Tiles per tick. Chasing uses the ramp; every other moving state uses the wander pace.
+ * An amphibious hunter on land (`onLand`: the tile it counts as standing on isn't water)
+ * moves at AMPHIBIOUS_LAND_SPEED of either; other hunters ignore `onLand`.
+ */
+export function hunterSpeed(hunter: Hunter, type: EnemyType, onLand: boolean): number {
+  const slowedOnLand = type.movesOn === 'amphibious' && onLand;
+  return baseSpeed(hunter, type) * (slowedOnLand ? AMPHIBIOUS_LAND_SPEED : 1);
+}
+
+function baseSpeed(hunter: Hunter, type: EnemyType): number {
   switch (hunter.state) {
     case 'chase':
       return (HERO_TILES_PER_TICK * chasePct(type, hunter.chaseTicks)) / 100;
@@ -186,12 +211,13 @@ export function updateHunter(hunter: Hunter, world: HunterWorld): boolean {
     } else {
       hunter.lostTicks += 1;
     }
-    if (hunter.lostTicks >= LOSE_TICKS) giveUp(hunter, 0);
-    else if (hunter.chaseTicks >= MAX_CHASE_TICKS) giveUp(hunter, STAMINA_COOLDOWN_TICKS);
+    if (hunter.lostTicks >= LOSE_TICKS) giveUp(hunter, 0, world);
+    else if (hunter.chaseTicks >= MAX_CHASE_TICKS) giveUp(hunter, STAMINA_COOLDOWN_TICKS, world);
   }
 
   const leaving = hunter.from;
-  if (advance(hunter, hunterSpeed(hunter, world.type))) hunter.previous = leaving;
+  const onLand = tileAt(world.maze.grid, currentTile(hunter)) !== 'water';
+  if (advance(hunter, hunterSpeed(hunter, world.type, onLand))) hunter.previous = leaving;
   if (isMoving(hunter)) return false;
 
   return decide(hunter, world);
@@ -248,9 +274,14 @@ function decide(hunter: Hunter, world: HunterWorld): boolean {
 /**
  * Ends a chase: go and look at the last-seen tile, then wander. Out of
  * stamina, it also can't detect the hero or be recruited for a while.
+ * An amphibious hunter doesn't search outside its home range: if the hero
+ * was last seen too far from the water, it goes straight back to wandering,
+ * which takes it home.
  */
-function giveUp(hunter: Hunter, cooldownTicks: number): void {
-  hunter.state = 'search';
+function giveUp(hunter: Hunter, cooldownTicks: number, world: HunterWorld): void {
+  const searchHere = hunter.lastSeen !== null && world.isHome(hunter.lastSeen);
+  hunter.state = searchHere ? 'search' : 'wander';
+  if (!searchHere) hunter.lastSeen = null;
   hunter.route = [];
   hunter.cooldownTicks = cooldownTicks;
 }
@@ -299,7 +330,8 @@ function fleeStep(here: Point, world: HunterWorld): Point | null {
 /**
  * Follows the current wander route, picking a new random destination when it
  * runs out. Cooling down after a catch, it only picks tiles far from the entry
- * (any tile, if the maze has none that far).
+ * (any tile, if the maze has none that far). Either way, an amphibious hunter
+ * only picks tiles in its home range.
  */
 function wanderStep(hunter: Hunter, world: HunterWorld): Point | null {
   const next = hunter.route[0];
@@ -317,19 +349,26 @@ function wanderStep(hunter: Hunter, world: HunterWorld): Point | null {
  * turns straight back; in a dead end that leaves nowhere to go, so it tries
  * again without the block. Destinations near the exit are skipped so hunters
  * don't camp there, and so are those closer than `minEntryDistance` BFS steps
- * to the entry.
+ * to the entry, and those outside the hunter's home range (amphibious hunters).
+ * A hunter already at home also keeps its whole route inside the home range:
+ * the shortest way between two bends of a river can run overland, far from
+ * the water. Away from home (after a chase), any walkable tile will do to get
+ * back. For land and water hunters every tile is home, so nothing changes.
  */
 export function pickWanderRoute(hunter: Hunter, world: HunterWorld, minEntryDistance = 0): Point[] {
   const grid = world.maze.grid;
   const attempts = hunter.previous ? [hunter.previous, null] : [null];
+  const stayHome = world.isHome(hunter.from);
 
   for (const blocked of attempts) {
-    const canEnter = (point: Point): boolean => world.canWalk(point) && !(blocked && samePoint(point, blocked));
+    const canEnter = (point: Point): boolean =>
+      world.canWalk(point) && (!stayHome || world.isHome(point)) && !(blocked && samePoint(point, blocked));
     const distances = distancesFrom(grid, [hunter.from], canEnter);
     const destinations = reachableTiles(grid, distances).filter(
       (point) =>
         distanceAt(grid, world.maze.distanceFromExit, point) > EXIT_AVOID_RADIUS &&
-        distanceAt(grid, world.maze.distanceFromStart, point) >= minEntryDistance,
+        distanceAt(grid, world.maze.distanceFromStart, point) >= minEntryDistance &&
+        world.isHome(point),
     );
     if (destinations.length > 0) {
       return routeTo(grid, distances, pickOne(world.random, destinations)) ?? [];

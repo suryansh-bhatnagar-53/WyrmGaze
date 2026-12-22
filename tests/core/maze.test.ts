@@ -188,15 +188,18 @@ describe('validateMaze: spawn slots', () => {
     expect(sameTile).toContainEqual(expect.stringMatching(/spawn slot 'b' shares the tile \(3, 1\)/));
   });
 
-  it('wants land hunters on floor and water hunters on water', () => {
+  it('wants land hunters on floor, and water and amphibious hunters on water', () => {
     const grid = ['#########', '#S..~..X#', '#########'];
     const slots = [{ id: 'a', x: 4, y: 1 }, { id: 'b', x: 5, y: 1 }];
-    expect(problemsFor({ grid, spawnSlots: slots }, 'land')).toContainEqual(
-      expect.stringMatching(/spawn slot 'a' is on water; hunters that move on land need floor/),
-    );
-    expect(problemsFor({ grid, spawnSlots: slots }, 'water')).toContainEqual(
-      expect.stringMatching(/spawn slot 'b' is on floor; hunters that move on water need water/),
-    );
+    const land = problemsFor({ grid, spawnSlots: slots }, 'land');
+    expect(land).toContainEqual(expect.stringMatching(/spawn slot 'a' is on water; land hunters need floor/));
+    expect(land).not.toContainEqual(expect.stringMatching(/spawn slot 'b' is on/));
+
+    for (const movesOn of ['water', 'amphibious'] as const) {
+      const wet = problemsFor({ grid, spawnSlots: slots }, movesOn);
+      expect(wet).toContainEqual(expect.stringContaining(`spawn slot 'b' is on floor; ${movesOn} hunters need water`));
+      expect(wet).not.toContainEqual(expect.stringMatching(/spawn slot 'a' is on/));
+    }
   });
 });
 
@@ -231,6 +234,17 @@ describe('validateMaze: lava vents', () => {
 });
 
 describe('validateMaze: water', () => {
+  it('keeps water out of caves whose hunters move on land', () => {
+    const river = ['#################', '#S.....~~~~~...X#', '#......~~~~~....#', '#################'];
+    expect(problemsFor({ grid: river, spawnSlots: [{ id: 'a', x: 13, y: 2 }, { id: 'b', x: 12, y: 2 }] })).toContainEqual(
+      expect.stringMatching(/has water at \(7, 1\), but it has land hunters/),
+    );
+  });
+});
+
+// The same water rules for both kinds of eel: water only, and amphibious (the
+// real Cave Eel, which lives in and around the river).
+describe.each(['amphibious', 'water'] as const)('validateMaze: water, with %s hunters', (movesOn) => {
   // A river across the middle (x 7–11, two tiles deep): 10 water tiles, every
   // route crosses it, and it stays more than 3 steps from S and from X.
   const RIVER = ['#################', '#S.....~~~~~...X#', '#......~~~~~....#', '#################'];
@@ -241,23 +255,20 @@ describe('validateMaze: water', () => {
   const waterProblems = (problems: string[]): string[] => problems.filter((p) => /water|pool|cross/.test(p));
 
   it('passes a river that follows every rule', () => {
-    expect(waterProblems(problemsFor({ grid: RIVER, spawnSlots: EELS }, 'water'))).toEqual([]);
+    expect(waterProblems(problemsFor({ grid: RIVER, spawnSlots: EELS }, movesOn))).toEqual([]);
   });
 
-  it('keeps water out of caves whose hunters move on land, and wants it where they swim', () => {
-    expect(problemsFor({ grid: RIVER, spawnSlots: [{ id: 'a', x: 13, y: 2 }, { id: 'b', x: 12, y: 2 }] })).toContainEqual(
-      expect.stringMatching(/has water at \(7, 1\), but its hunters move on land/),
-    );
-    expect(problemsFor({}, 'water')).toContainEqual(expect.stringMatching(/has no water, but its hunters move on water/));
+  it('wants water in the cave', () => {
+    expect(problemsFor({}, movesOn)).toContainEqual(expect.stringContaining(`has no water, but it has ${movesOn} hunters`));
   });
 
   it('keeps the safe zone and the exit dry', () => {
     const wetStart = withTiles(RIVER, [[3, 1, '~']]);
-    expect(problemsFor({ grid: wetStart, spawnSlots: EELS }, 'water')).toContainEqual(
+    expect(problemsFor({ grid: wetStart, spawnSlots: EELS }, movesOn)).toContainEqual(
       expect.stringMatching(/water at \(3, 1\) is inside the safe zone/),
     );
     const wetExit = withTiles(RIVER, [[13, 1, '~']]);
-    expect(problemsFor({ grid: wetExit, spawnSlots: EELS }, 'water')).toContainEqual(
+    expect(problemsFor({ grid: wetExit, spawnSlots: EELS }, movesOn)).toContainEqual(
       expect.stringMatching(/water at \(13, 1\) is within 3 steps of X/),
     );
   });
@@ -265,14 +276,14 @@ describe('validateMaze: water', () => {
   it('wants every eel in a pool of at least 10 tiles', () => {
     const puddle = withTiles(RIVER, [[5, 2, '~']]);
     const slots = [{ id: 'a', x: 9, y: 1 }, { id: 'b', x: 5, y: 2 }];
-    expect(problemsFor({ grid: puddle, spawnSlots: slots }, 'water')).toContainEqual(
+    expect(problemsFor({ grid: puddle, spawnSlots: slots }, movesOn)).toContainEqual(
       expect.stringMatching(/spawn slot 'b' is in a pool of 1 water tiles; it needs at least 10/),
     );
   });
 
   it('flags a dry way round: every route must cross the water', () => {
     const dryWay = ['#################', '#S.....~~~~~...X#', '#......~~~~~....#', '#...............#', '#################'];
-    expect(problemsFor({ grid: dryWay, spawnSlots: EELS }, 'water')).toContainEqual(
+    expect(problemsFor({ grid: dryWay, spawnSlots: EELS }, movesOn)).toContainEqual(
       expect.stringMatching(/X can be reached without crossing water/),
     );
   });

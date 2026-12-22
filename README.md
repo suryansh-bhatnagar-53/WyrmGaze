@@ -159,7 +159,7 @@ Every cave is a 29 × 15 text grid with its own kind of hunter. The tiers don't 
 | Obsidian Forge | hard | Fire Imp | 3 (6) | 82 | 99 | 95 s |
 | Wyrm's Antechamber | final | Drake Hatchling | 3 (6) | 58 | 70 | 80 s |
 
-Each hunter type is the same state machine with different numbers: the Spore Crawler is slow but its alarm carries far, the Skeleton Rat wanders fast, the Shard Golem starts slow and keeps speeding up, and the Kobold Miner has the loudest shout of all. In **Flooded Tunnels** a river cuts the cave in two and every route has to cross it. The Cave Eels only swim: they can't see or touch you on dry land, so the danger is the wading.
+Each hunter type is the same state machine with different numbers: the Spore Crawler is slow but its alarm carries far, the Skeleton Rat wanders fast, the Shard Golem starts slow and keeps speeding up, and the Kobold Miner has the loudest shout of all. In **Flooded Tunnels** a river cuts the cave in two and every route has to cross it. The Cave Eels are amphibious: they live in and around the river, and they can see you and come after you anywhere, even on dry land. They're slower out of the water (three quarters of their speed), so the shore is where you outrun them, and once they lose you they slip back to the river.
 
 The validator runs as a test on every maze file, and every rule has its own test that breaks a small maze on purpose to prove the rule fires. A maze must be 29 × 15 with no sealed-off pockets, have a shortest path of at least 21 with every verdict walkable, a fair timer at the most hunters the Wyrm can send, spawn points far from the entrance, and **no lava vent on any shortest route**: the lava should be a last chance to escape, not a wall dropped on the main road.
 

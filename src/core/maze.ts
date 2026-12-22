@@ -134,7 +134,7 @@ export function loadMaze(def: MazeDef): Maze {
   if (def.spawnSlots.length !== 2 * def.baseEnemyCount) {
     fail(`needs ${2 * def.baseEnemyCount} spawn slots (2 × baseEnemyCount), found ${def.spawnSlots.length}`);
   }
-  // '.' for land hunters, '~' for water hunters: validateMaze() checks which one fits the cave.
+  // '.' for land hunters, '~' for water and amphibious ones: validateMaze() checks which fits the cave.
   for (const slot of def.spawnSlots) {
     const tile = tileAt(grid, slot);
     if (tile !== 'floor' && tile !== 'water') {
@@ -173,7 +173,7 @@ function at(point: Point): string {
 
 /**
  * The design rules every shipped maze must meet (CLAUDE.md, "Validator").
- * `movesOn` is where the cave's hunters move ('land' or 'water'). Returns the
+ * `movesOn` is where the cave's hunters move ('land', 'water' or 'amphibious'). Returns the
  * problems found; an empty list means the maze passes. The tests run it on
  * every maze file, and break small mazes on purpose to prove each rule fires.
  * (The Antechamber's challenge and Lava Rush checks come in Milestone 4.)
@@ -240,7 +240,8 @@ function spawnSlotProblems(
   const problems: string[] = [];
   const ids = new Set<string>();
   const places = new Set<string>();
-  const wanted = movesOn === 'water' ? 'water' : 'floor';
+  // Water and amphibious hunters (the Cave Eel) start in the water; land hunters on floor.
+  const wanted = movesOn === 'land' ? 'floor' : 'water';
 
   for (const slot of maze.spawnSlots) {
     if (ids.has(slot.id)) problems.push(`spawn slot id '${slot.id}' is used twice`);
@@ -249,7 +250,7 @@ function spawnSlotProblems(
     places.add(at(slot));
 
     const tile = tileAt(maze.grid, slot);
-    if (tile !== wanted) problems.push(`spawn slot '${slot.id}' is on ${tile}; hunters that move on ${movesOn} need ${wanted}`);
+    if (tile !== wanted) problems.push(`spawn slot '${slot.id}' is on ${tile}; ${movesOn} hunters need ${wanted}`);
 
     const distance = fromStart(slot);
     if (distance === UNREACHABLE || distance < MIN_SPAWN_DISTANCE) {
@@ -267,9 +268,10 @@ function spawnSlotProblems(
 }
 
 /**
- * Water ('~'): only in caves whose hunters move on water. There, the start and
- * the exit stay dry, every eel has a pool big enough to wander in, and every
- * route to X crosses water, so nobody can skip the eels.
+ * Water ('~'): only in caves whose hunters live in it (water or amphibious
+ * hunters). There, the start and the exit stay dry, every eel has a pool big
+ * enough to wander in, and every route to X crosses water, so nobody can skip
+ * the eels.
  */
 function waterProblems(
   maze: Maze,
@@ -281,11 +283,11 @@ function waterProblems(
   const water = findTiles(grid, 'water');
   const firstWater = water[0];
   if (movesOn === 'land') {
-    return firstWater ? [`it has water at ${at(firstWater)}, but its hunters move on land`] : [];
+    return firstWater ? [`it has water at ${at(firstWater)}, but it has land hunters`] : [];
   }
 
   const problems: string[] = [];
-  if (!firstWater) problems.push('it has no water, but its hunters move on water');
+  if (!firstWater) problems.push(`it has no water, but it has ${movesOn} hunters`);
   const nearStart = water.find((tile) => fromStart(tile) <= SAFE_ZONE_RADIUS);
   if (nearStart) problems.push(`the water at ${at(nearStart)} is inside the safe zone`);
   const nearExit = water.find((tile) => fromExit(tile) <= EXIT_AVOID_RADIUS);

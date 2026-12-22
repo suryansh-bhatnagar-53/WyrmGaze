@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
 import type { HunterState } from '../../core/enemy';
-import type { Point } from '../../core/grid';
+import { tileAt, type Point } from '../../core/grid';
 import type { MazeSim } from '../../core/mazeSim';
-import { drawnPosition, isMoving, type Mover } from '../../core/mover';
+import { currentTile, drawnPosition, isMoving, type Mover } from '../../core/mover';
 import { ATLASES } from '../assets/manifest';
 import { COLORS, TILE_SIZE } from '../display';
 import { addText } from '../ui/text';
@@ -43,16 +43,15 @@ export interface ActorView {
 /**
  * The hero and the hunters, from the actors atlas. Every sprite faces right in the atlas, so a
  * flipX after a move left. A 1 px bob in the first half of each step, a shadow under each one
- * (not under eels: they swim), and the glow frame drawn over it with ADD.
+ * (not under a hunter in water: eels swim), and the glow frame drawn over it with ADD.
  */
 export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeLayout): ActorView {
   makeShadowTexture(scene);
-  const hasShadow = sim.enemyType.movesOn !== 'water';
   const spriteKey = sim.enemyType.spriteKey;
 
   // Made in three passes, so all shadows draw first, then all bodies, then all glows: fewer
   // switches between blend modes. The hero comes last in each, on top of hunters on its tile.
-  const shadows = sim.hunters.map(() => (hasShadow ? makeShadow(scene) : null));
+  const shadows = sim.hunters.map(() => makeShadow(scene));
   const heroShadow = makeShadow(scene);
   const bodies = sim.hunters.map(() => scene.add.image(0, 0, ATLASES.actors.key, spriteKey).setOrigin(0));
   const heroBody = scene.add.image(0, 0, ATLASES.actors.key, 'hero').setOrigin(0);
@@ -70,8 +69,11 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
   const hero: ActorSprite = { body: heroBody, glow: heroGlow, shadow: heroShadow, facingLeft: false };
   let torch: Point = { x: 0, y: 0 };
 
-  /** Puts one actor where its mover is drawn; returns its top-left corner in maze pixels. */
-  function place(actor: ActorSprite, mover: Mover, visible: boolean, lightAt: (at: Point) => Rgb): Point {
+  /**
+   * Puts one actor where its mover is drawn; returns its top-left corner in maze pixels.
+   * `shadow`: whether its shadow shows (a hunter swimming has none).
+   */
+  function place(actor: ActorSprite, mover: Mover, visible: boolean, shadow: boolean, lightAt: (at: Point) => Rgb): Point {
     const at = drawnPosition(mover);
     const mazeX = Math.round(at.x * TILE_SIZE);
     const mazeY = Math.round(at.y * TILE_SIZE);
@@ -86,7 +88,7 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
       .setVisible(visible)
       .setTint(Phaser.Display.Color.GetColor(light[0] * 255, light[1] * 255, light[2] * 255));
     actor.glow.setPosition(x, y + bob).setFlipX(actor.facingLeft).setVisible(visible);
-    actor.shadow?.setPosition(x, y).setVisible(visible);
+    actor.shadow?.setPosition(x, y).setVisible(visible && shadow);
     return { x: mazeX, y: mazeY };
   }
 
@@ -98,7 +100,7 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
       if (heroMover.facing === 'right') hero.facingLeft = false;
       // Blink while invulnerable after a catch: 4 ticks on, 4 ticks off.
       const visible = heroMover.invulnerableTicks === 0 || Math.floor(heroMover.invulnerableTicks / 4) % 2 === 0;
-      const corner = place(hero, heroMover, visible, lightAt);
+      const corner = place(hero, heroMover, visible, true, lightAt);
       torch = torchPosition(corner.x, corner.y, hero.facingLeft);
 
       for (const hunter of current.hunters) {
@@ -106,7 +108,8 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
         if (!sprite) continue;
         if (hunter.to.x < hunter.from.x) sprite.facingLeft = true;
         if (hunter.to.x > hunter.from.x) sprite.facingLeft = false;
-        place(sprite, hunter, hunter.alive, lightAt);
+        const swimming = tileAt(current.maze.grid, currentTile(hunter)) === 'water';
+        place(sprite, hunter, hunter.alive, !swimming, lightAt);
         sprite.mark.setVisible(hunter.alive);
         if (!hunter.alive) continue;
         sprite.mark.setPosition(sprite.body.x + TILE_SIZE / 2, sprite.body.y);

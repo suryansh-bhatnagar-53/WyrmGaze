@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { findTiles, neighbours, opposite, parseGrid, stepFrom, tileAt } from '../../src/core/grid';
+import {
+  canStandOn,
+  findTiles,
+  neighbours,
+  opposite,
+  parseGrid,
+  stepFrom,
+  tileAt,
+  type Terrain,
+  type Tile,
+} from '../../src/core/grid';
 
 describe('parseGrid', () => {
   it('reads every tile character and the size', () => {
@@ -60,5 +70,13 @@ describe('grid helpers', () => {
       { x: 2, y: 0 },
       { x: 1, y: 1 },
     ]);
+  });
+
+  it('says which tiles each kind of hunter may stand on', () => {
+    const tiles = ['wall', 'floor', 'start', 'exit', 'vent', 'water'] as const;
+    const standable = (terrain: Terrain): Tile[] => tiles.filter((tile) => canStandOn(tile, terrain));
+    expect(standable('land')).toEqual(['floor', 'start', 'exit', 'vent', 'water']);
+    expect(standable('water')).toEqual(['water']);
+    expect(standable('amphibious')).toEqual(['floor', 'start', 'exit', 'vent', 'water']);
   });
 });

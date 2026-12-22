@@ -74,8 +74,9 @@ describe('enemy types', () => {
     expect(enemy.ability).toBeNull(); // abilities: decided after Milestone 4
   });
 
-  it('only the Cave Eel moves on water', () => {
-    expect(allEnemyTypes().filter((e) => e.movesOn === 'water').map((e) => e.id)).toEqual(['cave-eel']);
+  it('only the Cave Eel leaves dry land, and it is amphibious', () => {
+    const notLand = allEnemyTypes().filter((e) => e.movesOn !== 'land');
+    expect(notLand.map((e) => [e.id, e.movesOn])).toEqual([['cave-eel', 'amphibious']]);
   });
 
   it('keeps the Cave Bat as tuned in Milestone 1 (75% → 85% at +2%/s)', () => {

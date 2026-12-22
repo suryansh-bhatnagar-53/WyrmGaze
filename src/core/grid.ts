@@ -86,17 +86,20 @@ export function parseGrid(rows: readonly string[]): Grid {
 
 /**
  * Where a kind of enemy can move (its `movesOn` in data/enemies.json):
- * 'land' hunters may use every open tile, 'water' hunters (the Cave Eel) only
- * '~' tiles. The validator keeps water out of every cave whose hunters move on
- * land, so in practice land hunters never meet water.
+ * - 'land' hunters may use every open tile. The validator keeps water out of
+ *   every cave whose hunters move on land, so in practice they never meet it.
+ * - 'water' hunters only '~' tiles. (No enemy type uses it since the Cave Eel
+ *   became amphibious, Milestone 3B; it stays a valid value.)
+ * - 'amphibious' hunters (the Cave Eel) every open tile, like land hunters, but
+ *   they are slower out of the water and keep near it (core/enemy.ts).
  */
-export const TERRAINS = ['land', 'water'] as const;
+export const TERRAINS = ['land', 'water', 'amphibious'] as const;
 export type Terrain = (typeof TERRAINS)[number];
 
 /** Can a hunter that moves on `terrain` stand on this tile? Walls block everyone. */
 export function canStandOn(tile: Tile, terrain: Terrain): boolean {
   if (tile === 'wall') return false;
-  return terrain === 'land' || tile === 'water';
+  return terrain !== 'water' || tile === 'water';
 }
 
 export function isInside(grid: Grid, point: Point): boolean {

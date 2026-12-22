@@ -61,7 +61,7 @@
     "chaseRampPerSec": 3,
     "detectRadius": 5,
     "shoutRadius": 8,
-    "movesOn": "water",
+    "movesOn": "amphibious",
     "ability": null
   },
   {
