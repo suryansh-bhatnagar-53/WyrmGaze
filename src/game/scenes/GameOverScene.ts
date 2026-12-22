@@ -11,7 +11,7 @@ import { createMenu, onBack } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
 import { drawReportTable } from '../ui/reportTable';
 import { assetsOf } from './AssetScene';
-import type { MazeSceneData } from './MazeScene';
+import type { LadderSceneData } from './LadderScene';
 
 export interface GameOverSceneData extends DevLineData {
   /** The run as it was when the hero died (the fatal maze is not in its results). */
@@ -52,10 +52,11 @@ export class GameOverScene extends Phaser.Scene {
     createMenu(this, GAME_WIDTH / 2, menuTop, [
       {
         label: 'Try again',
-        // A new run from maze 1 (new seed, new order), without the intro.
+        // A new run from maze 1 (new seed, new order), without the intro: down the ladder instead,
+        // which also waits for the new maze 1's art.
         onSelect: leave(() => {
-          const mazeData: MazeSceneData = { run: newRun() };
-          this.scene.start(SceneKey.Maze, mazeData);
+          const ladderData: LadderSceneData = { run: newRun() };
+          this.scene.start(SceneKey.Ladder, ladderData);
         }),
       },
       { label: 'Title', onSelect: toTitle },

@@ -145,12 +145,15 @@ anything from `game/`, and may not use `Math.random`, `Date.now`, `window`, `doc
 ```
 .github/workflows/deploy.yml  CI: npm ci -> typecheck -> lint -> test -> build -> deploy to Pages
 docs/screenshots/             images for the README
-ASSETS.md                     the asset pack's own notes (pack v1.2): what each file is, the lighting formula
+ASSETS.md                     the asset pack's own notes (pack v1.4): what each file is, the lighting formula,
+                              the ladder transition
 public/assets/                the asset pack: GENERATED OUTPUT, never hand-edited (section 10)
   sprites/ hud/ tiles/        atlases (png + Phaser JSON hash): actors (+ emissive), Wyrm's eyes, hearts, lava
   mazes/                      <id>.albedo/.light/.emissive/.receive.png per maze, from tools/art/render_mazes.py
                               (<id>.preview.png too: git-ignored, never shipped)
   audio/                      audio.json + music, ambience, effects (.ogg + .mp3)
+  ladder/                     the ladder between mazes: shaft strip and bottom piece, hero climb frames (+ glow),
+                              torch flames, ladder.json (every number of the scene)
   logo/                       the SURYABIT GAMES logo: not used until Milestone 5, not shipped
 scripts/publicFiles.js        Node helpers for vite.config.ts and the tests: read public/ files, shipOnly() (the
                               Vite plugin that copies only the listed files to dist/); .d.ts for TypeScript
@@ -188,9 +191,10 @@ src/
     sceneKeys.ts              every scene name as a constant
     content.ts                every maze in data/mazes/ (import.meta.glob); mazeById(), mazePool(), caveFor(),
                               allMazes(), allEnemyTypes(), allEnvironments(), mazeAssetInfoFor()
-    assets/manifest.ts        every asset path and key in one place: ATLASES, maze layers, SFX names, audio.json
-                              reader, shippedFiles() (what goes in dist/). Type-only imports, because
-                              vite.config.ts and Node tests import it too (no Phaser)
+    assets/manifest.ts        every asset path and key in one place: ATLASES, bootFiles() (the first load), maze
+                              layers, the ladder's files and sounds, SFX names, audio.json reader, shippedFiles()
+                              (what goes in dist/). Type-only imports, because vite.config.ts and Node tests
+                              import it too (no Phaser)
     assets/mazeArtLedger.ts   each maze's art in tries: loading / ready / retry / failed, which files failed, the
                               10 s request time-out, 2 failed tries in a row = placeholder (no Phaser,
                               unit-tested); AssetScene feeds it the loader's events
@@ -198,8 +202,11 @@ src/
     verdictText.ts            the Verdict / Judgement / coin words; hunterChangeLines(), nextCaveLine()
                               (no Phaser, unit-tested)
     runReport.ts              the end-screen table, steps vs par (no Phaser, unit-tested)
-    scenes/                   one file per screen (17 scenes, section 6); MazeScene runs the fixed step;
-                              AssetScene (invisible, launched by Boot, runs all game): loading, music, ambience
+    ladderTimeline.ts         the ladder between mazes: readLadderSpec() (ladder.json) and the scene's whole
+                              timeline as one pure function, ladderMoment() (no Phaser, unit-tested; section 10)
+    scenes/                   one file per screen (18 scenes, section 6); MazeScene runs the fixed step;
+                              LadderScene draws ladderMoment(); AssetScene (invisible, launched by Boot, runs
+                              all game): loading, music, ambience
     input/actions.ts          action -> key bindings; onAction(), onActionHold(), createHeldCheck()
     input/movementInput.ts    key events -> one MoveInput per tick (presses + held keys, newest first)
     input/debugKeys.ts        dev-only keys, the dev readout, the frame-time readout and the end-screen line
@@ -225,9 +232,10 @@ src/
 tests/core/                   Vitest unit tests for core/ (testMazes.ts: shared helpers, not a test)
 tests/game/                   unit tests for pure game/ helpers (only files with no Phaser import);
                               content.test.ts runs the validator on every maze file and checks the content;
-                              assets.test.ts checks the pack against the code (every file, frame and sound)
-                              and what ships; light.test.ts checks the lighting formula;
-                              mazeArtLedger.test.ts checks maze art loading, failure, retry and the time-out
+                              assets.test.ts checks the pack against the code (every file, frame and sound,
+                              the ladder's too), what ships and the first load; light.test.ts checks the
+                              lighting formula; mazeArtLedger.test.ts checks maze art loading, failure, retry
+                              and the time-out; ladderTimeline.test.ts checks the ladder's timeline
 tools/                        maze text -> JSON converter; art/ and audio/: the Python pipeline (from the pack)
 .venv/                        git-ignored: Python 3.12 for tools/ (section 3)
 private/                      git-ignored: never committed
@@ -241,27 +249,35 @@ private/                      git-ignored: never committed
 | Logo | SURYABIT GAMES logo (placeholder text until Milestone 5), 2 s or Enter | Disclaimer |
 | Disclaimer | disclaimer, Enter | Title |
 | Title | New Game · Continue (greyed with no save) · Options · Exit | Intro / Options overlay / Thanks |
-| Intro | intro video; hold Space ~1 s to skip | Maze 1 of a new run |
+| Intro | intro video; hold Space ~1 s to skip | Maze 1 of a new run (no ladder: the intro ends with the hero falling into it) |
+| Ladder | the hero climbs down a torch-lit shaft, lands and fades into the maze, with "MAZE n/6" and the cave's name; also the loading screen (section 10, "The ladder"). Enter or Space skips to the fade once the next maze has loaded | Maze |
 | Maze + Hud | a maze; the HUD is a parallel scene drawn on top. The run (`core/run.ts`) travels in the scene data from screen to screen | Verdict / Judgement / ChapterComplete / GameOver |
 | Pause (overlay) | Resume (3-2-1 countdown) · Options · Quit to title; Esc resumes; hiding the tab pauses | Maze / Options / Title |
 | Options (overlay) | Audio, Display, Gameplay, Accessibility, Data | back to Title or Pause |
-| Verdict | after mazes 1–4: verdict line + the real hunter change after the clamp only | next Maze |
+| Verdict | after mazes 1–4: verdict line + the real hunter change after the clamp only | Ladder, then the next Maze |
 | Judgement | after the Forge: five verdict chips (the Forge's revealed last), the mood bar fills, then laugh / "meh" / coin toss; Enter during the reveal shows it all | ChallengeCard / LavaRushCard / CoinToss |
 | CoinToss | the coin spins, then lands: eye sigil = challenge, flame sigil = Lava Rush | a card |
-| ChallengeCard, LavaRushCard | name, one rule line, looping demo, Replay (R), Ready (Enter) | Maze 6 (final trial) |
-| GameOver | BURNED or CAUGHT; the first reveal of steps against par (each cleared maze, then the fatal one); Try again · Title; Esc = Title | Maze 1 of a new run (no intro) / Title |
+| ChallengeCard, LavaRushCard | name, one rule line, looping demo, Replay (R), Ready (Enter) | Ladder, then Maze 6 (final trial) |
+| GameOver | BURNED or CAUGHT; the first reveal of steps against par (each cleared maze, then the fatal one); Try again · Title; Esc = Title | Ladder, then Maze 1 of a new run (no intro) / Title |
 | ChapterComplete | steps against par for all 6 mazes | Title |
 | Thanks | "Exit" in the browser (a page can't close its own tab) | Title |
+
+**The ladder plays before every maze except right after the intro:** before mazes 2–6 (after the
+Verdict screen, and after the challenge or Lava Rush card before maze 6) and before maze 1 when the
+intro didn't just play ("Try again"). New Game always plays the intro for now; when Milestone 5 lets
+New Game skip an intro already seen (`introSeen`), the Title must start the Ladder instead.
 
 **HUD:** hearts · MAZE n/6 and cave name · the Wyrm's eyes · hunters · steps · timer · mute.
 
 **Controls:** arrows or WASD move · Enter confirm · Esc pause / back · R replay a demo · M mute
-(in mazes, Milestone 0) · hold Space to skip the intro. The mouse works on every menu.
+(in mazes and on the ladder) · hold Space to skip the intro · Enter or Space skips the ladder once
+the next maze has loaded. The mouse works on every menu.
 
 **Music rule:** one track at a time; the old one fades out over ~0.8 s, then the new one fades in
 over ~1 s. Effects can play over music. Built in `audio/music.ts` (Milestone 3B); ambience follows
 the same rule on its own channel. The Title, Game Over and Chapter Complete screens fade the music
-out (there is no title theme yet).
+out (there is no title theme yet), and so does the ladder as it starts; the next cave's music starts
+with its maze.
 
 ## 7. Data formats
 
@@ -878,6 +894,28 @@ Rules settled after the original brief, with the date they were decided:
 - **2026-12-22, Milestone 3 complete.** Suryansh kept the eel's home-range route rule. Committed
   as the maze-art fix (`c822915`), the amphibious eel (`c41876b`) and this milestone mark; tagged
   `v0.3-content` (annotated, local).
+- **2026-12-22, the ladder transition** (asset pack v1.4; Suryansh approved the design and the
+  preview video). Details in section 10, "The ladder between mazes".
+  - **Where:** before mazes 2–6 and before maze 1 after "Try again"; never right after the intro.
+    New Game always plays the intro until Milestone 5 (section 6).
+  - **It is the loading screen:** at least 1.2 s of climbing, then on until the next maze's art is
+    ready or has failed twice; only then the landing. MazeScene's "Loading…" stays as the fallback.
+    The "can the maze start?" check moved from MazeScene to `AssetScene.mazeArtSettled()`, so both
+    scenes ask the same question (and both trigger the retry).
+  - **The landing comes in 3.6 s slots** (1.2, 4.8, 8.4 s …), not the moment the art arrives: the
+    bottom piece must be placed out of sight *and* on a join row of the strip (every 96 cells). Art
+    already loaded: 5.7 s in all. Otherwise the maze starts 4.5–8.1 s after the art is ready.
+  - **Hold 0.5 s and fade 0.4 s** (the brief and ASSETS.md), not the preview's 1.0 s and 0.6 s.
+  - **Skip:** Enter or Space, only once the art is ready; straight to the fade.
+  - **Not in the first load:** AssetScene loads the ladder in the background after "Press any key";
+    `bootFiles()` and a test keep it (and every sound) out of Boot.
+  - **The timeline is one pure function** (`ladderMoment()`), unit-tested with the pack's own
+    `ladder.json`; the scene only feeds it the time, the art's readiness and the skip.
+  - Checked in the browser (`?seed=4`): art loaded, 5.72 s from the ladder to the lit maze; layer
+    downloads held back 2.5 s, art ready at 2.56 s, landed at 8.4 s, maze at 9.32 s; Space at 0.5 s
+    with the art loaded, maze at 0.91 s; Enter before the art was ready ignored; Verdict, Lava Rush
+    card and "Try again" all go down the ladder; steps every 0.3 s and the landing at 4.8 s; no
+    "Loading…" in any of them.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -885,7 +923,9 @@ Rules settled after the original brief, with the date they were decided:
 ## 10. Art and audio
 
 Milestones 0–3A used placeholder boxes. Since **Milestone 3B** the game uses Suryansh's asset pack
-(v1.2; `ASSETS.md` describes every file), made by the Python pipeline in `tools/`.
+(v1.4 since the ladder; `ASSETS.md` describes every file), made by the Python pipeline in `tools/`.
+v1.3's title theme and the Wyrm's and coin-toss sounds are in the repo but not loaded or shipped
+until Milestones 4–5 use them.
 
 **The pack is generated output. Never hand-edit its PNGs, JSON or audio.** If something in it is
 wrong or missing, tell Suryansh, who fixes the pack. Re-running `tools/art/render_mazes.py` (with
@@ -930,6 +970,39 @@ git-ignored and never shipped.
 **HUD:** the Wyrm's eyes are 5 frames (`look-2` … `look+2`) at 2×, picked by which fifth of the
 maze's width the hero is in; hearts use the `full` and `empty` frames.
 
+**The ladder between mazes** (2026-12-22, pack v1.4; `LadderScene`, `ladderTimeline.ts`). The scene
+is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
+- **Layers, back to front:** the pre-lit shaft strip (a TileSprite scrolled up as he climbs down),
+  the bottom piece once it is stacked, the wall-torch flames (`torch_flame`, 4 frames at 8 fps, each
+  torch on its own beat), the hero (`climb0`–`climb3`, one every 0.15 s, then `stand`) with his
+  glow frame added on top, "MAZE n/6" and the cave's name in capitals over a dark band (fading in
+  0.3–0.8 s; colours and band from the approved preview, `tools/art/ladder_preview.py`), and the
+  fade. The camera has the maze's bloom.
+- **Timeline (`ladderMoment()`, one pure function of time):** climb at one rung (8 cells) every
+  0.3 s for at least **1.2 s** (`MIN_CLIMB_MS`) and on until the next maze's art is settled
+  (`AssetScene.mazeArtSettled()`: ready, or failed twice); then the **approach**: the bottom piece
+  is stacked 136 cells below the camera (a screen and one cell, so it never pops into view) and the
+  hero climbs the last **96 cells (3.6 s)** onto its floor; hold **0.5 s**; fade **0.4 s**; the
+  maze. ASSETS.md's "about 1.9 s" is the part of the approach where the floor is in view.
+- **Joins every 96 cells, so the approach starts in slots.** The bottom piece may only join the strip
+  where the strip looks like its own start: its torches (so its baked light) repeat every 96 cells,
+  and its bricks (16) and rungs (8) fit 96, so any multiple of 96 is a seamless join (the tests
+  check ladder.json's torches). The camera starts at cell 24, so that a 1.2 s climb ends exactly a
+  join away; after that a join comes past every 3.6 s. So the approach starts at 1.2, 4.8, 8.4 s …,
+  the first slot at or after the art is ready.
+- **How long:** art already loaded: **5.7 s** (land at 4.8 s). Art arriving later: the maze starts
+  **4.5–8.1 s after the art is ready** (e.g. ready at 2.5 s: maze at 9.3 s). Art that fails twice in
+  a row (about 20 s): about 27 s, then the placeholder blocks.
+- **Skipping:** Enter or Space jumps to the 0.4 s fade, but only once the art is ready (an earlier
+  press is ignored, not remembered).
+- **Sound:** the cave's music fades out as the ladder starts; `torch_crackle_loop` plays throughout
+  (fading with the picture); a random `ladder_step_*` each time the frame becomes `climb0` or
+  `climb2` (one per rung); `ladder_land` on landing. M mutes. The next cave's music starts with the
+  maze, as before.
+- **Fallback:** if the ladder's own files aren't loaded, the scene asks for them again and goes
+  straight to the maze (dev builds say so in the console); MazeScene's "Loading…" still covers
+  that case and the intro, but no longer shows in normal play.
+
 **Audio (built in 3B):**
 - **Mix:** music 0.6, ambience 0.4, effects 0.8, footsteps 0.5. `M` mutes everything.
 - **Per cave** (`audioKey`): its music and ambience loop with the fade rule (section 6), and its
@@ -943,13 +1016,15 @@ maze's width the hero is in; hearts use the `full` and `empty` frames.
   hunters); the Game Over and Chapter Complete stingers.
 
 **Loading and what ships:**
-- Boot loads the atlases and `audio.json` before "Press any key" (first load budget: **at most
-  600 KB compressed** before that screen). `AssetScene` then loads the common sounds, and each
-  maze's four layers, music, ambience, alert and footsteps: maze 1's during the Intro, the next
-  maze's after the current one's. Other caves' music and ambience are released from memory.
-- **A failed file is tried again:** a sound the next time its maze is prefetched, a maze's art
-  (`assets/mazeArtLedger.ts`) the next time it is prefetched or entered, or at once if a maze is
-  waiting for it on screen.
+- Boot loads the atlases and `audio.json` before "Press any key" (`bootFiles()`; first load budget:
+  **at most 600 KB compressed** before that screen; 439 KB measured with the ladder, the JS bundle
+  433 KB of it). `AssetScene` then loads the ladder (art, `ladder.json`, its sounds; about 90 KB of
+  images), the common sounds, and each maze's four layers, music, ambience, alert and footsteps:
+  maze 1's during the Intro, the next maze's after the current one's. Other caves' music and
+  ambience are released from memory.
+- **A failed file is tried again:** a sound the next time its maze is prefetched, a ladder file the
+  next time a ladder is wanted, a maze's art (`assets/mazeArtLedger.ts`) the next time it is
+  prefetched or entered, or at once if a maze or the ladder is waiting for it on screen.
 - **Maze art comes in tries, and no try lasts for ever:** one try is one request per missing
   layer, each with Phaser's own request time-out of **10 s** (`MAZE_ART_TIMEOUT_MS`) and none of
   Phaser's hidden retries (`maxRetries: 0`: with its default 5, each with its own time-out, a hung

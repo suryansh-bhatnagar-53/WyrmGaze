@@ -3,7 +3,7 @@ import { withTrial } from '../../core/run';
 import { SceneKey } from '../sceneKeys';
 import { createCard } from '../ui/card';
 import type { CardSceneData } from './ChallengeCardScene';
-import type { MazeSceneData } from './MazeScene';
+import type { LadderSceneData } from './LadderScene';
 
 /**
  * The Lava Rush card. After Ready (Milestone 4): every enemy burns away, a beam
@@ -21,8 +21,9 @@ export class LavaRushCardScene extends Phaser.Scene {
       name: 'The Wyrm is bored.',
       rule: 'Every vent opens. Reach the exit before the lava does.',
       onReady: () => {
-        const mazeData: MazeSceneData = { run: withTrial(data.run, 'lavaRush') };
-        this.scene.start(SceneKey.Maze, mazeData);
+        // Down the ladder to the final trial.
+        const ladderData: LadderSceneData = { run: withTrial(data.run, 'lavaRush') };
+        this.scene.start(SceneKey.Ladder, ladderData);
       },
     });
   }

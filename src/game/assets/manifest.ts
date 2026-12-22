@@ -36,6 +36,50 @@ export const ATLASES = {
 export const AUDIO_LIST_FILE = 'assets/audio/audio.json';
 export const AUDIO_LIST_KEY = 'audio-list';
 
+/**
+ * What BootScene loads before "Press any key": the atlases and the audio list, each file once (the
+ * first-load budget is 600 KB with the code). Everything else loads in the background afterwards.
+ */
+export function bootFiles(): string[] {
+  return [...new Set([...Object.values(ATLASES).flatMap((atlas) => [atlas.image, atlas.frames]), AUDIO_LIST_FILE])];
+}
+
+// ---------------------------------------------------------------------------
+// The ladder between mazes (ASSETS.md, "Ladder transition"). Not part of the first load:
+// AssetScene loads it in the background after "Press any key".
+
+/** ladder.json: every number of the scene (layout, speeds, caption), read by ladderTimeline.ts. */
+export const LADDER_SPEC = { key: 'ladder-spec', file: 'assets/ladder/ladder.json' } as const;
+
+/** The shaft, pre-lit: a strip that tiles up and down, and the piece with the floor. */
+export const LADDER_IMAGES = {
+  strip: { key: 'ladder-strip', file: 'assets/ladder/shaft_strip.png' },
+  bottom: { key: 'ladder-bottom', file: 'assets/ladder/shaft_bottom.png' },
+} as const satisfies Record<string, ImageFile>;
+
+/** The climbing hero (climb0–3, stand), his glowing pixels (the torch on his back), the wall-torch flames. */
+export const LADDER_ATLASES = {
+  hero: { key: 'ladder-hero', image: 'assets/ladder/hero_climb.png', frames: 'assets/ladder/hero_climb.json' },
+  heroGlow: { key: 'ladder-hero-glow', image: 'assets/ladder/hero_climb_emissive.png', frames: 'assets/ladder/hero_climb.json' },
+  flame: { key: 'ladder-flame', image: 'assets/ladder/torch_flame.png', frames: 'assets/ladder/torch_flame.json' },
+} as const satisfies Record<string, AtlasFile>;
+
+/** The ladder's sounds (the same names as ladder.json's "sounds"; a test checks). */
+export const LADDER_SFX = {
+  steps: ['ladder_step_1', 'ladder_step_2', 'ladder_step_3'],
+  loop: 'torch_crackle_loop',
+  land: 'ladder_land',
+} as const;
+
+/** Every ladder image and frame file, for the build. */
+function ladderFiles(): string[] {
+  return [
+    LADDER_SPEC.file,
+    ...Object.values(LADDER_IMAGES).map((image) => image.file),
+    ...Object.values(LADDER_ATLASES).flatMap((atlas) => [atlas.image, atlas.frames]),
+  ];
+}
+
 // ---------------------------------------------------------------------------
 // Maze art: four layers per maze, made by tools/art/render_mazes.py.
 
@@ -153,6 +197,11 @@ export function commonSounds(list: AudioList): SoundFile[] {
   return [...Object.values(SFX), ...LAVA_SPREAD_SFX].map((name) => effect(list, name));
 }
 
+/** The ladder's steps, torch crackle and landing: loaded with the ladder's art, after "Press any key". */
+export function ladderSounds(list: AudioList): SoundFile[] {
+  return [...LADDER_SFX.steps, LADDER_SFX.loop, LADDER_SFX.land].map((name) => effect(list, name));
+}
+
 // ---------------------------------------------------------------------------
 // One maze's assets.
 
@@ -217,12 +266,8 @@ export function caveEffects(list: AudioList, info: MazeAssetInfo): SoundFile[] {
  * dist/ (vite.config.ts); a missing file stops the build there.
  */
 export function shippedFiles(mazes: readonly MazeAssetInfo[], list: AudioList): string[] {
-  const files = new Set<string>([AUDIO_LIST_FILE]);
-  for (const atlas of Object.values(ATLASES)) {
-    files.add(atlas.image);
-    files.add(atlas.frames);
-  }
-  const sounds = [...commonSounds(list)];
+  const files = new Set<string>([...bootFiles(), ...ladderFiles()]);
+  const sounds = [...commonSounds(list), ...ladderSounds(list)];
   for (const maze of mazes) {
     for (const image of mazeImages(maze.mazeId)) files.add(image.file);
     sounds.push(caveMusic(list, maze.audioKey), caveAmbience(list, maze.audioKey), ...caveEffects(list, maze));

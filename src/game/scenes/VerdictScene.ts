@@ -10,7 +10,7 @@ import { SceneKey } from '../sceneKeys';
 import { createTextButton, onConfirm } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
 import { hunterChangeLines, nextCaveLine, wyrmLine } from '../verdictText';
-import type { MazeSceneData } from './MazeScene';
+import type { LadderSceneData } from './LadderScene';
 
 export interface VerdictSceneData extends DevLineData {
   /** The run with the cleared maze already recorded. */
@@ -56,8 +56,9 @@ export class VerdictScene extends Phaser.Scene {
     const next = (): void => {
       if (leaving) return;
       leaving = true;
-      const mazeData: MazeSceneData = { run: data.run };
-      this.scene.start(SceneKey.Maze, mazeData);
+      // Down the ladder to the next maze.
+      const ladderData: LadderSceneData = { run: data.run };
+      this.scene.start(SceneKey.Ladder, ladderData);
     };
     createTextButton(this, GAME_WIDTH / 2, 220, 'Next maze (Enter)', next);
     onConfirm(this, next);

@@ -65,7 +65,7 @@ This project is built to show real algorithms, not just to look good:
 | Fairness | An automated **maze validator** proves every maze is reachable, has a fair timer and stays winnable under every challenge |
 | Maze design | Each maze is measured as a graph (**loops = edges − nodes + 1**, dead-end lengths) and checked against its difficulty tier |
 | Lighting | One **fragment shader** lights every pixel: baked light + the hero's torch (with **raycast** wall shadows) + lava light, stepped with **ordered dithering** |
-| Loading | Each maze's art and sound load while you play the one before; the first screen needs about 440 KB |
+| Loading | Each maze's art and sound load while you play the one before, and the climb down the ladder between mazes doubles as the loading screen; the first screen needs about 440 KB |
 
 The game rules live in plain TypeScript with no engine code, so they are unit-tested directly. Phaser only draws, plays sound and reads input.
 
@@ -186,6 +186,14 @@ Each cave has its own music and ambience, and footsteps that match its floor (wa
 
 The first screen needs only the code, the sprites and a list of sounds, about **440 KB**. Each maze's art and sound load while you play the one before it, and only the files the game uses are published.
 
+### Down the ladder *(built, between Milestones 3 and 4)*
+
+Between mazes the hero climbs down a ladder in a torch-lit shaft: the wall scrolls up past him one rung every 0.3 s, the wall torches flicker, each rung creaks, and the next cave's name fades in ("MAZE 3/6, FLOODED TUNNELS"). Then the floor comes up, he lands, and the screen fades into the maze. It plays before every maze except the first one after the intro, which ends with the hero falling in.
+
+The ladder is also the **loading screen**. It climbs for at least 1.2 seconds, and keeps climbing until the next maze's art has arrived; only then does the floor come up. A shaft can't end just anywhere: the floor piece has to join the wall where the bricks and torch light line up, and appear below the screen, not pop into view. Such a join comes past every 3.6 seconds, so the landing waits for the next one. With the maze already loaded the whole climb takes 5.7 seconds; Enter or Space skips straight to the fade once the maze is ready.
+
+The whole timeline (climb, wait, approach, landing, fade, when a skip is allowed) is one small function of time with no engine code, so it is unit-tested like the game rules.
+
 ### Challenges and Lava Rush *(planned, Milestone 4)*
 
 The judgement already picks the right card. What happens in the final trial under The Gaze, Lights Out, Sealed Gate or Lava Rush comes in Milestone 4.
@@ -245,6 +253,7 @@ In the dev server only, the number keys 1–3 clear a maze at once as a +3, 0 or
 | R | Replay a challenge demo |
 | M | Mute |
 | Hold Space | Skip the intro |
+| Enter / Space | Skip the ladder between mazes (once the next maze has loaded) |
 | Mouse | Click any menu item |
 
 ## Roadmap

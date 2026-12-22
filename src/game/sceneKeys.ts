@@ -11,6 +11,8 @@ export const SceneKey = {
   Disclaimer: 'Disclaimer',
   Title: 'Title',
   Intro: 'Intro',
+  /** Between screens and the next maze: the climb down (and the loading screen). */
+  Ladder: 'Ladder',
   Maze: 'Maze',
   Hud: 'Hud',
   Verdict: 'Verdict',

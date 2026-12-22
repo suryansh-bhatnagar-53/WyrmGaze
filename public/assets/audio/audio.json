@@ -34,10 +34,18 @@
   "alert_rat": "sfx/alert_rat",
   "alert_spore": "sfx/alert_spore",
   "chapter_complete_fanfare": "sfx/chapter_complete_fanfare",
+  "coin_flip": "sfx/coin_flip",
+  "coin_land": "sfx/coin_land",
+  "coin_spin_loop": "sfx/coin_spin_loop",
   "death_lava": "sfx/death_lava",
   "enemy_burn": "sfx/enemy_burn",
   "game_over": "sfx/game_over",
   "heart_lost": "sfx/heart_lost",
+  "heartbeat_loop": "sfx/heartbeat_loop",
+  "ladder_land": "sfx/ladder_land",
+  "ladder_step_1": "sfx/ladder_step_1",
+  "ladder_step_2": "sfx/ladder_step_2",
+  "ladder_step_3": "sfx/ladder_step_3",
   "lava_flow_loop": "sfx/lava_flow_loop",
   "lava_spread_1": "sfx/lava_spread_1",
   "lava_spread_2": "sfx/lava_spread_2",
@@ -65,13 +73,16 @@
   "step_water_3": "sfx/step_water_3",
   "time_up_wyrm_roar": "sfx/time_up_wyrm_roar",
   "timer_warning_tick": "sfx/timer_warning_tick",
+  "torch_crackle_loop": "sfx/torch_crackle_loop",
   "ui_back": "sfx/ui_back",
   "ui_move": "sfx/ui_move",
   "ui_select": "sfx/ui_select",
   "verdict_fewer_hunters": "sfx/verdict_fewer_hunters",
   "verdict_more_hunters": "sfx/verdict_more_hunters",
   "verdict_no_change": "sfx/verdict_no_change",
-  "wall_bump": "sfx/wall_bump"
+  "wall_bump": "sfx/wall_bump",
+  "wyrm_laugh": "sfx/wyrm_laugh",
+  "wyrm_meh": "sfx/wyrm_meh"
  },
  "caves": {
   "mossy": "Mossy Entrance",
@@ -96,5 +107,15 @@
    "ante": "tile"
   },
   "onWaterTiles": "water"
- }
+ },
+ "title": "music/0_title",
+ "loops": [
+  "music.*",
+  "title",
+  "ambience.*",
+  "sfx.lava_flow_loop",
+  "sfx.coin_spin_loop",
+  "sfx.heartbeat_loop",
+  "sfx.torch_crackle_loop"
+ ]
 }

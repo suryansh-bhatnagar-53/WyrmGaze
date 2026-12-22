@@ -10,9 +10,10 @@ import { addText } from '../ui/text';
  * this first key press or click is what lets music play later. Phaser resumes
  * its audio context on that interaction by itself.
  *
- * Before the prompt it loads only the atlases and the audio list (about 11 KB),
- * so the first screen appears fast. The key press then launches AssetScene,
- * which loads everything else in the background.
+ * Before the prompt it loads only the atlases and the audio list (about 11 KB;
+ * bootFiles() in the manifest), so the first screen appears fast. The key press
+ * then launches AssetScene, which loads everything else in the background,
+ * including the ladder between mazes.
  */
 export class BootScene extends Phaser.Scene {
   private leaving = false;

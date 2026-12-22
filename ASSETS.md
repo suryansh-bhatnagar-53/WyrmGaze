@@ -1,4 +1,8 @@
-# WyrmGaze asset pack v1.2 (for Milestone 3B)
+# WyrmGaze asset pack v1.4 (Milestones 3B, 4 and the ladder transition)
+
+**Changes in v1.4:** the ladder transition between mazes: `public/assets/ladder/` (art + `ladder.json`) and five sounds (`ladder_step_1..3`, `torch_crackle_loop`, `ladder_land`). See "Ladder transition" below.
+
+**Changes in v1.3:** the title theme (`audio.json` → `title`) and six sounds for the Wyrm's judgement and the coin toss: `wyrm_laugh`, `wyrm_meh`, `coin_flip`, `coin_spin_loop`, `coin_land`, `heartbeat_loop`. Nothing else changed.
 
 **Changes in v1.2:** a fourth maze layer, `<id>.receive.png`; a sound for a hunter burning (`sfx.enemy_burn`); the enemy-light table for Milestone 5; a corrected `tools/audio/README.md`. The studio name is **SURYABIT GAMES** (not "SuryaGames").
 
@@ -19,7 +23,8 @@ The scripts in `tools/` are code and fall under the repo's MIT licence.
 | `public/assets/tiles/lava.png` + `.json` | frames `lava0` … `lava7`, seamless | 16×16 each, play at ~8 fps |
 | `public/assets/logo/suryabit_logo.png` | SURYABIT GAMES boot logo (still) | 480×270 |
 | `public/assets/logo/suryabit_logo_flicker.png` + `.json` | 4-frame torch flicker of the same logo | 480×270 each; durations in `meta.frameDurationsMs` |
-| `public/assets/audio/…` + `audio.json` | 8 music tracks, 8 ambience loops, 47 effects, each as `.ogg` and `.mp3` | see Audio |
+| `public/assets/audio/…` + `audio.json` | the title theme, 8 music tracks, 8 ambience loops, 58 effects, each as `.ogg` and `.mp3` | see Audio |
+| `public/assets/ladder/` | the ladder transition: shaft strip, shaft bottom, hero climb frames, torch flames, `ladder.json` | see Ladder transition |
 | `public/assets/mazes/` | **not in the pack yet.** Generate it from the real maze files (next section). | 4 PNG layers per maze |
 | `tools/art/` | `render_mazes.py`, `export_sprites.py`, `logo8.py` and the modules they use | Python 3.10+ |
 | `tools/audio/` | the scripts that synthesised all the audio, plus `audio_notes.json` (human notes on every file) | |
@@ -86,7 +91,13 @@ How much of this is built in 3B, and how much waits for Milestone 5 polish, is C
 `audio.json` holds paths **without an extension**: load `<path>.ogg` and `<path>.mp3` and let the browser pick.
 
 - `music.<cave>` and `ambience.<cave>` for each cave key: `mossy`, `fungal`, `bones`, `crystal`, `flooded`, `mines`, `forge`, `ante`. Both loop.
-- `sfx.<name>` for all 47 effects: alerts per enemy, the lava sequence, `enemy_burn` (a hunter caught by the lava), run events, verdict stingers, UI, footsteps.
+- `title`: the title theme, "Rise of the Slayer" (1:43, loops; D minor like the caves). For the title screen in Milestone 5.
+- **The Wyrm's judgement (Milestone 4):**
+  - `wyrm_laugh` (2.6 s): when the Wyrm is impressed, and again when a challenge card is revealed
+  - `wyrm_meh` (1.9 s): when it's bored, before the Lava Rush card
+  - coin toss: start `heartbeat_loop` when the coin toss screen opens; `coin_flip` as the coin leaves; `coin_spin_loop` while it spins; `coin_land` when it lands, then stop the heartbeat
+- `loops` lists what loops: music, `title`, ambience, `lava_flow_loop`, `coin_spin_loop`, `heartbeat_loop`.
+- `sfx.<name>` for all 58 effects: alerts per enemy, the lava sequence, `enemy_burn` (a hunter caught by the lava), run events, verdict stingers, UI, footsteps.
 - Footsteps: `step_<surface>_<1-3>` (pick a variant at random). `footsteps.byCave` maps cave → surface, and water tiles use `water`.
 - **Rules from the plan:**
   - one music track at a time: the old one fades out over 0.8 s, then the new one fades in over 1 s
@@ -94,9 +105,23 @@ How much of this is built in 3B, and how much waits for Milestone 5 polish, is C
   - suggested mix: music 0.6, ambience 0.4, effects 0.8
 - `tools/audio/audio_notes.json` says when each effect plays (e.g. the timer tick plays once a second in the last 10 s).
 
+## Ladder transition (between mazes)
+
+The hero climbs down a ladder in a torch-lit shaft, lands, and the scene fades into the next maze. A preview video was approved by Suryansh. Every number is in `ladder.json`; the scene is 240×135 cells drawn at 2× (480×270).
+
+- **Layers, back to front:**
+  1. `shaft_strip.png` (240×192, pre-lit, tiles seamlessly up and down) scrolling upward as he descends
+  2. at the bottom, `shaft_bottom.png` stacked under the strip (its `groundRow` is where his feet land)
+  3. wall-torch flames from `torch_flame` (4 frames, 8 fps, each torch starting on a different frame), drawn at each torch spot + `flameOffset`; they glow
+  4. the hero from `hero_climb` at a fixed spot on screen (`climb0..3`, one frame every 0.15 s; `stand` once landed), with `hero_climb_emissive` for the flame on his back
+  5. the caption: "MAZE n/6" and the cave's name
+- **Movement:** one rung (8 cells) every 0.3 s, so about 26.7 cells/s (53 px/s at 2×). Play a random `ladder_step_*` on frames `climb0` and `climb2`. `torch_crackle_loop` plays for the whole scene.
+- **Landing:** stack the bottom piece below the strip a little more than a screen below the current camera, then keep scrolling until the hero's feet reach `groundRow` (about 1.9 s). Switch to `stand`, play `ladder_land`, hold about 0.5 s, then fade (0.4 s) into the maze.
+- **Bloom** on the flames is optional (the maze camera already has it).
+- `tools/art/ladder.py export` rebuilds the art; `tools/audio/sfx_ladder.py` rebuilds the sounds; `tools/art/ladder_preview.py` renders the preview video.
+
 ## Not in this pack yet
 
-- The Wyrm's laugh, its "meh", and the coin-toss sound, plus the title theme. These come before Milestone 4 and 5.
 - Preview PNGs are for people only: git-ignore them and never ship them.
 - Art for Sealed Gate's rune keys and for the challenge-card demos (Milestone 4).
 - The intro (Milestone 5).

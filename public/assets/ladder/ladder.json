@@ -1,0 +1,96 @@
+{
+ "note": "All numbers are in scene cells. The scene is 240x135 cells, drawn at 2x (480x270). See ASSETS.md.",
+ "scale": 2,
+ "strip": {
+  "image": "shaft_strip.png",
+  "w": 240,
+  "h": 192,
+  "tilesVertically": true
+ },
+ "bottom": {
+  "image": "shaft_bottom.png",
+  "w": 240,
+  "h": 112,
+  "groundRow": 44
+ },
+ "torchesInStrip": [
+  {
+   "x": 70,
+   "y": 24
+  },
+  {
+   "x": 170,
+   "y": 72
+  },
+  {
+   "x": 70,
+   "y": 120
+  },
+  {
+   "x": 170,
+   "y": 168
+  }
+ ],
+ "torchesInBottom": [
+  {
+   "x": 70,
+   "y": 6
+  }
+ ],
+ "flameOffset": {
+  "x": -2,
+  "y": -7,
+  "fps": 8,
+  "note": "each torch starts on a different frame"
+ },
+ "hero": {
+  "x": 112,
+  "y": 62,
+  "w": 16,
+  "h": 22,
+  "climbFrames": [
+   "climb0",
+   "climb1",
+   "climb2",
+   "climb3"
+  ],
+  "landFrame": "stand",
+  "frameSeconds": 0.15
+ },
+ "climb": {
+  "rungSpacing": 8,
+  "secondsPerRung": 0.3,
+  "cellsPerSecond": 26.667,
+  "stepSoundOnFrames": [
+   "climb0",
+   "climb2"
+  ]
+ },
+ "landing": {
+  "note": "stack the bottom piece under the strip; stop when the hero's feet are on groundRow",
+  "cameraTopWhenLanded": "bottomTop + groundRow - (hero.y + hero.h)"
+ },
+ "caption": {
+  "lines": [
+   "MAZE n/6",
+   "<cave name>"
+  ],
+  "y": [
+   115,
+   121
+  ],
+  "fadeInSeconds": [
+   0.3,
+   0.8
+  ]
+ },
+ "sounds": {
+  "step": [
+   "ladder_step_1",
+   "ladder_step_2",
+   "ladder_step_3"
+  ],
+  "loop": "torch_crackle_loop",
+  "land": "ladder_land"
+ }
+}

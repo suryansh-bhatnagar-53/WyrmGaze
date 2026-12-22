@@ -72,10 +72,12 @@ const UNLIT = (): Rgb => [1, 1, 1];
  * Which maze, how many hunters and where a clear leads come from the run
  * (core/run.ts).
  *
- * If the maze's art is still downloading (AssetScene), it shows "Loading…"
- * and starts once the art is there; the timer doesn't run meanwhile. A try
- * gives up after 10 s, and after two failed tries in a row the maze starts
- * with placeholder blocks, so the wait always ends.
+ * In normal play the art is already here: LadderScene (before mazes 2–6, and
+ * before maze 1 when the intro didn't just play) only lands once it is, and
+ * the intro gives maze 1 five seconds. If it is still downloading anyway, this
+ * scene shows "Loading…" and starts once the art is there; the timer doesn't
+ * run meanwhile. A try gives up after 10 s, and after two failed tries in a
+ * row the maze starts with placeholder blocks, so the wait always ends.
  */
 export class MazeScene extends Phaser.Scene {
   // Set in init(), create() and begin(), which run before the maze is played.
@@ -122,7 +124,7 @@ export class MazeScene extends Phaser.Scene {
     // This maze's files first (usually already here: they were fetched during the last maze),
     // then the next maze's in the background.
     this.assets.enterMaze(this.maze.id, nextMazeId(this.run));
-    if (this.artSettled()) {
+    if (this.assets.mazeArtSettled(this.maze.id)) {
       this.begin();
     } else {
       this.loadingText = addText(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 'Loading…', 'body', COLORS.dimText).setOrigin(0.5);
@@ -131,7 +133,7 @@ export class MazeScene extends Phaser.Scene {
 
   override update(_time: number, delta: number): void {
     if (!this.started) {
-      if (!this.artSettled()) return;
+      if (!this.assets.mazeArtSettled(this.maze.id)) return;
       this.loadingText?.destroy();
       this.begin();
       return;
@@ -153,16 +155,6 @@ export class MazeScene extends Phaser.Scene {
     this.lavaView.update(this.time.now);
     // Inside the DEV check so a production build doesn't build the text every frame (or contain it).
     if (import.meta.env.DEV) this.showReadout(mazeReadout(this.sim, this.run));
-  }
-
-  /**
-   * Can the maze start? Yes once its art is ready, or has failed twice in a row (then it is drawn
-   * with placeholder blocks). After one failed try it asks for the art again, and waits.
-   */
-  private artSettled(): boolean {
-    const art = this.assets.mazeArtState(this.maze.id);
-    if (art === 'retry') this.assets.prefetchMaze(this.maze.id);
-    return art === 'ready' || art === 'failed';
   }
 
   /** Sets the maze up and starts it: the art is ready (or has failed, then placeholder blocks). */

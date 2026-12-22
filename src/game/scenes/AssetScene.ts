@@ -1,11 +1,15 @@
 import Phaser from 'phaser';
 import {
   AUDIO_LIST_KEY,
+  LADDER_ATLASES,
+  LADDER_IMAGES,
+  LADDER_SPEC,
   ambienceKey,
   caveAmbience,
   caveEffects,
   caveMusic,
   commonSounds,
+  ladderSounds,
   landSurface,
   mazeImages,
   musicKey,
@@ -27,15 +31,17 @@ import { SceneKey } from '../sceneKeys';
  * outlives them all.
  *
  * What it loads, in the background:
- * - straight away: the effects every maze and menu uses;
+ * - straight away: the ladder between mazes (LadderScene: its art, ladder.json and sounds, about
+ *   90 KB of images), then the effects every maze and menu uses;
  * - prefetchMaze(): a maze's four art layers, its music, ambience, alert and footsteps. The run's
  *   order is known when it starts, so IntroScene asks for maze 1, and each maze asks for the next
  *   one while it is played.
  * Only the current and next caves' music and ambience stay decoded (a decoded track is about
  * 25 MB of memory); older ones are released and downloaded again if ever needed.
- * Anything that failed to load is tried again the next time its maze is asked for: sounds
- * (dropped from soundsQueued when they fail) and art (MazeArtLedger). A maze layer's request
- * fails after 10 s (MAZE_LAYER_XHR), so a server that never answers can't keep a maze waiting.
+ * Anything that failed to load is tried again the next time it is asked for: sounds and the
+ * ladder's files (dropped from filesQueued when they fail) and maze art (MazeArtLedger). A maze
+ * layer's request fails after 10 s (MAZE_LAYER_XHR), so a server that never answers can't keep
+ * a maze, or the ladder waiting for it, waiting for ever.
  */
 export class AssetScene extends Phaser.Scene {
   /** One track at a time, with the fade rule. */
@@ -46,7 +52,8 @@ export class AssetScene extends Phaser.Scene {
   private audioList: AudioList | null = null;
   /** Each maze's art: loading, ready or failed (and retried when asked for again). */
   private readonly mazeArt = new MazeArtLedger();
-  private readonly soundsQueued = new Set<string>();
+  /** Sounds and ladder files on their way (the loader skips a queued key without a word). */
+  private readonly filesQueued = new Set<string>();
 
   constructor() {
     super(SceneKey.Asset);
@@ -59,21 +66,52 @@ export class AssetScene extends Phaser.Scene {
 
     const isLoaded = (key: string): boolean => this.textures.exists(key);
     this.load.on(Phaser.Loader.Events.FILE_COMPLETE, (key: string) => {
-      this.soundsQueued.delete(key);
+      this.filesQueued.delete(key);
       this.mazeArt.fileLoaded(key);
     });
     this.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, (file: Phaser.Loader.File) => {
-      this.soundsQueued.delete(file.key);
+      this.filesQueued.delete(file.key);
       this.mazeArt.fileFailed(file.key);
     });
     // The safety net at the end of every batch (a file that fails to decode fires no event).
     this.load.on(Phaser.Loader.Events.COMPLETE, () => {
       this.mazeArt.batchEnded(isLoaded);
-      this.soundsQueued.clear();
+      this.filesQueued.clear();
     });
 
+    // The ladder first: it is small, and it is the first thing after maze 1.
+    this.loadLadder();
     if (this.audioList) this.queueSounds(commonSounds(this.audioList));
     this.load.start();
+  }
+
+  /**
+   * Queues whatever the ladder still lacks (all of it, the first time). LadderScene calls it again
+   * when something is missing, so a failed download is tried again.
+   */
+  loadLadder(): void {
+    if (!this.cache.json.exists(LADDER_SPEC.key) && !this.filesQueued.has(LADDER_SPEC.key)) {
+      this.filesQueued.add(LADDER_SPEC.key);
+      this.load.json(LADDER_SPEC.key, LADDER_SPEC.file);
+    }
+    for (const image of Object.values(LADDER_IMAGES)) {
+      if (this.textures.exists(image.key) || this.filesQueued.has(image.key)) continue;
+      this.filesQueued.add(image.key);
+      this.load.image(image.key, image.file);
+    }
+    for (const atlas of Object.values(LADDER_ATLASES)) {
+      if (this.textures.exists(atlas.key) || this.filesQueued.has(atlas.key)) continue;
+      this.filesQueued.add(atlas.key);
+      this.load.atlas(atlas.key, atlas.image, atlas.frames);
+    }
+    if (this.audioList) this.queueSounds(ladderSounds(this.audioList));
+    this.load.start();
+  }
+
+  /** The ladder's art and numbers are here (its sounds may still be on their way: they are optional). */
+  ladderLoaded(): boolean {
+    const textures = [...Object.values(LADDER_IMAGES), ...Object.values(LADDER_ATLASES)];
+    return this.cache.json.exists(LADDER_SPEC.key) && textures.every((texture) => this.textures.exists(texture.key));
   }
 
   override update(): void {
@@ -118,6 +156,17 @@ export class AssetScene extends Phaser.Scene {
     return this.mazeArt.state(mazeId);
   }
 
+  /**
+   * Can a maze start? Yes once its art is ready, or has failed twice in a row (then it is drawn with
+   * placeholder blocks). After one failed try it asks for the art again, so call this every frame
+   * while waiting (MazeScene, LadderScene).
+   */
+  mazeArtSettled(mazeId: string): boolean {
+    const art = this.mazeArt.state(mazeId);
+    if (art === 'retry') this.prefetchMaze(mazeId);
+    return art === 'ready' || art === 'failed';
+  }
+
   /** The files that failed in a maze's latest try, for the dev warning (empty unless failed). */
   failedMazeFiles(mazeId: string): readonly string[] {
     return this.mazeArt.failedFiles(mazeId);
@@ -132,8 +181,8 @@ export class AssetScene extends Phaser.Scene {
   private queueSounds(sounds: readonly SoundFile[]): void {
     for (const sound of sounds) {
       // The loader skips a key that is cached or queued without firing any event, so skip those here.
-      if (this.cache.audio.exists(sound.key) || this.soundsQueued.has(sound.key)) continue;
-      this.soundsQueued.add(sound.key);
+      if (this.cache.audio.exists(sound.key) || this.filesQueued.has(sound.key)) continue;
+      this.filesQueued.add(sound.key);
       // Two URLs (ogg, mp3): Phaser picks the first one this browser can play.
       this.load.audio(sound.key, [...sound.files]);
     }

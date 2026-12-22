@@ -7,11 +7,17 @@ import type { MazeDef } from '../../src/core/maze';
 import {
   ATLASES,
   AUDIO_LIST_FILE,
+  LADDER_ATLASES,
+  LADDER_IMAGES,
+  LADDER_SFX,
+  LADDER_SPEC,
   LAVA_SPREAD_SFX,
   MAZE_ART_HEIGHT,
   MAZE_ART_WIDTH,
   SFX,
   alertSfx,
+  bootFiles,
+  ladderSounds,
   mazeAssetInfo,
   mazeImages,
   readAudioList,
@@ -19,6 +25,7 @@ import {
   type AtlasFile,
 } from '../../src/game/assets/manifest';
 import { allEnemyTypes, allEnvironments, allMazes } from '../../src/game/content';
+import { readLadderSpec } from '../../src/game/ladderTimeline';
 
 const audioList = readAudioList(readPublicJson(AUDIO_LIST_FILE));
 const mazeInfo = (readMazeDefs() as MazeDef[]).map((def) => mazeAssetInfo(def, allEnvironments(), allEnemyTypes()));
@@ -52,6 +59,16 @@ describe('the shipped files (what the build copies into dist/)', () => {
     }
   });
 
+  it('include the ladder: ladder.json, its images, atlases and sounds', () => {
+    expect(shipped).toContain(LADDER_SPEC.file);
+    for (const image of Object.values(LADDER_IMAGES)) expect(shipped).toContain(image.file);
+    for (const atlas of Object.values(LADDER_ATLASES)) {
+      expect(shipped).toContain(atlas.image);
+      expect(shipped).toContain(atlas.frames);
+    }
+    for (const sound of ladderSounds(audioList)) for (const file of sound.files) expect(shipped).toContain(file);
+  });
+
   it('leave out what the game never loads: previews, the logo (Milestone 5), the eye glow', () => {
     expect(shipped.filter((file) => file.endsWith('.preview.png'))).toEqual([]);
     expect(shipped.filter((file) => file.startsWith('assets/logo/'))).toEqual([]);
@@ -65,6 +82,49 @@ describe('the shipped files (what the build copies into dist/)', () => {
     // The module entry is bundled by Vite; data: URLs (the empty favicon) need no file.
     const local = references.filter((ref) => ref !== '/src/main.ts' && !ref.startsWith('data:'));
     for (const ref of local) expect(shipped).toContain(ref.replace(/^\.?\//, ''));
+  });
+});
+
+describe('the first load (BootScene, before "Press any key")', () => {
+  it('is only the atlases and the sound list: the ladder and every sound load later, in the background', () => {
+    const expected = new Set([...Object.values(ATLASES).flatMap((atlas) => [atlas.image, atlas.frames]), AUDIO_LIST_FILE]);
+    expect(new Set(bootFiles())).toEqual(expected);
+    expect(bootFiles().filter((file) => file.startsWith('assets/ladder/') || /\.(ogg|mp3)$/.test(file))).toEqual([]);
+  });
+
+  it('stays small: at most 20 KB of files besides the code', () => {
+    const bytes = bootFiles().reduce((sum, file) => sum + readPublicBytes(file).length, 0);
+    expect(bytes).toBeLessThanOrEqual(20_000);
+  });
+});
+
+describe('the ladder (ASSETS.md "Ladder transition"; tools/art/ladder.py export)', () => {
+  const spec = readLadderSpec(readPublicJson(LADDER_SPEC.file));
+
+  it('has the strip and bottom piece at the sizes ladder.json gives', () => {
+    expect(pngSize(readPublicBytes(LADDER_IMAGES.strip.file))).toEqual({ width: spec.strip.w, height: spec.strip.h });
+    expect(pngSize(readPublicBytes(LADDER_IMAGES.bottom.file))).toEqual({ width: spec.bottom.w, height: spec.bottom.h });
+  });
+
+  it("names the same image files as ladder.json", () => {
+    const json = readPublicJson(LADDER_SPEC.file) as { strip: { image: string }; bottom: { image: string } };
+    expect(LADDER_IMAGES.strip.file).toBe(`assets/ladder/${json.strip.image}`);
+    expect(LADDER_IMAGES.bottom.file).toBe(`assets/ladder/${json.bottom.image}`);
+  });
+
+  it("has the hero's climb and land frames (and the glow the same frames), and four flame frames", () => {
+    expect(frameNames(LADDER_ATLASES.hero)).toEqual([...spec.hero.climbFrames, spec.hero.landFrame]);
+    expect(LADDER_ATLASES.heroGlow.frames).toBe(LADDER_ATLASES.hero.frames);
+    expect(frameNames(LADDER_ATLASES.flame)).toEqual(['flame0', 'flame1', 'flame2', 'flame3']);
+    for (const frame of spec.climb.stepSoundOnFrames) expect(spec.hero.climbFrames).toContain(frame);
+  });
+
+  it("plays the sounds ladder.json names, and audio.json has each of them", () => {
+    const json = readPublicJson(LADDER_SPEC.file) as { sounds: { step: string[]; loop: string; land: string } };
+    expect([...LADDER_SFX.steps]).toEqual(json.sounds.step);
+    expect(LADDER_SFX.loop).toBe(json.sounds.loop);
+    expect(LADDER_SFX.land).toBe(json.sounds.land);
+    for (const name of [...LADDER_SFX.steps, LADDER_SFX.loop, LADDER_SFX.land]) expect(audioList.sfx, name).toHaveProperty([name]);
   });
 });
 

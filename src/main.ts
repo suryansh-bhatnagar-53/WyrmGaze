@@ -10,6 +10,7 @@ import { GameOverScene } from './game/scenes/GameOverScene';
 import { HudScene } from './game/scenes/HudScene';
 import { IntroScene } from './game/scenes/IntroScene';
 import { JudgementScene } from './game/scenes/JudgementScene';
+import { LadderScene } from './game/scenes/LadderScene';
 import { LavaRushCardScene } from './game/scenes/LavaRushCardScene';
 import { LogoScene } from './game/scenes/LogoScene';
 import { MazeScene } from './game/scenes/MazeScene';
@@ -43,6 +44,7 @@ const game = new Phaser.Game({
     DisclaimerScene,
     TitleScene,
     IntroScene,
+    LadderScene,
     MazeScene,
     HudScene,
     VerdictScene,
