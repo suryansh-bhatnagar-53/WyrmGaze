@@ -81,7 +81,7 @@ The split is enforced, not just promised: the linter fails if any file in `core/
 
 ## How each system works
 
-> Each system is marked with the milestone that builds it. Shortest path, hunters and lava are **built** (Milestone 1), and so are the run, the verdicts and the mood (Milestone 2), the eight caves with the maze validator (Milestone 3A), the real art, lighting and audio (Milestone 3B), and Lava Rush (Milestone 4, in progress); the three challenges and the hunters' special abilities are still **planned**. This section is updated as they land.
+> Each system is marked with the milestone that builds it. Shortest path, hunters and lava are **built** (Milestone 1), and so are the run, the verdicts and the mood (Milestone 2), the eight caves with the maze validator (Milestone 3A), the real art, lighting and audio (Milestone 3B), and Lava Rush and the three challenges (Milestone 4, in progress); the rest of Milestone 4 (the Judgement screen, the coin toss and the challenge cards) and the hunters' special abilities are still **planned**. This section is updated as they land.
 
 ### Shortest path and par: breadth-first search *(built, Milestone 1)*
 
@@ -206,9 +206,15 @@ The beam and the countdown are drawn from the game's own clock, not the screen's
 
 The final trial plugs its rules into the maze through five small hooks: when the maze starts, when the hero starts a step, every tick, before each hunter decides, and whether the exit may open yet. The first four mazes and the Forge use none of them, and a test proves they still play exactly as before: 16 scripted runs were recorded before the hooks existed, and every tick of every run is compared against that recording.
 
-### Challenges *(planned, Milestone 4)*
+### Challenges *(built, Milestone 4; their cards and demos come next)*
 
-The judgement already picks the right card. What happens in the final trial under The Gaze, Lights Out or Sealed Gate comes next in Milestone 4.
+When the Wyrm is impressed (or the coin shows the eye), it sets one of three challenges for the Antechamber. The hunters are the usual ones; the challenge changes how you have to play.
+
+- **Sealed Gate.** The exit is sealed until you pick up two rune keys. Each rune is placed from the maze's seed, at least 12 steps from the start, the exit and the other rune. Because you have to walk further, your steps are judged against the shortest walk through both runes (in the better order), not the maze's own shortest path, and the timer is set from that walk by the same rule as every other maze. One measured catch: on about 1 seed in 20 both runes happen to lie on a shortest route, so the gate adds no walking at all.
+- **The Gaze.** The Wyrm's eyes are shut for 7 seconds, half open for a 1 second warning, then wide open for 2 seconds, and again every 10 seconds. Start a step while they are open and every hunter in the cave comes after you, once per opening. A step you started before they opened is safe, so the warning is really your cue to stop. The edge of the screen glows red while they are open and swells when you are seen.
+- **Lights Out.** The cave's torches go out a moment after you arrive; only your own torch lights about four tiles around you, and the exit keeps a faint glow. Drakes outside your light aren't drawn at all, but you can hear the two nearest within 10 steps: their footsteps get louder as they get closer and come from their side.
+
+Every one of them is tested on the real Antechamber: where the runes go and how the walk is measured, the exact tick the eyes open (and that the step in that very tick is safe), and who can be heard in the dark. How the screen fades, pulses and dims is also written as small pure functions, so it is tested too: for example, the red edge never jumps by more than a few percent between two frames, so it reads as a pulse, never a flash.
 
 ## Tech stack
 

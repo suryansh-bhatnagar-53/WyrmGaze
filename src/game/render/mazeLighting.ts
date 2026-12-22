@@ -11,6 +11,7 @@ import {
   RAY_SAMPLES,
   TORCH,
   addLavaTileLight,
+  bakedLightInDarkness,
   createLavaLightGrid,
   isLavaLightTile,
   lavaLightAt,
@@ -33,9 +34,23 @@ const LAVA_LIGHT_KEY = 'maze-lava-light';
  */
 const LAVA_LIGHTS_PER_FRAME = 1;
 
+/** Lights Out's settings (challenges.json): the light left in the dark, and where the exit glows. */
+export interface DarkMode {
+  readonly exit: Point;
+  readonly ambient: number;
+  readonly exitGlowTiles: number;
+}
+
 export interface LitMaze {
+  /** False on the Canvas renderer: drawn unlit, so it can't go dark either. */
+  readonly lit: boolean;
   /** Where the hero's torch is, in maze pixels. Call every frame. */
   setTorch(at: Point): void;
+  /**
+   * Lights Out: 0 = the maze's own light, 1 = only the ambient, the torch, the lava, and glowing
+   * pixels near the exit (light.ts, "Lights Out"). Ignored unless the maze was made with a DarkMode.
+   */
+  setDarkness(darkness: number): void;
   /** Tiles that just became lava: their light is queued, and update() adds it (lava only ever grows). */
   addLava(tiles: readonly Point[]): void;
   /** Adds queued lava light, LAVA_LIGHTS_PER_FRAME at a time. Call every frame. */
@@ -55,8 +70,17 @@ export interface LitMaze {
  * on top. One draw call; per frame only the torch position changes.
  *
  * Canvas (no shaders): the colours and the glowing pixels, unlit.
+ *
+ * `dark` (Lights Out only) lets setDarkness() fade the baked light to a flat ambient and the glow
+ * to the exit's.
  */
-export function createLitMaze(scene: Phaser.Scene, mazeId: string, grid: Grid, layout: MazeLayout): LitMaze {
+export function createLitMaze(
+  scene: Phaser.Scene,
+  mazeId: string,
+  grid: Grid,
+  layout: MazeLayout,
+  dark: DarkMode | null = null,
+): LitMaze {
   if (scene.renderer.type !== Phaser.WEBGL) return createUnlitMaze(scene, mazeId, layout);
 
   // Raycasts ask "is this tile a wall?" tens of thousands of times per lava light, so the answer is
@@ -77,6 +101,8 @@ export function createLitMaze(scene: Phaser.Scene, mazeId: string, grid: Grid, l
   // The baked light on the CPU too, for the sprites' tint (read once, 464 × 240).
   const bakedLight = readPixels(scene, mazeLayerKey(mazeId, 'light'));
   let torch: Point = { x: -1000, y: -1000 };
+  let darkness = 0;
+  const ambient = dark?.ambient ?? 0;
   // Lava tiles whose light hasn't been added yet, oldest first.
   const pendingLava: Point[] = [];
 
@@ -86,8 +112,14 @@ export function createLitMaze(scene: Phaser.Scene, mazeId: string, grid: Grid, l
         name: 'WyrmGazeLitMaze',
         fragmentSource: FRAGMENT_SHADER,
         initialUniforms: { uAlbedo: 0, uLight: 1, uEmissive: 2, uReceive: 3, uWalls: 4, uLava: 5 },
-        // Runs before every draw: only the torch moves.
-        setupUniforms: (setUniform: (name: string, value: unknown) => void) => setUniform('uTorch', [torch.x, torch.y]),
+        // Runs before every draw: the torch moves, and in Lights Out the darkness fades in.
+        setupUniforms: (setUniform: (name: string, value: unknown) => void) => {
+          setUniform('uTorch', [torch.x, torch.y]);
+          setUniform('uDarkness', darkness);
+          setUniform('uAmbient', ambient);
+          setUniform('uExitTile', [dark?.exit.x ?? 0, dark?.exit.y ?? 0]);
+          setUniform('uExitGlowTiles', dark?.exitGlowTiles ?? 0);
+        },
       },
       layout.left,
       layout.top,
@@ -105,8 +137,14 @@ export function createLitMaze(scene: Phaser.Scene, mazeId: string, grid: Grid, l
     .setOrigin(0);
 
   return {
+    lit: true,
+
     setTorch(at: Point): void {
       torch = at;
+    },
+
+    setDarkness(value: number): void {
+      if (dark) darkness = value;
     },
 
     addLava(tiles: readonly Point[]): void {
@@ -128,8 +166,10 @@ export function createLitMaze(scene: Phaser.Scene, mazeId: string, grid: Grid, l
       const index = (Math.floor(at.y) * MAZE_ART_WIDTH + Math.floor(at.x)) * 4;
       const torchLight = lightAt(TORCH, torch, at, isWall);
       const lavaLight = lavaLightAt(lavaGrid, at.x, at.y);
-      const channel = (c: 0 | 1 | 2): number =>
-        ((bakedLight[index + c] ?? 0) / 255) * BAKED_LIGHT_SCALE + torchLight * TORCH.color[c] + lavaLight * LAVA_LIGHT.color[c];
+      const channel = (c: 0 | 1 | 2): number => {
+        const baked = ((bakedLight[index + c] ?? 0) / 255) * BAKED_LIGHT_SCALE;
+        return bakedLightInDarkness(baked, ambient, darkness) + torchLight * TORCH.color[c] + lavaLight * LAVA_LIGHT.color[c];
+      };
       return [channel(0), channel(1), channel(2)];
     },
 
@@ -149,7 +189,9 @@ function createUnlitMaze(scene: Phaser.Scene, mazeId: string, layout: MazeLayout
     .setOrigin(0)
     .setBlendMode(Phaser.BlendModes.ADD);
   return {
+    lit: false,
     setTorch: () => undefined,
+    setDarkness: () => undefined,
     addLava: () => undefined,
     update: () => undefined,
     lightAt: () => [1, 1, 1],
@@ -216,6 +258,8 @@ function readPixels(scene: Phaser.Scene, key: string): Uint8ClampedArray {
  *   L = light × 2 + (torch + lava light) × receive
  *   q = floor(clamp(L, 0, 1.6) × 7 + bayer4x4) / 7
  *   colour = max(albedo × q, emissive)
+ * Lights Out (uDarkness above 0): light × 2 fades to the flat uAmbient (bakedLightInDarkness), and
+ * the emissive fades out except near the exit (glowKeptInDarkness). At 0 both change nothing.
  * outTexCoord runs 0 to 1 across the maze with y = 0 at the bottom (WebGL's way), so the maze
  * pixel, counted from the top-left, flips y.
  */
@@ -235,6 +279,10 @@ uniform sampler2D uReceive;
 uniform sampler2D uWalls;
 uniform sampler2D uLava;
 uniform vec2 uTorch;
+uniform float uDarkness;
+uniform float uAmbient;
+uniform vec2 uExitTile;
+uniform float uExitGlowTiles;
 varying vec2 outTexCoord;
 
 const vec2 MAZE_PIXELS = vec2(${MAZE_ART_WIDTH}.0, ${MAZE_ART_HEIGHT}.0);
@@ -286,10 +334,15 @@ void main() {
   if (distanceToTorch < TORCH_RADIUS && rayIsClear(uTorch, centre)) {
     added += pow(1.0 - distanceToTorch / TORCH_RADIUS, FALLOFF_POWER) * TORCH_INTENSITY * TORCH_COLOR;
   }
-  vec3 light = texture2D(uLight, uv).rgb * BAKED_LIGHT_SCALE + added * texture2D(uReceive, uv).r;
+  vec3 baked = mix(texture2D(uLight, uv).rgb * BAKED_LIGHT_SCALE, vec3(uAmbient), uDarkness);
+  vec3 light = baked + added * texture2D(uReceive, uv).r;
+
+  // light.ts glowKeptInDarkness(): all of the glow near the exit, the rest fades with the dark.
+  vec2 fromExit = abs(floor(pixel / TILE) - uExitTile);
+  float glowKept = max(fromExit.x, fromExit.y) <= uExitGlowTiles ? 1.0 : 1.0 - uDarkness;
 
   vec3 level = floor(clamp(light, 0.0, LIGHT_MAX) * LIGHT_LEVELS + bayer4(pixel)) / LIGHT_LEVELS;
-  vec3 colour = max(texture2D(uAlbedo, uv).rgb * level, texture2D(uEmissive, uv).rgb);
+  vec3 colour = max(texture2D(uAlbedo, uv).rgb * level, texture2D(uEmissive, uv).rgb * glowKept);
   gl_FragColor = vec4(colour, 1.0);
 }
 `;

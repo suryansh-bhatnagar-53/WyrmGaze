@@ -4,15 +4,18 @@
  * shortest route, has about 10% of the walk to spare.
  */
 import { describe, expect, it } from 'vitest';
+import challenges from '../../src/data/challenges.json';
 import wyrmsAntechamber from '../../src/data/mazes/wyrms-antechamber.json';
 import { distanceAt, distancesFrom } from '../../src/core/bfs';
+import { checkChallengeDef, type ChallengeDef } from '../../src/core/challenge';
+import { MVP_CHALLENGES, type ChallengeId } from '../../src/core/runShape';
 import { neighbours, type Point } from '../../src/core/grid';
 import { isOpenTile, loadMaze, type Maze } from '../../src/core/maze';
 import { createMazeSim, secondsLeft, tick, type MazeSim, type SimEvent } from '../../src/core/mazeSim';
 import type { MoveInput } from '../../src/core/player';
 import { createRandom } from '../../src/core/random';
 import { startRun, type MazeResult, type RunState } from '../../src/core/run';
-import { finalTrialRules } from '../../src/core/trials/finalTrial';
+import { finalTrial } from '../../src/core/trials/finalTrial';
 import {
   createLavaRush,
   LAVA_RUSH_BURN_TICK,
@@ -24,6 +27,7 @@ import { LAVA_SPREAD_TICKS } from '../../src/core/lava';
 import { DRAKE_HATCHLING, followRoute } from './testMazes';
 
 const ANTECHAMBER = loadMaze(wyrmsAntechamber);
+const CHALLENGES = (challenges as unknown[]).map(checkChallengeDef);
 const NO_INPUT: MoveInput = { pressed: [], held: [] };
 
 function lavaRushSim(hunters = 6, seed = 1): MazeSim {
@@ -153,14 +157,22 @@ describe('Lava Rush', () => {
     }
   });
 
-  it('plays only on maze 6 with the Lava Rush trial', () => {
+  it('plays only on maze 6, and each trial brings its own rules', () => {
     const order = ['a', 'b', 'c', 'd', 'forge', 'antechamber'];
     const run = startRun(1, order, createRandom(1));
     const cleared = (id: string): MazeResult => ({ mazeId: id, name: id, shortestPath: 50, par: 60, steps: 60, verdict: 0 });
     const atMaze6: RunState = { ...run, results: order.slice(0, 5).map(cleared) };
+    const lookUp = (id: ChallengeId): ChallengeDef => {
+      const def = CHALLENGES.find((challenge) => challenge.id === id);
+      if (!def) throw new Error(id);
+      return def;
+    };
 
-    expect(finalTrialRules({ ...run, trial: 'lavaRush' })).toBeNull();
-    expect(finalTrialRules({ ...atMaze6, trial: 'lavaRush' })?.onTick).toBeDefined();
-    expect(finalTrialRules({ ...atMaze6, trial: null })).toBeNull();
+    expect(finalTrial({ ...run, trial: 'lavaRush' }, lookUp)).toBeNull();
+    expect(finalTrial({ ...atMaze6, trial: null }, lookUp)).toBeNull();
+    expect(finalTrial({ ...atMaze6, trial: 'lavaRush' }, lookUp)?.kind).toBe('lavaRush');
+    for (const id of MVP_CHALLENGES) {
+      expect(finalTrial({ ...atMaze6, trial: 'challenge', challenge: id }, lookUp)?.kind).toBe(id);
+    }
   });
 });

@@ -29,9 +29,10 @@ interface ActorSprite {
 export interface ActorView {
   /**
    * Moves every sprite to where the rules say it is, and lights it with `lightAt` (maze pixels in,
-   * light out). Call once per frame.
+   * light out). Call once per frame. `hunterVisibility` (Lights Out) says how much of a hunter
+   * standing in a light is drawn, 0 to 1: its body, glow, shadow and mark together.
    */
-  update(sim: MazeSim, lightAt: (at: Point) => Rgb): void;
+  update(sim: MazeSim, lightAt: (at: Point) => Rgb, hunterVisibility?: (light: Rgb) => number): void;
   /** Where the hero's torch is, in maze pixels (after the last update). */
   torch(): Point;
   /** The noise ring when a hunter shouts. */
@@ -70,10 +71,16 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
   let torch: Point = { x: 0, y: 0 };
 
   /**
-   * Puts one actor where its mover is drawn; returns its top-left corner in maze pixels.
-   * `shadow`: whether its shadow shows (a hunter swimming has none).
+   * Puts one actor where its mover is drawn; returns its top-left corner in maze pixels and the
+   * light where it stands. `shadow`: whether its shadow shows (a hunter swimming has none).
    */
-  function place(actor: ActorSprite, mover: Mover, visible: boolean, shadow: boolean, lightAt: (at: Point) => Rgb): Point {
+  function place(
+    actor: ActorSprite,
+    mover: Mover,
+    visible: boolean,
+    shadow: boolean,
+    lightAt: (at: Point) => Rgb,
+  ): { corner: Point; light: Rgb } {
     const at = drawnPosition(mover);
     const mazeX = Math.round(at.x * TILE_SIZE);
     const mazeY = Math.round(at.y * TILE_SIZE);
@@ -81,26 +88,36 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
     const y = layout.top + mazeY;
     // The art pipeline's hop: up 1 px during the first half of a step.
     const bob = isMoving(mover) && mover.progress > 0 && mover.progress < 0.5 ? -1 : 0;
-    const light = spriteTint(lightAt({ x: mazeX + TILE_SIZE / 2, y: mazeY + TILE_SIZE / 2 }));
+    const light = lightAt({ x: mazeX + TILE_SIZE / 2, y: mazeY + TILE_SIZE / 2 });
+    const tint = spriteTint(light);
     actor.body
       .setPosition(x, y + bob)
       .setFlipX(actor.facingLeft)
       .setVisible(visible)
-      .setTint(Phaser.Display.Color.GetColor(light[0] * 255, light[1] * 255, light[2] * 255));
+      .setTint(Phaser.Display.Color.GetColor(tint[0] * 255, tint[1] * 255, tint[2] * 255));
     actor.glow.setPosition(x, y + bob).setFlipX(actor.facingLeft).setVisible(visible);
     actor.shadow?.setPosition(x, y).setVisible(visible && shadow);
-    return { x: mazeX, y: mazeY };
+    return { corner: { x: mazeX, y: mazeY }, light };
+  }
+
+  /** Draws `alpha` of a hunter (Lights Out): hidden altogether at 0. */
+  function fade(sprite: ActorSprite & { readonly mark: Phaser.GameObjects.Text }, alpha: number): void {
+    for (const part of [sprite.body, sprite.glow, sprite.shadow, sprite.mark]) {
+      if (!part) continue;
+      part.setAlpha(alpha);
+      if (alpha <= 0) part.setVisible(false);
+    }
   }
 
   return {
-    update(current: MazeSim, lightAt: (at: Point) => Rgb): void {
+    update(current: MazeSim, lightAt: (at: Point) => Rgb, hunterVisibility?: (light: Rgb) => number): void {
       const heroMover = current.hero;
       // The hero turns as soon as a key says so (even into a wall); up and down keep the last side.
       if (heroMover.facing === 'left') hero.facingLeft = true;
       if (heroMover.facing === 'right') hero.facingLeft = false;
       // Blink while invulnerable after a catch: 4 ticks on, 4 ticks off.
       const visible = heroMover.invulnerableTicks === 0 || Math.floor(heroMover.invulnerableTicks / 4) % 2 === 0;
-      const corner = place(hero, heroMover, visible, true, lightAt);
+      const { corner } = place(hero, heroMover, visible, true, lightAt);
       torch = torchPosition(corner.x, corner.y, hero.facingLeft);
 
       for (const hunter of current.hunters) {
@@ -109,12 +126,13 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
         if (hunter.to.x < hunter.from.x) sprite.facingLeft = true;
         if (hunter.to.x > hunter.from.x) sprite.facingLeft = false;
         const swimming = tileAt(current.maze.grid, currentTile(hunter)) === 'water';
-        place(sprite, hunter, hunter.alive, !swimming, lightAt);
+        const { light } = place(sprite, hunter, hunter.alive, !swimming, lightAt);
         sprite.mark.setVisible(hunter.alive);
         if (!hunter.alive) continue;
         sprite.mark.setPosition(sprite.body.x + TILE_SIZE / 2, sprite.body.y);
         const mark = hunter.cooldownTicks > 0 ? COOLDOWN_MARK : HUNTER_MARKS[hunter.state];
         if (sprite.mark.text !== mark) sprite.mark.setText(mark);
+        if (hunterVisibility) fade(sprite, hunterVisibility(light));
       }
     },
 

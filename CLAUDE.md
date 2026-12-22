@@ -175,19 +175,27 @@ src/
     run.ts                    RunState; planRunOrder(), startRun(), huntersFor(), recordClear() (the clamped
                               modifier), afterClear(), moodScore(), trialFor(), withTrial()
     maze.ts                   MazeDef, Environment, loadMaze() (format checks + shortest path + par),
-                              validateMaze() (the design rules: "Validator", section 9), findById()
+                              validateMaze() (the design rules: "Validator", section 9), findById(),
+                              ruleTimeLimitSec() (the 2.4 rule, for a par computed at run time)
     mazeShape.ts              measureShape() (loops, dead ends), TIER_BANDS, tierBandProblems()
     mover.ts                  from / to / progress movement shared by hero and hunters; currentTile()
     player.ts                 the hero: MoveInput, one queued input, hold to repeat, turn buffering
-    enemy.ts                  EnemyType, checkEnemyType() and the hunter state machine; recruitAround() (the shout)
+    enemy.ts                  EnemyType, checkEnemyType() and the hunter state machine; recruitAround() (the shout),
+                              recruitAll() (The Gaze)
     lava.ts                   vents, one ring per spread, the exit never burns; lava distance map
     mazeSim.ts                one maze: createMazeSim(), tick() -> events, collisions, hearts, timer;
-                              isInHomeRange() (amphibious hunters); calls the final trial's hooks
+                              isInHomeRange() (amphibious hunters); calls the final trial's hooks; sim.scoring
+                              (the shortest and par a clear is judged on)
     trial.ts                  TrialRules: the five hooks a final trial plugs in (architecture rule 6)
     challenge.ts              ChallengeDef, checkChallengeDef(), challengeParam()
-    trials/finalTrial.ts      finalTrialRules(run): maze 6's rules (null for mazes 1–5); isLavaRush()
+    trials/finalTrial.ts      finalTrial(run, challengeById): maze 6's trial as { kind, rules } (null for mazes 1–5)
     trials/lavaRush.ts        Lava Rush: every hunter burns at 0.3 s, a 6 s timer (1 s intro + 5 s countdown),
                               500 ms rings
+    trials/sealedGate.ts      Sealed Gate: placeRunes(), shortestThroughRunes(); par and timer through the runes,
+                              pickup in onTick, canExit
+    trials/theGaze.ts         The Gaze: gazeTiming(), gazePhaseAt(); a step started while the eyes are open recruits
+                              every hunter (once per opening)
+    trials/lightsOut.ts       Lights Out: no rules of its own; huntersInEarshot() (who the hero can hear)
     readout.ts                the dev readout's text: mazeReadout(), attemptReadout(), verdictReadout(),
                               judgementReadout(), formatClock()
   data/                       content as JSON (section 7)
@@ -219,6 +227,10 @@ src/
                               timeline as one pure function, ladderMoment() (no Phaser, unit-tested; section 10)
     lavaRushTimeline.ts       Lava Rush on screen, from the sim's clock: beamStrength(), beamAppearsOn(),
                               countdownDigit() (no Phaser, unit-tested)
+    gazeTimeline.ts           The Gaze on screen: gazeEdgeAlpha() (the red edge, a soft pulse when seen),
+                              gazeEyeFrame() (no Phaser, unit-tested)
+    lightsOutTimeline.ts      Lights Out: lightsOutDarkness() (the fade), hunterVisibility(), drakeStepVolume(),
+                              drakeStepPan() (no Phaser, unit-tested)
     scenes/                   one file per screen (18 scenes, section 6); MazeScene runs the fixed step;
                               LadderScene draws ladderMoment(); AssetScene (invisible, launched by Boot, runs
                               all game): loading, music, ambience
@@ -227,14 +239,23 @@ src/
     input/debugKeys.ts        dev-only keys, the dev readout, the frame-time readout and the end-screen line
                               with C to copy (section 8)
     render/light.ts           the lighting formula as plain functions (falloff, ray, dither, quantise, sprite
-                              tint, the lava light grid); no Phaser, unit-tested; the shader repeats it in GLSL
-    render/mazeLighting.ts    createLitMaze(): the lit maze as one Shader object; the lava light grid on the CPU
+                              tint, the lava light grid, Lights Out's darkness); no Phaser, unit-tested; the
+                              shader repeats it in GLSL
+    render/mazeLighting.ts    createLitMaze(): the lit maze as one Shader object; the lava light grid on the CPU;
+                              setDarkness() (Lights Out)
     render/mazeView.ts        layoutFor(), tileCenter(); drawPlaceholderMaze(): the cave palette blocks, the
                               fallback when the maze art fails to load
     render/lavaView.ts        animated lava tiles (lava0-7 at 8 fps, staggered) and the crust line
     render/actorView.ts       atlas sprites: shadows, lit tint, glow pass, flip, bob, blink; "!" / "?" / "z"
                               marks, noise ring, burn flash
+    render/trialView.ts       TrialView: what maze 6's trial draws and plays (afterTick, update, hunterVisibility);
+                              createTrialView() picks the trial's own view
+    render/trialArt.ts        the trials' shapes drawn in code until pack v1.6; TRIAL_OVERLAY_DEPTH
     render/lavaRushView.ts    Lava Rush: the beam over the exit (drawn in code) and the big 5-4-3-2-1 digits
+    render/sealedGateView.ts  Sealed Gate: the runes and the seal over the exit; RUNE_COLOR (also the HUD's)
+    render/gazeView.ts        The Gaze: the red edge round the maze, its two sounds (the eyes are in HudScene)
+    render/lightsOutView.ts   Lights Out: darkens the lit maze, the drakes' steps; a fallback darkness without
+                              the shader
     audio/mute.ts             M toggles global mute; keeps its own muted flag (Phaser's getter lags)
     audio/sfx.ts              playSfx(), playStep(), playLavaSpread(), startLoop(): effects at the mix volume
     audio/music.ts            LoopChannel: one looping track at a time with the fade rule (music, ambience)
@@ -247,14 +268,17 @@ src/
     storage/                  empty until Milestone 5
 tests/core/                   Vitest unit tests for core/ (testMazes.ts: shared helpers, not a test);
                               noTrial.test.ts replays 16 recorded runs tick by tick (noTrialRecording.json);
-                              lavaRush.test.ts checks Lava Rush and its 10% spare on the real Antechamber
+                              lavaRush.test.ts checks Lava Rush and its 10% spare on the real Antechamber;
+                              sealedGate.test.ts, theGaze.test.ts and lightsOut.test.ts the three challenges
 tests/game/                   unit tests for pure game/ helpers (only files with no Phaser import);
                               content.test.ts runs the validator on every maze file and checks the content;
                               assets.test.ts checks the pack against the code (every file, frame and sound,
                               the ladder's too), what ships and the first load; light.test.ts checks the
                               lighting formula; mazeArtLedger.test.ts checks maze art loading, failure, retry
                               and the time-out; ladderTimeline.test.ts checks the ladder's timeline;
-                              lavaRushTimeline.test.ts the Lava Rush beam and countdown
+                              lavaRushTimeline.test.ts the Lava Rush beam and countdown; gazeTimeline.test.ts
+                              the red edge (never a flash) and eye frames; lightsOutTimeline.test.ts the fade,
+                              hidden hunters and the steps' volume and pan
 tools/                        maze text -> JSON converter; art/ and audio/: the Python pipeline (from the pack)
 .venv/                        git-ignored: Python 3.12 for tools/ (section 3)
 private/                      git-ignored: never committed
@@ -286,7 +310,8 @@ Verdict screen, and after the challenge or Lava Rush card before maze 6) and bef
 intro didn't just play ("Try again"). New Game always plays the intro for now; when Milestone 5 lets
 New Game skip an intro already seen (`introSeen`), the Title must start the Ladder instead.
 
-**HUD:** hearts · MAZE n/6 and cave name · the Wyrm's eyes · hunters · steps · timer · mute.
+**HUD:** hearts · MAZE n/6 and cave name · the Wyrm's eyes · hunters · steps · timer · mute. In
+Sealed Gate, the runes held sit under the hearts; in The Gaze, the eyes shut, half open and open.
 
 **Controls:** arrows or WASD move · Enter confirm · Esc pause / back · R replay a demo · M mute
 (in mazes and on the ladder) · hold Space to skip the intro · Enter or Space skips the ladder once
@@ -379,8 +404,8 @@ Also dev-only: **`?trial=gaze`, `lights`, `gate` or `rush`** in the address bar 
 trial can be hand-tested as it lands). New Game skips the intro and mazes 1–5, recording each as
 cleared at par (verdict 0, so the modifier stays 0 and the Antechamber gets its base 3 hunters), and
 goes straight to that trial's card (with that challenge), then the ladder and the Antechamber. It
-works with `?seed=`. The end screens show five "at par" rows. Until steps 4–8 build them, the
-three challenges play the Antechamber with no extra rules.
+works with `?seed=`. The end screens show five "at par" rows. Every trial plays with its own
+rules (section 9, "MVP challenges as built"); the challenge card stays the placeholder until step 11.
 
 **End-screen playtest line** (dev only): the screen a maze leads to (GameOver; Verdict, Judgement or
 ChapterComplete after a clear) shows the whole attempt on one line, built by `attemptReadout()` in
@@ -716,6 +741,42 @@ sees. Lose distance = detect + 3.
 - **Sealed Gate:** 2–3 rune keys are placed at runtime on BFS-far tiles; par is recomputed through
   every key order.
 
+**MVP challenges as built** (Milestone 4, steps 4–8; Suryansh's D3–D5 and D7; numbers in
+`data/challenges.json`). The challenge's hunters are the usual ones (base + the Wyrm's modifier).
+- **Sealed Gate** (`core/trials/sealedGate.ts`): **2 runes**, placed by `onMazeStart` from the
+  maze's seed (its own stream, so the hunters wander exactly as without runes). Each is on a plain
+  `.` floor tile (never a vent, S or X), not on a spawn slot, and at least **12 BFS steps** from S,
+  from X and from the other rune (so never in the safe zone or within 3 of X). The exit stays shut
+  until both are taken (`canExit`). **The clear is judged on the shortest walk S → runes (better
+  order) → X**: `sim.scoring` holds that shortest path and its par, and the end tables, the
+  verdict rules and dev keys 1–3 all use it. The **time limit** is the usual 2.4 rule on that par
+  (`ruleTimeLimitSec()`; e.g. shortest 98 → 105 s, 118 → 115 s). A rune is picked up in `onTick`
+  (Suryansh: option B), right after the hero moves, so it always counts before the exit check in the
+  same tick (architecture rule 6 is unchanged). Over 2000 seeds the runes add nothing on 5.5% (both
+  on a shortest route; D7 doesn't forbid it), 1–20 steps on 16%, and more than 60 on 57%. On screen: the
+  runes glow where they lie (drawn in code), the seal sits on the exit and flares while the hero
+  stands on it, and the HUD shows the runes held under the hearts.
+- **The Gaze** (`core/trials/theGaze.ts`): a fixed cycle from the maze's start: shut 7 s, warning
+  1 s (`gaze_warning`), open 2 s, then every 10 s (warnings at 7, 17, 27 s …). **Starting a step**
+  while the eyes are open is seen (`onPlayerStep`, which runs before `onTick` updates the eyes, so a
+  step started in the tick they open, or already under way, is safe). Being seen recruits every
+  hunter a shout could (alive, wandering or searching, not cooling down) wherever it is
+  (`recruitAll()`), plays `gaze_spotted`, and happens **once per opening**. On screen: the HUD eyes
+  are shut, half open or wide (placeholders: the usual frame squashed or stretched and tinted red
+  until pack v1.6), and a faint red edge round the maze fades in while they are open and swells
+  once, over 0.25 s and back over 0.75 s, when the hero is seen (`gazeTimeline.ts`; a test checks it
+  never changes by more than 0.04 a tick).
+- **Lights Out** (`core/trials/lightsOut.ts`: no hooks, the rules are unchanged): the maze appears
+  lit, and from 0.3 s its light fades out over 0.5 s with `lights_out`. Then the shader drops the
+  baked light for a flat **0.03 ambient**, keeps the torch and the lava light, and keeps glowing
+  pixels only within **2 tiles** of the exit (ASSETS.md's recipe; `setDarkness()`). **Hunters
+  outside the torch light aren't drawn** (D3, option A): each fades with the light where it stands
+  (fully drawn up to about 4.3 tiles from the torch on a clear line, hidden from about 5.4; body,
+  glow, shadow and mark together). They are **heard**: each step of the nearest **2** hunters within
+  **10** BFS steps (`huntersInEarshot()`) plays `drake_step_1..3`, louder the closer and panned
+  towards its side of the hero. Shouts still play and show their ring. Without the shader (the
+  Canvas renderer, or placeholder blocks) a black overlay with a hole round the hero stands in.
+
 **Maze tiers** (Milestone 3A; `TIER_BANDS` in `core/mazeShape.ts`). Each difficulty must *play*
 differently, not only be longer, so the validator measures each maze's shape and checks it against
 its tier's band:
@@ -1041,6 +1102,27 @@ Rules settled after the original brief, with the date they were decided:
   - **Small calls while building Lava Rush** (open to change): the beam stays at half strength during
     the countdown instead of going out at 1 s, so a player who looked away can still find the exit;
     when several hunters burn in one tick, one burn sound plays (like shouts).
+  - **Checkpoint 1** (steps 1–3) committed as `5984fd0`. Suryansh kept both small calls.
+- **2026-12-22, Milestone 4 steps 4–8** (Sealed Gate, The Gaze, Lights Out; built as section 9,
+  "MVP challenges as built"):
+  - **Rune pickup: option B** (Suryansh): in `onTick`, right after the hero moves; architecture
+    rule 6 is unchanged (no new hook).
+  - **`sim.scoring`** (new): the shortest path and par a clear is judged on. Every maze but Sealed
+    Gate keeps its own; the end tables, verdicts and dev keys read it.
+  - **Measured, not decided:** on 5.5% of seeds both runes land on a shortest route, so Sealed Gate
+    adds no walking (D7 allows it). Raised with Suryansh at checkpoint 2.
+  - **Small calls (open to change):**
+    - Lights Out fades from 0.3 s to 0.8 s rather than starting dark, so the player sees it happen.
+    - Hunters fade with the light rather than popping in and out, between a light of 0.06 (hidden)
+      and 0.18 (fully drawn).
+    - A heard step is panned by where the hunter is relative to the hero, not on the screen, at most
+      0.7 to one side. Its volume runs from 0.8 next to the hero to 0.15 at 10 steps.
+    - The red edge is 0.28 while the eyes are open and swells by 0.32 when seen. The eyes'
+      placeholders are the usual frame squashed (shut), half-height (warning) or larger and red
+      (open).
+    - The gate opens 0.3 s after the last rune's pickup, so the two sounds don't land together. The
+      seal flares while the hero stands on a sealed exit.
+    - The stand-in sounds listed in section 10.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -1050,7 +1132,7 @@ Rules settled after the original brief, with the date they were decided:
 Milestones 0–3A used placeholder boxes. Since **Milestone 3B** the game uses Suryansh's asset pack
 (v1.4 since the ladder; `ASSETS.md` describes every file), made by the Python pipeline in `tools/`.
 v1.3's title theme and the Wyrm's and coin-toss sounds are in the repo but not loaded or shipped
-until Milestones 4–5 use them.
+until Milestones 4–5 use them (except `wyrm_laugh`'s files, which ship as `gaze_spotted`'s stand-in).
 
 **The pack is generated output. Never hand-edit its PNGs, JSON or audio.** If something in it is
 wrong or missing, tell Suryansh, who fixes the pack. Re-running `tools/art/render_mazes.py` (with
@@ -1142,10 +1224,28 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
 - **Stand-in sounds (Milestone 4):** the new sounds are played by the names asset pack v1.6 will
   give them (`gaze_warning`, `gaze_spotted`, `lights_out`, `drake_step_1..3`, `rune_pickup`,
   `gate_unseal`, `beam_reveal`). Until v1.6 arrives, `PLACEHOLDER_SFX` in `manifest.ts` loads each
-  under its own name from an existing sound's files (so far `beam_reveal` ← `respawn_at_entry`).
+  under its own name from an existing sound's files: `beam_reveal` ← `respawn_at_entry`,
+  `rune_pickup` ← `ui_select`, `gate_unseal` ← `ladder_land`, `gaze_warning` ← `timer_warning_tick`,
+  `gaze_spotted` ← `wyrm_laugh`, `lights_out` ← `wall_bump`, `drake_step_1..3` ← `step_obsidian_1..3`
+  (the Forge's floor, so the drakes don't sound like the hero on the Antechamber's tile).
   `assets.test.ts` fails once the pack has a sound that still has a stand-in: then delete its line.
-- **Lava Rush's beam** is drawn in code (`render/lavaRushView.ts`): two small canvas textures (a
-  shaft, a round glow) stretched over the exit with the ADD blend, so the camera's bloom catches them.
+  `playSfx()` takes a pan (−1 … 1) for the drakes' steps.
+- **The trials' art is drawn in code until pack v1.6** (`render/trialArt.ts`), and the names v1.6
+  will use are kept for it: `sprites/trial` `rune0..2`, `exit_seal`, `exit_unseal0..3`; `hud/runes`
+  `empty` / `full`; the eyes atlas's `shut`, `half`, `wide-2` … `wide+2` (HudScene uses those frames
+  as soon as the atlas has them).
+  - **Lava Rush's beam** (`render/lavaRushView.ts`): two small canvas textures (a shaft, a round
+    glow) stretched over the exit with the ADD blend, so the camera's bloom catches them.
+  - **Sealed Gate:** a cyan diamond per rune with a soft glow (ADD), a violet slab with a cross over
+    the exit; a ring when a rune is taken, and the seal swells and fades 0.3 s later when the last one
+    is (`rune_pickup`, then `gate_unseal`). In the HUD, two 7 × 7 squares under the hearts.
+  - **The Gaze:** a red edge texture (clear in the middle) over the play area, under the HUD.
+  - Everything a trial draws over the actors (beam, digits, red edge, Lights Out's fallback) is at
+    `TRIAL_OVERLAY_DEPTH`; runes and the seal are made before the actors, so they walk over them.
+- **Lights Out in the shader:** two more uniforms do the darkness (`uDarkness`, faded in by the
+  game; `uAmbient`) and two the exit's glow (`uExitTile`, `uExitGlowTiles`). At darkness 0 they
+  change nothing, so every other maze draws exactly as before. `light.ts` has the same two steps
+  (`bakedLightInDarkness()`, `glowKeptInDarkness()`), and the sprites' light uses them too.
 
 **Loading and what ships:**
 - Boot loads the atlases and `audio.json` before "Press any key" (`bootFiles()`; first load budget:
@@ -1189,7 +1289,7 @@ other 9 challenges and the other 5 enemy abilities.
 | 1 | **Vertical slice:** one maze + loader, BFS shortest path and par with tests, movement with one queued input, one enemy type (wander, detect, shout, chase with ramp and cap, search, safe zone), timer, lava flood fill that kills everyone, hearts + respawn invulnerability, HUD with tracking eyes, placeholder boxes and beeps. **Gate:** playtest "is running and escaping fun?" | Done (2026-12-19); gate passed 2026-12-21, tag `v0.1-slice` |
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
 | 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | Done (2026-12-22): 3A `ba6414e`, 3B `355d7b9`, then the maze-art fix `c822915` and the amphibious eel `c41876b`; tag `v0.3-content` |
-| 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | In progress: steps 1–3 of 13 (trial hooks, the challenge draw, `?trial=`, Lava Rush) |
+| 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | In progress: steps 1–8 of 13 (trial hooks, the challenge draw, `?trial=`, Lava Rush; Sealed Gate, The Gaze, Lights Out) |
 | 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | Not started |
 
 After the first push, Suryansh must set **Settings → Pages → Source: GitHub Actions** once, or the

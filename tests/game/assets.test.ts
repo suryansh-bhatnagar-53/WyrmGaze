@@ -11,6 +11,7 @@ import {
   LADDER_IMAGES,
   LADDER_SFX,
   LADDER_SPEC,
+  DRAKE_STEP_SFX,
   LAVA_SPREAD_SFX,
   MAZE_ART_HEIGHT,
   MAZE_ART_WIDTH,
@@ -164,7 +165,12 @@ describe('audio.json', () => {
   });
 
   it("has every effect the game plays (or its stand-in), and each enemy type's alert_<spriteKey>", () => {
-    const names = [...Object.values(SFX), ...LAVA_SPREAD_SFX, ...allEnemyTypes().map((type) => alertSfx(type.spriteKey))];
+    const names = [
+      ...Object.values(SFX),
+      ...LAVA_SPREAD_SFX,
+      ...DRAKE_STEP_SFX,
+      ...allEnemyTypes().map((type) => alertSfx(type.spriteKey)),
+    ];
     for (const name of names) expect(audioList.sfx, name).toHaveProperty([PLACEHOLDER_SFX[name] ?? name]);
   });
 

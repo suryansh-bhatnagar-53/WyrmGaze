@@ -128,6 +128,31 @@ export function isLavaLightTile(tileX: number, tileY: number): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Lights Out (ASSETS.md): "ignore light.png and use a flat 0.03 ambient, keep the torch, and keep
+// emissive pixels only within about 2 tiles of the exit". `darkness` fades it in: 0 is the maze as
+// usual, 1 is fully dark (game/lightsOutTimeline.ts).
+
+/** One channel of the baked light (already × BAKED_LIGHT_SCALE), faded towards a flat ambient. */
+export function bakedLightInDarkness(baked: number, ambient: number, darkness: number): number {
+  return baked + (ambient - baked) * darkness;
+}
+
+/**
+ * How much of a pixel's glow is kept: all of it within `glowTiles` tiles of the exit (counted
+ * across and down, so a square round it), fading to none elsewhere as the darkness comes in.
+ */
+export function glowKeptInDarkness(
+  tileX: number,
+  tileY: number,
+  exit: { readonly x: number; readonly y: number },
+  glowTiles: number,
+  darkness: number,
+): number {
+  const nearExit = Math.max(Math.abs(tileX - exit.x), Math.abs(tileY - exit.y)) <= glowTiles;
+  return nearExit ? 1 : 1 - darkness;
+}
+
+// ---------------------------------------------------------------------------
 // Lava light, on the CPU: there can be a hundred lava lights, too many to add up per pixel on the
 // GPU. Lava only ever grows, so each new lava tile's light is added once, to a grid of 4 × 4 px
 // cells; the GPU then smooths between cell centres (LINEAR filtering).

@@ -1,10 +1,14 @@
 import Phaser from 'phaser';
 import type { Point } from '../../core/grid';
 import type { MazeSim } from '../../core/mazeSim';
+import { SFX } from '../assets/manifest';
+import { playSfx } from '../audio/sfx';
 import { GAME_HEIGHT, GAME_WIDTH, HUD_HEIGHT, TILE_SIZE } from '../display';
-import { beamStrength, countdownDigit } from '../lavaRushTimeline';
+import { beamAppearsOn, beamStrength, countdownDigit } from '../lavaRushTimeline';
 import { addText } from '../ui/text';
 import { tileCenter, type MazeLayout } from './mazeView';
+import { TRIAL_OVERLAY_DEPTH } from './trialArt';
+import type { TrialView } from './trialView';
 
 /**
  * Lava Rush on screen: the beam of light over the exit and the big 5-4-3-2-1 countdown.
@@ -13,12 +17,6 @@ import { tileCenter, type MazeLayout } from './mazeView';
  * a soft glow around it, and three rings when it appears, all added on top (ADD blend),
  * so the camera's bloom makes them shine.
  */
-export interface LavaRushView {
-  /** Called once per frame. */
-  update(sim: MazeSim): void;
-  /** The beam appears: the rings go out from the exit. */
-  reveal(): void;
-}
 
 const SHAFT_KEY = 'lava-rush-shaft';
 const GLOW_KEY = 'lava-rush-glow';
@@ -33,7 +31,7 @@ const RING_DELAYS_MS = [0, 200, 400] as const;
 const DIGIT_POP_SCALE = 1.6;
 const DIGIT_SIZE_PX = 48;
 
-export function createLavaRushView(scene: Phaser.Scene, layout: MazeLayout, exit: Point): LavaRushView {
+export function createLavaRushView(scene: Phaser.Scene, layout: MazeLayout, exit: Point): TrialView {
   makeBeamTextures(scene);
   const centre = tileCenter(layout, exit);
   // The shaft falls from the top of the maze onto the exit tile (it would only be hidden under
@@ -45,11 +43,13 @@ export function createLavaRushView(scene: Phaser.Scene, layout: MazeLayout, exit
     .setOrigin(0.5, 1)
     .setDisplaySize(SHAFT_WIDTH, shaftHeight)
     .setBlendMode(Phaser.BlendModes.ADD)
+    .setDepth(TRIAL_OVERLAY_DEPTH)
     .setAlpha(0);
   const glow = scene.add
     .image(centre.x, centre.y, GLOW_KEY)
     .setDisplaySize(GLOW_SIZE, GLOW_SIZE)
     .setBlendMode(Phaser.BlendModes.ADD)
+    .setDepth(TRIAL_OVERLAY_DEPTH)
     .setAlpha(0);
 
   // The digit sits in the middle of the play area (below the HUD), over everything else.
@@ -57,10 +57,32 @@ export function createLavaRushView(scene: Phaser.Scene, layout: MazeLayout, exit
     .setFontSize(DIGIT_SIZE_PX)
     .setStroke('#1a0c08', 6)
     .setOrigin(0.5)
+    .setDepth(TRIAL_OVERLAY_DEPTH)
     .setVisible(false);
   let shownDigit: number | null = null;
 
+  /** The beam appears: the rings go out from the exit. */
+  function reveal(): void {
+    playSfx(scene, SFX.beamReveal);
+    for (const delay of RING_DELAYS_MS) {
+      const ring = scene.add.circle(centre.x, centre.y, RING_RADIUS).setStrokeStyle(2, BEAM_COLOR).setScale(0.05);
+      ring.setBlendMode(Phaser.BlendModes.ADD).setDepth(TRIAL_OVERLAY_DEPTH);
+      scene.tweens.add({
+        targets: ring,
+        scale: 1,
+        alpha: 0,
+        delay,
+        duration: 700,
+        onComplete: () => ring.destroy(),
+      });
+    }
+  }
+
   return {
+    afterTick(sim: MazeSim): void {
+      if (beamAppearsOn(sim.elapsedTicks)) reveal();
+    },
+
     update(sim: MazeSim): void {
       const strength = beamStrength(sim.elapsedTicks, sim.lavaStartTick);
       shaft.setAlpha(strength);
@@ -77,21 +99,6 @@ export function createLavaRushView(scene: Phaser.Scene, layout: MazeLayout, exit
       digit.setText(String(next)).setVisible(true).setAlpha(1).setScale(DIGIT_POP_SCALE);
       scene.tweens.add({ targets: digit, scale: 1, duration: 200, ease: 'Back.Out' });
       scene.tweens.add({ targets: digit, alpha: 0.2, delay: 450, duration: 450 });
-    },
-
-    reveal(): void {
-      for (const delay of RING_DELAYS_MS) {
-        const ring = scene.add.circle(centre.x, centre.y, RING_RADIUS).setStrokeStyle(2, BEAM_COLOR).setScale(0.05);
-        ring.setBlendMode(Phaser.BlendModes.ADD);
-        scene.tweens.add({
-          targets: ring,
-          scale: 1,
-          alpha: 0,
-          delay,
-          duration: 700,
-          onComplete: () => ring.destroy(),
-        });
-      }
     },
   };
 }

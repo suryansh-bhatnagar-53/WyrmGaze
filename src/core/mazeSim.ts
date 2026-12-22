@@ -58,7 +58,20 @@ export type SimEvent =
   | { readonly type: 'heartLost'; readonly heartsLeft: number }
   | { readonly type: 'cleared' }
   | { readonly type: 'burned' }
-  | { readonly type: 'caught' };
+  | { readonly type: 'caught' }
+  // The final trial's own events (core/trials/).
+  | { readonly type: 'runeTaken'; readonly at: Point; readonly runesLeft: number }
+  | { readonly type: 'gateUnsealed' }
+  | { readonly type: 'gazeWarning' }
+  | { readonly type: 'gazeOpen' }
+  | { readonly type: 'gazeShut' }
+  | { readonly type: 'gazeSpotted'; readonly recruited: readonly string[] };
+
+/** The route a clear is judged against: the maze's own, unless the trial changes it (Sealed Gate). */
+export interface Scoring {
+  readonly shortestPath: number;
+  readonly par: number;
+}
 
 export interface MazeSim {
   readonly maze: Maze;
@@ -67,6 +80,8 @@ export interface MazeSim {
   readonly random: Random;
   /** The final trial's rules (maze 6), or null for mazes 1–5. */
   readonly trial: TrialRules | null;
+  /** Shortest path and par for the end screens: the maze's, or the trial's (set in onMazeStart). */
+  scoring: Scoring;
   status: SimStatus;
   elapsedTicks: number;
   ticksLeft: number;
@@ -103,6 +118,7 @@ export function createMazeSim(
     seed,
     random: createRandom(seed),
     trial,
+    scoring: { shortestPath: maze.shortestPath, par: maze.par },
     status: 'playing',
     elapsedTicks: 0,
     ticksLeft: Math.round(maze.timeLimitSec * TICKS_PER_SECOND),

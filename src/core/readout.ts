@@ -43,7 +43,8 @@ export function mazeReadout(sim: MazeSim, run: RunState): string {
   const lavaAt = sim.lavaStartTick === null ? '--:--' : formatClock(sim.lavaStartTick / TICKS_PER_SECOND);
   const lava = `lava at ${lavaAt} · closest ${sim.closestLava ?? '--'} tiles`;
   const trial = run.trial ? `  trial: ${trialName(run.trial, run.challenge)}` : '';
-  return `seed ${run.seed}  maze ${mazeNumber(run)}/${MAZES_PER_RUN}  shortest ${sim.maze.shortestPath}  par ${sim.maze.par}  ${lava}${trial}`;
+  // sim.scoring: Sealed Gate's shortest and par run through its runes.
+  return `seed ${run.seed}  maze ${mazeNumber(run)}/${MAZES_PER_RUN}  shortest ${sim.scoring.shortestPath}  par ${sim.scoring.par}  ${lava}${trial}`;
 }
 
 /**

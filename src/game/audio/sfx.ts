@@ -14,9 +14,10 @@ export type GameSound = ReturnType<Phaser.Scene['sound']['add']>;
  * (AssetScene), so a menu sound right at the start may be silent: that is fine, nothing waits
  * for it. `scene.sound` belongs to the whole game, so M (mute) silences these too.
  */
-export function playSfx(scene: Phaser.Scene, name: string, volume = SFX_VOLUME): void {
+export function playSfx(scene: Phaser.Scene, name: string, volume = SFX_VOLUME, pan = 0): void {
   if (!scene.cache.audio.exists(name)) return;
-  scene.sound.play(name, { volume });
+  // Pan: −1 full left … 1 full right (Web Audio only; HTML5 audio ignores it).
+  scene.sound.play(name, { volume, pan });
 }
 
 /** One footstep on a surface ('stone', 'water', ...): one of its three recordings at random. */

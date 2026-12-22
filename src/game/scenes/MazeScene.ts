@@ -15,24 +15,23 @@ import {
 } from '../../core/run';
 import type { DeathCause } from '../../core/runShape';
 import { devClearSteps } from '../../core/scoring';
-import { finalTrialRules, isLavaRush } from '../../core/trials/finalTrial';
+import { finalTrial, type FinalTrial } from '../../core/trials/finalTrial';
 import { TICK_MS } from '../../core/tuning';
 import { SFX, alertSfx, ambienceKey, musicKey } from '../assets/manifest';
 import { MAZE_ART_TRIES } from '../assets/mazeArtLedger';
 import { enableMuteKey } from '../audio/mute';
 import { playLavaSpread, playSfx, playStep, startLoop, type GameSound } from '../audio/sfx';
-import { caveFor, mazeById } from '../content';
+import { caveFor, challengeById, mazeById } from '../content';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH, TILE_SIZE } from '../display';
 import { onAction } from '../input/actions';
 import { createDebugReadout, onDebugKey, showDebugHint, showFrameTime } from '../input/debugKeys';
 import { createMovementInput, type MovementInput } from '../input/movementInput';
-import { beamAppearsOn } from '../lavaRushTimeline';
 import { createActorView, type ActorView } from '../render/actorView';
-import { createLavaRushView, type LavaRushView } from '../render/lavaRushView';
 import { createLavaView, type LavaView } from '../render/lavaView';
 import type { Rgb } from '../render/light';
-import { createLitMaze, type LitMaze } from '../render/mazeLighting';
+import { createLitMaze, type DarkMode, type LitMaze } from '../render/mazeLighting';
 import { drawPlaceholderMaze, layoutFor } from '../render/mazeView';
+import { createTrialView, type TrialView } from '../render/trialView';
 import { SceneKey } from '../sceneKeys';
 import { addText } from '../ui/text';
 import { assetsOf, type AssetScene } from './AssetScene';
@@ -88,13 +87,15 @@ export class MazeScene extends Phaser.Scene {
   private maze!: Maze;
   private assets!: AssetScene;
   private sim!: MazeSim;
+  /** Maze 6's trial (what to draw and play for it), or null for mazes 1–5. */
+  private trial: FinalTrial | null = null;
   private movement!: MovementInput;
   private actorView!: ActorView;
   private lavaView!: LavaView;
   /** The lit maze, or null when it is drawn unlit from placeholder blocks. */
   private litMaze: LitMaze | null = null;
-  /** The beam and the countdown, only when the final trial is Lava Rush. */
-  private lavaRushView: LavaRushView | null = null;
+  /** What the final trial draws and plays (render/trialView.ts); null for mazes 1–5. */
+  private trialView: TrialView | null = null;
   private loadingText: Phaser.GameObjects.Text | null = null;
   private lavaLoop: GameSound | null = null;
   private footsteps: { readonly land: string; readonly water: string } | null = null;
@@ -119,7 +120,8 @@ export class MazeScene extends Phaser.Scene {
     this.started = false;
     this.ending = false;
     this.litMaze = null;
-    this.lavaRushView = null;
+    this.trial = null;
+    this.trialView = null;
     this.lavaLoop = null;
     this.loadingText = null;
   }
@@ -150,20 +152,19 @@ export class MazeScene extends Phaser.Scene {
       this.accumulatorMs += Math.min(delta, MAX_CATCH_UP_MS);
       while (this.accumulatorMs >= TICK_MS && !this.ending) {
         this.accumulatorMs -= TICK_MS;
-        this.handleEvents(tick(this.sim, this.movement.next()));
+        const events = tick(this.sim, this.movement.next());
+        this.handleEvents(events);
         this.playStateSounds();
-        if (this.lavaRushView && beamAppearsOn(this.sim.elapsedTicks)) {
-          playSfx(this, SFX.beamReveal);
-          this.lavaRushView.reveal();
-        }
+        this.trialView?.afterTick(this.sim, events);
       }
     }
+    // The trial first: Lights Out darkens the maze before the actors read its light.
+    this.trialView?.update(this.sim);
     const litMaze = this.litMaze;
-    this.actorView.update(this.sim, litMaze ? (at) => litMaze.lightAt(at) : UNLIT);
+    this.actorView.update(this.sim, litMaze ? (at) => litMaze.lightAt(at) : UNLIT, this.trialView?.hunterVisibility);
     litMaze?.setTorch(this.actorView.torch());
     litMaze?.update();
     this.lavaView.update(this.time.now);
-    this.lavaRushView?.update(this.sim);
     // Inside the DEV check so a production build doesn't build the text every frame (or contain it).
     if (import.meta.env.DEV) this.showReadout(mazeReadout(this.sim, this.run));
   }
@@ -175,13 +176,14 @@ export class MazeScene extends Phaser.Scene {
     const { environment, enemyType } = caveFor(maze);
     const hunters = huntersFor(maze.baseEnemyCount, this.run.modifier);
     // Maze 6 brings the final trial's rules (Lava Rush or a challenge); mazes 1–5 have none.
-    this.sim = createMazeSim(maze, enemyType, currentMazeSeed(this.run), hunters, finalTrialRules(this.run));
+    this.trial = finalTrial(this.run, challengeById);
+    this.sim = createMazeSim(maze, enemyType, currentMazeSeed(this.run), hunters, this.trial?.rules ?? null);
     this.lastSteps = 0;
     this.lastSecondsShown = secondsLeft(this.sim);
 
     const layout = layoutFor(maze.grid);
     if (this.assets.mazeArtState(maze.id) === 'ready') {
-      this.litMaze = createLitMaze(this, maze.id, maze.grid, layout);
+      this.litMaze = createLitMaze(this, maze.id, maze.grid, layout, this.darkMode());
     } else {
       // The fallback looks like an art bug, so say why (dev only: inside the check, so a
       // production build doesn't contain the message).
@@ -196,9 +198,10 @@ export class MazeScene extends Phaser.Scene {
       drawPlaceholderMaze(this, maze, environment, layout);
     }
     this.lavaView = createLavaView(this, maze.grid, layout);
+    // Before the actors, so they walk over the runes and the seal; the trial's overlays (the
+    // beam, the digits, the red edge) have their own depth, above them.
+    if (this.trial) this.trialView = createTrialView(this, this.trial, this.sim, layout, this.litMaze);
     this.actorView = createActorView(this, this.sim, layout);
-    // Drawn after the actors, so the beam and the digits are on top.
-    if (isLavaRush(this.run)) this.lavaRushView = createLavaRushView(this, layout, maze.exit);
     this.movement = createMovementInput(this);
     // Filters (bloom) need WebGL.
     if (this.renderer.type === Phaser.WEBGL) Phaser.Actions.AddEffectBloom(this.cameras.main, BLOOM);
@@ -208,7 +211,7 @@ export class MazeScene extends Phaser.Scene {
     this.assets.ambience.play(ambienceKey(environment.audioKey));
     this.footsteps = this.assets.footstepSurfaces(environment.audioKey);
 
-    const hudData: HudSceneData = { mazeNumber: mazeNumber(this.run), caveName: maze.name, sim: this.sim };
+    const hudData: HudSceneData = { mazeNumber: mazeNumber(this.run), caveName: maze.name, sim: this.sim, trial: this.trial };
     this.scene.launch(SceneKey.Hud, hudData);
 
     onAction(this, 'pause', () => this.openPause());
@@ -217,6 +220,13 @@ export class MazeScene extends Phaser.Scene {
     this.setUpDebugKeys(layout.top + (maze.grid.height - 1) * TILE_SIZE + 4);
     showFrameTime(this, GAME_WIDTH - 4, layout.top + 4);
     this.listenToTheGame();
+  }
+
+  /** Lights Out's darkness settings for the lit maze; null for every other maze. */
+  private darkMode(): DarkMode | null {
+    if (this.trial?.kind !== 'lights-out') return null;
+    const { ambient, exitGlowTiles } = this.trial.rules.params;
+    return { exit: this.maze.exit, ambient, exitGlowTiles };
   }
 
   private handleEvents(events: readonly SimEvent[]): void {
@@ -328,7 +338,7 @@ export class MazeScene extends Phaser.Scene {
    * so a whole run can be tested without pacing exact step counts.
    */
   private setUpDebugKeys(readoutY: number): void {
-    const steps = devClearSteps(this.sim.maze.shortestPath);
+    const steps = devClearSteps(this.sim.scoring.shortestPath);
     showDebugHint(this, 38, '1 clear +3  2 clear 0  3 clear -1  4 lava in 5 s');
     this.showReadout = createDebugReadout(this, 12, readoutY);
     const unlessEnding = (action: () => void) => (): void => {
@@ -396,7 +406,9 @@ export class MazeScene extends Phaser.Scene {
     const maze = this.sim.maze;
     const nextId = nextMazeId(this.run);
     const nextBase = nextId === null ? null : mazeById(nextId).baseEnemyCount;
-    const cleared = { mazeId: maze.id, name: maze.name, shortestPath: maze.shortestPath, par: maze.par, steps };
+    // sim.scoring: the maze's shortest and par, or Sealed Gate's through its runes.
+    const { shortestPath, par } = this.sim.scoring;
+    const cleared = { mazeId: maze.id, name: maze.name, shortestPath, par, steps };
     const { run, verdict, modifierChange } = recordClear(this.run, cleared, nextBase);
 
     // Each dev line is built inside an `import.meta.env.DEV` check, so production builds
@@ -434,8 +446,8 @@ export class MazeScene extends Phaser.Scene {
       death: {
         mazeNumber: mazeNumber(this.run),
         name: maze.name,
-        shortestPath: maze.shortestPath,
-        par: maze.par,
+        shortestPath: this.sim.scoring.shortestPath,
+        par: this.sim.scoring.par,
         steps: this.sim.hero.steps,
         cause,
       },

@@ -22,6 +22,7 @@ import {
   MIN_SHORTEST_PATH,
   MIN_SPAWN_DISTANCE,
   SAFE_ZONE_RADIUS,
+  TIME_LIMIT_SLACK,
 } from './tuning';
 
 export const DIFFICULTIES = ['easy', 'medium', 'hard', 'final'] as const;
@@ -164,6 +165,15 @@ export function loadMaze(def: MazeDef): Maze {
 /** The smallest fair time limit for a given number of hunters (CLAUDE.md, fairness rule). */
 export function minimumFairTimeSec(par: number, enemyCount: number): number {
   return (FAIR_TIME_FACTOR * par * HERO_STEP_MS) / 1000 + FAIR_SECONDS_PER_ENEMY * enemyCount;
+}
+
+/**
+ * How every maze's time limit was chosen: the fair minimum at the most hunters the Wyrm can send
+ * (2 × base) × TIME_LIMIT_SLACK, rounded up to the next 5 s. The maze files hold the result
+ * (content.test.ts checks it); Sealed Gate uses it on the par through its runes.
+ */
+export function ruleTimeLimitSec(par: number, baseEnemyCount: number): number {
+  return Math.ceil((minimumFairTimeSec(par, 2 * baseEnemyCount) * TIME_LIMIT_SLACK) / 5) * 5;
 }
 
 /** "(3, 7)": how the validator names a tile. */

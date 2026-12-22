@@ -406,9 +406,7 @@ export function recruitAround(shouter: Hunter, hunters: readonly Hunter[], world
   const heard = distancesFrom(grid, [currentTile(shouter)], (point) => isOpenTile(grid, point));
   const recruited: string[] = [];
   for (const hunter of hunters) {
-    if (hunter === shouter || !hunter.alive) continue;
-    if (hunter.state !== 'wander' && hunter.state !== 'search') continue;
-    if (hunter.cooldownTicks > 0) continue;
+    if (hunter === shouter || !canBeRecruited(hunter)) continue;
     const distance = distanceAt(grid, heard, currentTile(hunter));
     if (distance !== UNREACHABLE && distance <= world.type.shoutRadius) {
       startChase(hunter, world.heroTile);
@@ -416,4 +414,25 @@ export function recruitAround(shouter: Hunter, hunters: readonly Hunter[], world
     }
   }
   return recruited;
+}
+
+/**
+ * The Gaze spots the hero: every hunter that a shout could recruit joins the chase, wherever it
+ * is (the Wyrm's alarm reaches the whole maze). Returns the ids of the hunters that joined.
+ * Like any recruit, a far-off hunter that can't close in gives up after 2 s and searches the
+ * tile the hero was seen on.
+ */
+export function recruitAll(hunters: readonly Hunter[], heroTile: Point): string[] {
+  const recruited: string[] = [];
+  for (const hunter of hunters) {
+    if (!canBeRecruited(hunter)) continue;
+    startChase(hunter, heroTile);
+    recruited.push(hunter.id);
+  }
+  return recruited;
+}
+
+/** Alive, wandering or searching, and not cooling down. */
+function canBeRecruited(hunter: Hunter): boolean {
+  return hunter.alive && (hunter.state === 'wander' || hunter.state === 'search') && hunter.cooldownTicks === 0;
 }

@@ -6,9 +6,11 @@ import {
   SPRITE_MIN_LIGHT,
   TORCH,
   addLavaTileLight,
+  bakedLightInDarkness,
   bayer4,
   createLavaLightGrid,
   falloff,
+  glowKeptInDarkness,
   lavaLightAt,
   lightAt,
   quantise,
@@ -113,5 +115,27 @@ describe('lava light grid', () => {
     expect(open).toBeGreaterThan(0);
     addLavaTileLight(grid, 0, 2, isWall);
     expect(lavaLightAt(grid, 26, 42)).toBeGreaterThan(open);
+  });
+});
+
+describe('Lights Out (ASSETS.md: a flat 0.03 ambient, glow only within 2 tiles of the exit)', () => {
+  it('changes nothing at darkness 0', () => {
+    expect(bakedLightInDarkness(1.4, 0.03, 0)).toBe(1.4);
+    expect(glowKeptInDarkness(0, 0, { x: 20, y: 10 }, 2, 0)).toBe(1);
+  });
+
+  it('replaces the baked light with the ambient at darkness 1, and fades between', () => {
+    expect(bakedLightInDarkness(1.4, 0.03, 1)).toBeCloseTo(0.03, 10);
+    expect(bakedLightInDarkness(0, 0.03, 1)).toBeCloseTo(0.03, 10);
+    expect(bakedLightInDarkness(1, 0, 0.25)).toBeCloseTo(0.75, 10);
+  });
+
+  it('keeps the glow in a square of 2 tiles round the exit, and darkens the rest', () => {
+    const exit = { x: 27, y: 13 };
+    expect(glowKeptInDarkness(27, 13, exit, 2, 1)).toBe(1);
+    expect(glowKeptInDarkness(25, 11, exit, 2, 1)).toBe(1);
+    expect(glowKeptInDarkness(24, 13, exit, 2, 1)).toBe(0);
+    expect(glowKeptInDarkness(27, 10, exit, 2, 1)).toBe(0);
+    expect(glowKeptInDarkness(5, 5, exit, 2, 0.5)).toBe(0.5);
   });
 });

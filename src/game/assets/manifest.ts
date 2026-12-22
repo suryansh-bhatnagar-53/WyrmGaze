@@ -168,7 +168,15 @@ export const SFX = {
   verdictSame: 'verdict_no_change',
   // Milestone 4, the final trial (stand-ins until asset pack v1.6: PLACEHOLDER_SFX).
   beamReveal: 'beam_reveal',
+  runePickup: 'rune_pickup',
+  gateUnseal: 'gate_unseal',
+  gazeWarning: 'gaze_warning',
+  gazeSpotted: 'gaze_spotted',
+  lightsOut: 'lights_out',
 } as const;
+
+/** Lights Out: a hunter's footstep in the dark, one of three at random. */
+export const DRAKE_STEP_SFX = ['drake_step_1', 'drake_step_2', 'drake_step_3'] as const;
 
 /**
  * Milestone 4's new sounds, by the names asset pack v1.6 will give them, each with an existing
@@ -178,6 +186,15 @@ export const SFX = {
  */
 export const PLACEHOLDER_SFX: Readonly<Record<string, string>> = {
   beam_reveal: 'respawn_at_entry',
+  rune_pickup: 'ui_select',
+  gate_unseal: 'ladder_land',
+  gaze_warning: 'timer_warning_tick',
+  gaze_spotted: 'wyrm_laugh',
+  lights_out: 'wall_bump',
+  // The Forge's obsidian steps: the hero walks the Antechamber on 'tile', so the drakes sound different.
+  drake_step_1: 'step_obsidian_1',
+  drake_step_2: 'step_obsidian_2',
+  drake_step_3: 'step_obsidian_3',
 };
 
 /** One of these plays for each ring the lava spreads (not for each tile). */
@@ -206,7 +223,7 @@ export function ambienceKey(audioKey: string): string {
 
 /** Effects every maze and menu may play: loaded once, in the background, after "Press any key". */
 export function commonSounds(list: AudioList): SoundFile[] {
-  return [...Object.values(SFX), ...LAVA_SPREAD_SFX].map((name) => effect(list, name));
+  return [...Object.values(SFX), ...LAVA_SPREAD_SFX, ...DRAKE_STEP_SFX].map((name) => effect(list, name));
 }
 
 /** The ladder's steps, torch crackle and landing: loaded with the ladder's art, after "Press any key". */
