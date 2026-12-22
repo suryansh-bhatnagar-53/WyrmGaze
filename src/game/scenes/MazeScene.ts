@@ -17,6 +17,7 @@ import type { DeathCause } from '../../core/runShape';
 import { devClearSteps } from '../../core/scoring';
 import { TICK_MS } from '../../core/tuning';
 import { SFX, alertSfx, ambienceKey, musicKey } from '../assets/manifest';
+import { MAZE_ART_TRIES } from '../assets/mazeArtLedger';
 import { enableMuteKey } from '../audio/mute';
 import { playLavaSpread, playSfx, playStep, startLoop, type GameSound } from '../audio/sfx';
 import { caveFor, mazeById } from '../content';
@@ -72,7 +73,9 @@ const UNLIT = (): Rgb => [1, 1, 1];
  * (core/run.ts).
  *
  * If the maze's art is still downloading (AssetScene), it shows "Loading…"
- * and starts once the art is there; the timer doesn't run meanwhile.
+ * and starts once the art is there; the timer doesn't run meanwhile. A try
+ * gives up after 10 s, and after two failed tries in a row the maze starts
+ * with placeholder blocks, so the wait always ends.
  */
 export class MazeScene extends Phaser.Scene {
   // Set in init(), create() and begin(), which run before the maze is played.
@@ -119,16 +122,16 @@ export class MazeScene extends Phaser.Scene {
     // This maze's files first (usually already here: they were fetched during the last maze),
     // then the next maze's in the background.
     this.assets.enterMaze(this.maze.id, nextMazeId(this.run));
-    if (this.assets.mazeArtState(this.maze.id) === 'loading') {
-      this.loadingText = addText(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 'Loading…', 'body', COLORS.dimText).setOrigin(0.5);
-    } else {
+    if (this.artSettled()) {
       this.begin();
+    } else {
+      this.loadingText = addText(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 'Loading…', 'body', COLORS.dimText).setOrigin(0.5);
     }
   }
 
   override update(_time: number, delta: number): void {
     if (!this.started) {
-      if (this.assets.mazeArtState(this.maze.id) === 'loading') return;
+      if (!this.artSettled()) return;
       this.loadingText?.destroy();
       this.begin();
       return;
@@ -152,6 +155,16 @@ export class MazeScene extends Phaser.Scene {
     if (import.meta.env.DEV) this.showReadout(mazeReadout(this.sim, this.run));
   }
 
+  /**
+   * Can the maze start? Yes once its art is ready, or has failed twice in a row (then it is drawn
+   * with placeholder blocks). After one failed try it asks for the art again, and waits.
+   */
+  private artSettled(): boolean {
+    const art = this.assets.mazeArtState(this.maze.id);
+    if (art === 'retry') this.assets.prefetchMaze(this.maze.id);
+    return art === 'ready' || art === 'failed';
+  }
+
   /** Sets the maze up and starts it: the art is ready (or has failed, then placeholder blocks). */
   private begin(): void {
     this.started = true;
@@ -166,6 +179,16 @@ export class MazeScene extends Phaser.Scene {
     if (this.assets.mazeArtState(maze.id) === 'ready') {
       this.litMaze = createLitMaze(this, maze.id, maze.grid, layout);
     } else {
+      // The fallback looks like an art bug, so say why (dev only: inside the check, so a
+      // production build doesn't contain the message).
+      if (import.meta.env.DEV) {
+        const files = this.assets.failedMazeFiles(maze.id);
+        console.warn(
+          `[WyrmGaze dev] ${maze.id}: maze art failed to load ${MAZE_ART_TRIES} times in a row ` +
+            `(last try: ${files.length > 0 ? files.join(', ') : 'no file named'}), ` +
+            'so it is drawn with the placeholder blocks. Is the dev server running?',
+        );
+      }
       drawPlaceholderMaze(this, maze, environment, layout);
     }
     this.lavaView = createLavaView(this, maze.grid, layout);

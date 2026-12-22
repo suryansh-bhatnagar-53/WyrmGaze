@@ -13,12 +13,10 @@ import {
   type AudioList,
   type SoundFile,
 } from '../assets/manifest';
+import { MAZE_LAYER_XHR, MazeArtLedger, type MazeArtState } from '../assets/mazeArtLedger';
 import { AMBIENCE_VOLUME, LoopChannel, MUSIC_VOLUME } from '../audio/music';
 import { mazeAssetInfoFor } from '../content';
 import { SceneKey } from '../sceneKeys';
-
-/** A maze's art: still coming, ready, or failed (then the maze draws its placeholder blocks). */
-export type MazeArtState = 'loading' | 'ready' | 'failed';
 
 /**
  * An invisible scene that owns loading and music (architecture rule 4: one scene per screen,
@@ -35,6 +33,9 @@ export type MazeArtState = 'loading' | 'ready' | 'failed';
  *   one while it is played.
  * Only the current and next caves' music and ambience stay decoded (a decoded track is about
  * 25 MB of memory); older ones are released and downloaded again if ever needed.
+ * Anything that failed to load is tried again the next time its maze is asked for: sounds
+ * (dropped from soundsQueued when they fail) and art (MazeArtLedger). A maze layer's request
+ * fails after 10 s (MAZE_LAYER_XHR), so a server that never answers can't keep a maze waiting.
  */
 export class AssetScene extends Phaser.Scene {
   /** One track at a time, with the fade rule. */
@@ -43,7 +44,8 @@ export class AssetScene extends Phaser.Scene {
   ambience!: LoopChannel;
   /** Null if audio.json failed to load or is broken: the game then runs silent. */
   private audioList: AudioList | null = null;
-  private readonly mazeArt = new Map<string, { state: MazeArtState; readonly pending: Set<string> }>();
+  /** Each maze's art: loading, ready or failed (and retried when asked for again). */
+  private readonly mazeArt = new MazeArtLedger();
   private readonly soundsQueued = new Set<string>();
 
   constructor() {
@@ -55,9 +57,20 @@ export class AssetScene extends Phaser.Scene {
     this.ambience = new LoopChannel(this, AMBIENCE_VOLUME);
     this.audioList = readAudioListOrNull(this.cache.json.get(AUDIO_LIST_KEY));
 
-    this.load.on(Phaser.Loader.Events.FILE_COMPLETE, (key: string) => this.fileDone(key, true));
-    this.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, (file: Phaser.Loader.File) => this.fileDone(file.key, false));
-    this.load.on(Phaser.Loader.Events.COMPLETE, () => this.settleMazeArt());
+    const isLoaded = (key: string): boolean => this.textures.exists(key);
+    this.load.on(Phaser.Loader.Events.FILE_COMPLETE, (key: string) => {
+      this.soundsQueued.delete(key);
+      this.mazeArt.fileLoaded(key);
+    });
+    this.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, (file: Phaser.Loader.File) => {
+      this.soundsQueued.delete(file.key);
+      this.mazeArt.fileFailed(file.key);
+    });
+    // The safety net at the end of every batch (a file that fails to decode fires no event).
+    this.load.on(Phaser.Loader.Events.COMPLETE, () => {
+      this.mazeArt.batchEnded(isLoaded);
+      this.soundsQueued.clear();
+    });
 
     if (this.audioList) this.queueSounds(commonSounds(this.audioList));
     this.load.start();
@@ -68,16 +81,15 @@ export class AssetScene extends Phaser.Scene {
     this.ambience.update();
   }
 
-  /** Starts downloading a maze's art and sounds (only what isn't loaded or on its way already). */
+  /**
+   * Starts downloading a maze's art and sounds: only what isn't loaded or on its way already, so a
+   * maze that failed before is tried again.
+   */
   prefetchMaze(mazeId: string): void {
-    if (!this.mazeArt.has(mazeId)) {
-      const pending = new Set<string>();
-      for (const image of mazeImages(mazeId)) {
-        if (this.textures.exists(image.key)) continue;
-        pending.add(image.key);
-        this.load.image(image.key, image.file);
-      }
-      this.mazeArt.set(mazeId, { state: pending.size === 0 ? 'ready' : 'loading', pending });
+    const isLoaded = (key: string): boolean => this.textures.exists(key);
+    for (const image of this.mazeArt.layersToLoad(mazeId, mazeImages(mazeId), isLoaded)) {
+      // One request with a time-out, and none of Phaser's own retries: the ledger counts tries.
+      this.load.image(image.key, image.file, MAZE_LAYER_XHR);
     }
     const list = this.audioList;
     if (list) {
@@ -103,7 +115,12 @@ export class AssetScene extends Phaser.Scene {
 
   /** Never prefetched counts as loading: call prefetchMaze() or enterMaze() first. */
   mazeArtState(mazeId: string): MazeArtState {
-    return this.mazeArt.get(mazeId)?.state ?? 'loading';
+    return this.mazeArt.state(mazeId);
+  }
+
+  /** The files that failed in a maze's latest try, for the dev warning (empty unless failed). */
+  failedMazeFiles(mazeId: string): readonly string[] {
+    return this.mazeArt.failedFiles(mazeId);
   }
 
   /** A cave's footstep surfaces (audio.json "footsteps"), or null when the game has no audio. */
@@ -120,28 +137,6 @@ export class AssetScene extends Phaser.Scene {
       // Two URLs (ogg, mp3): Phaser picks the first one this browser can play.
       this.load.audio(sound.key, [...sound.files]);
     }
-  }
-
-  private fileDone(key: string, loaded: boolean): void {
-    this.soundsQueued.delete(key);
-    for (const art of this.mazeArt.values()) {
-      if (!art.pending.delete(key)) continue;
-      if (!loaded) art.state = 'failed';
-      else if (art.pending.size === 0 && art.state === 'loading') art.state = 'ready';
-    }
-  }
-
-  /**
-   * Safety net when a batch ends: a file that failed to *decode* fires neither FILE_COMPLETE nor
-   * FILE_LOAD_ERROR, so any layer still missing now has failed.
-   */
-  private settleMazeArt(): void {
-    for (const art of this.mazeArt.values()) {
-      if (art.state !== 'loading') continue;
-      art.state = [...art.pending].every((key) => this.textures.exists(key)) ? 'ready' : 'failed';
-      art.pending.clear();
-    }
-    this.soundsQueued.clear();
   }
 
   /** Removes decoded music and ambience of every cave except these mazes' (and what still plays). */
