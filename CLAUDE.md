@@ -608,8 +608,9 @@ sees. Lose distance = detect + 3.
     line already shows the count).
   - **Part cap** (only some of the rise): judgement and threat, the real "+n", then "That is every
     hunter I have. Keep this up, if you can."
-  - **Floor** (a −1, no change): "Lost, little slayer?", then "I'll call none back. Even these few
-    are too many for you." No change line.
+  - **Floor** (a −1, no change): "Lost, little slayer?", then "I'll call none back. Even one hunter
+    is too many for you." No change line. At the floor the modifier is `1 − base`, so the next
+    maze always has exactly 1 hunter (tested).
   - The change never has the opposite sign to the verdict, or more than it, because the base never
     shrinks along a run (2, 2, 3, 3, 3). If it ever did, the screen would show the judgement and
     the real change with no threat.
@@ -950,7 +951,10 @@ Rules settled after the original brief, with the date they were decided:
     to a blocked rise; a threat is only made when the change happens; no "+" without a rise), the
     6-line limit and line length for every cave, and the seed-4 dev keys through the real run rules.
     Checked in the browser on `?seed=4`: keys 1 (part cap, +2), 1, 1 (part cap, +1), 1, 1, 1 (full
-    cap) and 3, 3, 3 (floor), each screen inside its 6 lines.
+    cap) and 3, 3, 3 (floor), each screen inside its 6 lines. Committed as `f48c230`.
+  - **The floor taunt fits a single hunter** (Suryansh, after reading f48c230): in Chapter 1 the
+    floor always means exactly 1 hunter, so "Even these few are too many for you." became "Even one
+    hunter is too many for you." A test checks the floor is 1 hunter for every maze base.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.

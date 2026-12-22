@@ -90,13 +90,23 @@ describe('verdictScreenLines: the Verdict screen, with the real change after the
   });
 
   it('floor: "Lost, little slayer?", then the Wyrm calls none back, and no change line', () => {
-    expect(screen(-1, 0)).toEqual([
+    const floor = verdictScreenLines({ mazesCleared: 1, verdict: -1, modifierChange: 0, nextCaveName: 'Bone Hollow', nextHunters: 1 });
+    expect(floor).toEqual([
       'Maze 1 cleared.',
       '"Lost, little slayer?"',
-      `"${TAUNT_NONE_BACK}"`,
+      '"I\'ll call none back. Even one hunter is too many for you."',
       '',
-      'Next: Bone Hollow · 4 hunters',
+      'Next: Bone Hollow · 1 hunter',
     ]);
+  });
+
+  it('the floor taunt says "one hunter" because the floor is always exactly 1 hunter', () => {
+    // At the floor the modifier is 1 − base, whatever the cave's base.
+    for (const base of new Set(allMazes().map((maze) => maze.baseEnemyCount))) {
+      expect(huntersFor(base, 1 - base), `base ${base}`).toBe(1);
+    }
+    expect(TAUNT_NONE_BACK).toContain('one hunter');
+    expect(TAUNT_NONE_BACK).not.toContain('these few');
   });
 
   it('a change the clamp cannot make (against the verdict) gets no threat at all', () => {

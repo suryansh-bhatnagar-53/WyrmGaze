@@ -22,8 +22,11 @@ export const WYRM_WORDS: Record<Verdict, { readonly judgement: string; readonly 
 export const TAUNT_ALL_SENT = 'Every hunter I have is already after you. Keep this up, if you can.';
 /** The cap stops part of the rise: said after the real change. */
 export const TAUNT_LAST_SENT = 'That is every hunter I have. Keep this up, if you can.';
-/** The floor stops a −1: said instead of the threat. */
-export const TAUNT_NONE_BACK = "I'll call none back. Even these few are too many for you.";
+/**
+ * The floor stops a −1: said instead of the threat. At the floor the modifier is 1 − base, so the
+ * next maze always has exactly 1 hunter (huntersFor() in core/run.ts): hence "one hunter".
+ */
+export const TAUNT_NONE_BACK = "I'll call none back. Even one hunter is too many for you.";
 
 /**
  * The Verdict screen fits 6 body lines: they start at y 72, 14 px apart, so the 6th sits at 142,
