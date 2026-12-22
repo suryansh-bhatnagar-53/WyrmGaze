@@ -2,7 +2,7 @@
   {
     "id": "cave-bat",
     "name": "Cave Bat",
-    "spriteKey": "cave-bat",
+    "spriteKey": "bat",
     "wanderStepMs": 280,
     "chaseStartPct": 75,
     "chaseCapPct": 85,
@@ -15,7 +15,7 @@
   {
     "id": "spore-crawler",
     "name": "Spore Crawler",
-    "spriteKey": "spore-crawler",
+    "spriteKey": "spore",
     "wanderStepMs": 360,
     "chaseStartPct": 70,
     "chaseCapPct": 80,
@@ -28,7 +28,7 @@
   {
     "id": "skeleton-rat",
     "name": "Skeleton Rat",
-    "spriteKey": "skeleton-rat",
+    "spriteKey": "rat",
     "wanderStepMs": 220,
     "chaseStartPct": 75,
     "chaseCapPct": 85,
@@ -41,7 +41,7 @@
   {
     "id": "shard-golem",
     "name": "Shard Golem",
-    "spriteKey": "shard-golem",
+    "spriteKey": "golem",
     "wanderStepMs": 400,
     "chaseStartPct": 65,
     "chaseCapPct": 88,
@@ -54,7 +54,7 @@
   {
     "id": "cave-eel",
     "name": "Cave Eel",
-    "spriteKey": "cave-eel",
+    "spriteKey": "eel",
     "wanderStepMs": 240,
     "chaseStartPct": 80,
     "chaseCapPct": 90,
@@ -67,7 +67,7 @@
   {
     "id": "kobold-miner",
     "name": "Kobold Miner",
-    "spriteKey": "kobold-miner",
+    "spriteKey": "kobold",
     "wanderStepMs": 300,
     "chaseStartPct": 75,
     "chaseCapPct": 85,
@@ -80,7 +80,7 @@
   {
     "id": "fire-imp",
     "name": "Fire Imp",
-    "spriteKey": "fire-imp",
+    "spriteKey": "imp",
     "wanderStepMs": 240,
     "chaseStartPct": 80,
     "chaseCapPct": 88,
@@ -93,7 +93,7 @@
   {
     "id": "drake-hatchling",
     "name": "Drake Hatchling",
-    "spriteKey": "drake-hatchling",
+    "spriteKey": "drake",
     "wanderStepMs": 300,
     "chaseStartPct": 78,
     "chaseCapPct": 88,

@@ -47,21 +47,29 @@ export function createHero(start: Point): Hero {
 /**
  * Moves the hero for one tick. `canEnter` says which tiles the hero may walk
  * onto (everything but walls; walking onto lava is allowed, and burns).
+ *
+ * Returns true when the hero bumped into a wall: a fresh key press, made while
+ * standing still, that a wall blocked (the game plays a bump for it). Holding a
+ * key against a wall bumps once, not every repeat, and a press queued while
+ * walking that turns out blocked on arrival is a turn that didn't happen yet,
+ * not a bump.
  */
-export function updateHero(hero: Hero, input: MoveInput, canEnter: (point: Point) => boolean): void {
+export function updateHero(hero: Hero, input: MoveInput, canEnter: (point: Point) => boolean): boolean {
   const newest = input.pressed[input.pressed.length - 1];
   if (newest) hero.queued = newest;
   hero.holdTicks = input.held.length > 0 ? hero.holdTicks + 1 : 0;
 
-  advance(hero, HERO_TILES_PER_TICK);
-  if (isMoving(hero)) return;
+  const arrived = advance(hero, HERO_TILES_PER_TICK);
+  if (isMoving(hero)) return false;
 
   // Standing on a tile (or just arrived): pick the next step.
   if (tryStep(hero, hero.queued, canEnter)) {
     hero.queued = null;
-    return;
+    return false;
   }
   // A queued press into a wall is dropped: it does nothing and costs no step.
+  // Standing still, the queue only ever holds this tick's press (it is emptied every tick).
+  const bumped = hero.queued !== null && !arrived;
   hero.queued = null;
 
   // Holding keys repeats the move once the key has been down long enough, so a
@@ -69,10 +77,11 @@ export function updateHero(hero: Hero, input: MoveInput, canEnter: (point: Point
   // new direction early and the hero turns at the first opening.
   if (hero.holdTicks * TICK_MS >= HOLD_REPEAT_MS) {
     for (const direction of input.held) {
-      if (tryStep(hero, direction, canEnter)) return;
+      if (tryStep(hero, direction, canEnter)) return false;
     }
   }
   standStill(hero);
+  return bumped;
 }
 
 function tryStep(hero: Hero, direction: Direction | null, canEnter: (point: Point) => boolean): boolean {

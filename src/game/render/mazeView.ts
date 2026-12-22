@@ -1,6 +1,5 @@
 import type Phaser from 'phaser';
 import { pointAt, tileAt, type Grid, type Point } from '../../core/grid';
-import type { Lava } from '../../core/lava';
 import type { Environment, Maze } from '../../core/maze';
 import { isInSafeZone } from '../../core/mazeSim';
 import { GAME_HEIGHT, GAME_WIDTH, HUD_HEIGHT, TILE_SIZE } from '../display';
@@ -40,23 +39,17 @@ function mix(a: number, b: number, t: number): number {
 }
 
 const LAVA_COLOR = 0xc8401a;
-const LAVA_GLOW = 0xff8a2a;
 const VENT_COLOR = 0x5a1f14;
 /** Placeholder water ('~'): deep blue with a lighter ripple line, so it reads apart from floor and lava. */
 const WATER_COLOR = 0x1d4a66;
 const WATER_RIPPLE = 0x3f86a8;
 
-export interface MazeView {
-  /** Redraws the lava layer from the current lava state. */
-  drawLava(lava: Lava): void;
-}
-
 /**
- * Draws the maze with placeholder blocks in the cave's palette. The tiles
- * never change, so they are drawn once into one Graphics object; lava gets
- * its own layer on top, redrawn whenever it spreads.
+ * The fallback when a maze's art fails to load: placeholder blocks in the cave's palette (the
+ * look of Milestones 0–3A). The tiles never change, so they are drawn once into one Graphics
+ * object. The real art is drawn by mazeLighting.ts; lava, either way, by lavaView.ts.
  */
-export function createMazeView(scene: Phaser.Scene, maze: Maze, environment: Environment, layout: MazeLayout): MazeView {
+export function drawPlaceholderMaze(scene: Phaser.Scene, maze: Maze, environment: Environment, layout: MazeLayout): void {
   const wall = colorFromHex(environment.palette.wall);
   const floor = colorFromHex(environment.palette.floor);
   const accent = colorFromHex(environment.palette.accent);
@@ -105,24 +98,4 @@ export function createMazeView(scene: Phaser.Scene, maze: Maze, environment: Env
     tiles.fillStyle(mix(wall, accent, 0.25));
     tiles.fillRect(layout.left + point.x * TILE_SIZE, layout.top + (point.y + 1) * TILE_SIZE - 2, TILE_SIZE, 2);
   });
-
-  const lavaLayer = scene.add.graphics();
-  // A slow flicker so lava reads as alive even in placeholder art.
-  scene.tweens.add({ targets: lavaLayer, alpha: 0.8, duration: 350, yoyo: true, repeat: -1 });
-
-  return {
-    drawLava(lava: Lava): void {
-      lavaLayer.clear();
-      lava.tiles.forEach((isLit, index) => {
-        if (!isLit) return;
-        const point = pointAt(maze.grid, index);
-        const x = layout.left + point.x * TILE_SIZE;
-        const y = layout.top + point.y * TILE_SIZE;
-        lavaLayer.fillStyle(LAVA_COLOR);
-        lavaLayer.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-        lavaLayer.fillStyle(LAVA_GLOW);
-        lavaLayer.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
-      });
-    },
-  };
 }

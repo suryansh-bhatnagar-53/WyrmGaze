@@ -1,0 +1,185 @@
+/**
+ * The lighting formula (ASSETS.md, "How the game lights a frame"), as plain functions.
+ *
+ * The maze itself is lit on the GPU, by the shader in mazeLighting.ts, which repeats these
+ * functions in GLSL. They live here too because the CPU needs them as well (the lava light grid
+ * and the light on sprites), and because plain functions can be unit-tested
+ * (tests/game/light.test.ts). Change one, change the shader to match.
+ *
+ * Coordinates are maze pixels: (0, 0) is the maze's top-left corner, 1 px = 1 game pixel.
+ * No Phaser here.
+ */
+import { clamp } from '../../core/math';
+
+/** Pixels per tile: TILE_SIZE in display.ts, which imports Phaser and so can't be imported here. */
+const TILE_SIZE = 16;
+
+export type Rgb = readonly [number, number, number];
+
+export interface PointLight {
+  readonly color: Rgb;
+  readonly radius: number;
+  readonly intensity: number;
+}
+
+/** The hero's torch. */
+export const TORCH: PointLight = { color: [1.0, 0.68, 0.36], radius: 96, intensity: 1.15 };
+/** The torch is held in the hand: this far from the sprite's top-left corner (x mirrored when facing left). */
+export const TORCH_HAND = { x: 12, y: 2, xFacingLeft: 4 } as const;
+/** Light from lava, from every other lava tile (those with (x + y) even), at the tile's centre. */
+export const LAVA_LIGHT: PointLight = { color: [1.0, 0.42, 0.12], radius: 60, intensity: 0.55 };
+/** Every light fades as (1 − d / radius) ^ 1.6. */
+export const FALLOFF_POWER = 1.6;
+
+/** light.png stores value ÷ 2 (255 means 2.0), so it can hold light brighter than 1. */
+export const BAKED_LIGHT_SCALE = 2;
+
+/** Quantising: 7 levels per 1.0 of light, light clamped at 1.6. */
+export const LIGHT_LEVELS = 7;
+export const LIGHT_MAX = 1.6;
+
+/** Sprites never get less light than this (the readability rule). */
+export const SPRITE_MIN_LIGHT = 0.62;
+
+/** A ray is checked at this many evenly spaced points, both ends included (as the art pipeline does). */
+export const RAY_SAMPLES = 48;
+
+/** (1 − d / radius) ^ 1.6, and 0 beyond the radius. */
+export function falloff(distance: number, radius: number): number {
+  const t = Math.max(0, 1 - distance / radius);
+  return t ** FALLOFF_POWER;
+}
+
+/**
+ * Can light travel from `from` to `to` without crossing a wall? Checks RAY_SAMPLES points on the
+ * line. The tile of each end doesn't count, so a light lights the face of the wall it stands
+ * next to, and a wall pixel is lit if the ray reaches its tile.
+ */
+export function rayIsClear(
+  from: { readonly x: number; readonly y: number },
+  to: { readonly x: number; readonly y: number },
+  isWall: (tileX: number, tileY: number) => boolean,
+): boolean {
+  const fromX = Math.floor(from.x / TILE_SIZE);
+  const fromY = Math.floor(from.y / TILE_SIZE);
+  const toX = Math.floor(to.x / TILE_SIZE);
+  const toY = Math.floor(to.y / TILE_SIZE);
+  for (let i = 0; i < RAY_SAMPLES; i++) {
+    const t = i / (RAY_SAMPLES - 1);
+    const tileX = Math.floor((from.x + (to.x - from.x) * t) / TILE_SIZE);
+    const tileY = Math.floor((from.y + (to.y - from.y) * t) / TILE_SIZE);
+    if ((tileX === fromX && tileY === fromY) || (tileX === toX && tileY === toY)) continue;
+    if (isWall(tileX, tileY)) return false;
+  }
+  return true;
+}
+
+/** How strongly a light reaches a point: falloff × intensity, or 0 if a wall is in the way. */
+export function lightAt(
+  light: PointLight,
+  lightAtPoint: { readonly x: number; readonly y: number },
+  point: { readonly x: number; readonly y: number },
+  isWall: (tileX: number, tileY: number) => boolean,
+): number {
+  const distance = Math.hypot(point.x - lightAtPoint.x, point.y - lightAtPoint.y);
+  if (distance >= light.radius) return 0;
+  if (!rayIsClear(lightAtPoint, point, isWall)) return 0;
+  return falloff(distance, light.radius) * light.intensity;
+}
+
+/**
+ * The standard 4 × 4 ordered-dither matrix ÷ 16, at a pixel: 0, 1/16, ... 15/16.
+ * Built from the 2 × 2 one (0 2 / 3 1), the same way the shader does it, since GLSL ES 1.0 has
+ * no constant arrays.
+ */
+export function bayer4(x: number, y: number): number {
+  return (4 * bayer2(x, y) + bayer2(Math.floor(x / 2), Math.floor(y / 2))) / 16;
+}
+
+function bayer2(x: number, y: number): number {
+  const a = mod(x, 2);
+  const b = mod(y, 2);
+  return 2 * Math.abs(a - b) + b;
+}
+
+/** One channel of light in, a stepped level out: floor(clamp(L, 0, 1.6) × 7 + dither) / 7. */
+export function quantise(light: number, dither: number): number {
+  return Math.floor(clamp(light, 0, LIGHT_MAX) * LIGHT_LEVELS + dither) / LIGHT_LEVELS;
+}
+
+/**
+ * The tint for a sprite under `light`: stepped like the maze (rounded instead of dithered, since
+ * a sprite gets one value), never below SPRITE_MIN_LIGHT, and at most 1, because a tint can only
+ * darken.
+ */
+export function spriteTint(light: Rgb): Rgb {
+  const channel = (value: number): number => clamp(quantise(value, 0.5), SPRITE_MIN_LIGHT, 1);
+  return [channel(light[0]), channel(light[1]), channel(light[2])];
+}
+
+/** Where the torch is, for a hero sprite whose top-left corner is at (x, y). */
+export function torchPosition(spriteX: number, spriteY: number, facingLeft: boolean): { x: number; y: number } {
+  return { x: spriteX + (facingLeft ? TORCH_HAND.xFacingLeft : TORCH_HAND.x), y: spriteY + TORCH_HAND.y };
+}
+
+/** Lava lights only every other lava tile: "every other tile is enough" (the art pipeline's rule). */
+export function isLavaLightTile(tileX: number, tileY: number): boolean {
+  return (tileX + tileY) % 2 === 0;
+}
+
+// ---------------------------------------------------------------------------
+// Lava light, on the CPU: there can be a hundred lava lights, too many to add up per pixel on the
+// GPU. Lava only ever grows, so each new lava tile's light is added once, to a grid of 4 × 4 px
+// cells; the GPU then smooths between cell centres (LINEAR filtering).
+
+export const LAVA_CELL_SIZE = 4;
+
+export interface LavaLightGrid {
+  /** Cells across and down. */
+  readonly width: number;
+  readonly height: number;
+  /** Light strength per cell (row by row), before the lava colour. */
+  readonly values: Float32Array;
+}
+
+export function createLavaLightGrid(widthPx: number, heightPx: number): LavaLightGrid {
+  const width = Math.ceil(widthPx / LAVA_CELL_SIZE);
+  const height = Math.ceil(heightPx / LAVA_CELL_SIZE);
+  return { width, height, values: new Float32Array(width * height) };
+}
+
+/**
+ * Adds one new lava tile's light to the grid (call it once per tile, when the tile catches).
+ * Only every other tile shines; walls block the light, as for the torch.
+ */
+export function addLavaTileLight(
+  grid: LavaLightGrid,
+  tileX: number,
+  tileY: number,
+  isWall: (tileX: number, tileY: number) => boolean,
+): void {
+  if (!isLavaLightTile(tileX, tileY)) return;
+  const source = { x: tileX * TILE_SIZE + TILE_SIZE / 2, y: tileY * TILE_SIZE + TILE_SIZE / 2 };
+  const reach = Math.ceil(LAVA_LIGHT.radius / LAVA_CELL_SIZE);
+  const centreX = Math.floor(source.x / LAVA_CELL_SIZE);
+  const centreY = Math.floor(source.y / LAVA_CELL_SIZE);
+  for (let cellY = Math.max(0, centreY - reach); cellY <= Math.min(grid.height - 1, centreY + reach); cellY++) {
+    for (let cellX = Math.max(0, centreX - reach); cellX <= Math.min(grid.width - 1, centreX + reach); cellX++) {
+      const cell = { x: (cellX + 0.5) * LAVA_CELL_SIZE, y: (cellY + 0.5) * LAVA_CELL_SIZE };
+      const index = cellY * grid.width + cellX;
+      grid.values[index] = (grid.values[index] ?? 0) + lightAt(LAVA_LIGHT, source, cell, isWall);
+    }
+  }
+}
+
+/** The lava light at a maze pixel, from the nearest cell (the GPU blends neighbours; close enough for sprites). */
+export function lavaLightAt(grid: LavaLightGrid, x: number, y: number): number {
+  const cellX = clamp(Math.floor(x / LAVA_CELL_SIZE), 0, grid.width - 1);
+  const cellY = clamp(Math.floor(y / LAVA_CELL_SIZE), 0, grid.height - 1);
+  return grid.values[cellY * grid.width + cellX] ?? 0;
+}
+
+/** GLSL's mod(): never negative. */
+function mod(value: number, by: number): number {
+  return value - by * Math.floor(value / by);
+}

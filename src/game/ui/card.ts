@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { COLORS, GAME_WIDTH } from '../display';
 import { onAction } from '../input/actions';
-import { createTextButton } from './menu';
+import { createTextButton, onConfirm } from './menu';
 import { addText } from './text';
 
 export interface CardContent {
@@ -51,5 +51,5 @@ export function createCard(scene: Phaser.Scene, card: CardContent): void {
   createTextButton(scene, centerX - 60, 220, 'Replay (R)', replay);
   createTextButton(scene, centerX + 60, 220, 'Ready (Enter)', ready);
   onAction(scene, 'replay', replay);
-  onAction(scene, 'confirm', ready);
+  onConfirm(scene, ready);
 }

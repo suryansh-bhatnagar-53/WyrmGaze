@@ -2,10 +2,9 @@ import Phaser from 'phaser';
 import type { RunState } from '../../core/run';
 import type { FinalTrialMode } from '../../core/runShape';
 import { COLORS, GAME_WIDTH } from '../display';
-import { onAction } from '../input/actions';
 import { onDebugKey, showDebugHint } from '../input/debugKeys';
 import { SceneKey } from '../sceneKeys';
-import { createTextButton } from '../ui/menu';
+import { createTextButton, onConfirm } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
 import { addText } from '../ui/text';
 import { coinLine } from '../verdictText';
@@ -63,7 +62,7 @@ export class CoinTossScene extends Phaser.Scene {
       leaving = true;
       this.goTo(run.coin, run);
     };
-    onAction(this, 'confirm', next);
+    onConfirm(this, next);
     createTextButton(this, GAME_WIDTH / 2, 218, 'Continue (Enter)', next);
 
     showDebugHint(this, 236, '1 eye  2 flame');

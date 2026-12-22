@@ -1,4 +1,21 @@
+// Imports here spell out file extensions and JSON attributes: Vite's future "native" config
+// loader runs this file as plain Node code, which needs both (and warns without them).
 import { defineConfig } from 'vitest/config';
+import { readMazeDefs, readPublicJson, shipOnly } from './scripts/publicFiles.js';
+import type { MazeDef } from './src/core/maze';
+import enemies from './src/data/enemies.json' with { type: 'json' };
+import environments from './src/data/environments.json' with { type: 'json' };
+import { AUDIO_LIST_FILE, mazeAssetInfo, readAudioList, shippedFiles } from './src/game/assets/manifest.ts';
+
+/**
+ * The files from public/ that ship: exactly what the game loads (src/game/assets/manifest.ts).
+ * The maze files are checked by the content tests (tests/game/content.test.ts), so they are
+ * trusted here.
+ */
+function filesToShip(): string[] {
+  const mazes = (readMazeDefs() as MazeDef[]).map((def) => mazeAssetInfo(def, environments, enemies));
+  return shippedFiles(mazes, readAudioList(readPublicJson(AUDIO_LIST_FILE)));
+}
 
 export default defineConfig({
   // Relative asset paths, so the same build works at /WyrmGaze/ on GitHub Pages,
@@ -8,10 +25,15 @@ export default defineConfig({
   build: {
     // Phaser alone is about 1.5 MB minified (about 420 kB gzipped), so Vite's
     // default 500 kB warning would fire on every build. The limit sits just
-    // above Phaser + our code, so real growth still warns. First-load time
-    // (target: under 3 s) is measured in Milestone 5.
+    // above Phaser + our code, so real growth still warns. First load (everything
+    // before "Press any key") is budgeted at 600 KB compressed (Milestone 3B).
     chunkSizeWarningLimit: 1700,
+    // public/ holds more than the game loads (preview PNGs, the logo for Milestone 5),
+    // so it is not copied whole: shipOnly() copies the manifest's files instead.
+    copyPublicDir: false,
   },
+
+  plugins: [shipOnly(filesToShip())],
 
   test: {
     include: ['tests/**/*.test.ts'],

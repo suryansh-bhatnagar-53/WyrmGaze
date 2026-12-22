@@ -12,13 +12,13 @@ import environments from '../data/environments.json';
 import { checkEnemyType, type EnemyType } from '../core/enemy';
 import { findById, loadMaze, type Environment, type Maze, type MazeDef } from '../core/maze';
 import type { PoolMaze } from '../core/run';
+import { mazeAssetInfo, type MazeAssetInfo } from './assets/manifest';
 
 const mazeFiles = import.meta.glob<MazeDef>('../data/mazes/*.json', { eager: true, import: 'default' });
+const MAZE_DEFS: readonly MazeDef[] = Object.values(mazeFiles);
 
 /** Every maze, loaded and checked once. Sorted by id, so the pool's order never depends on the file system. */
-const MAZES: readonly Maze[] = Object.values(mazeFiles)
-  .map(loadMaze)
-  .sort((a, b) => a.id.localeCompare(b.id));
+const MAZES: readonly Maze[] = MAZE_DEFS.map(loadMaze).sort((a, b) => a.id.localeCompare(b.id));
 
 /** Every enemy type, checked once (movesOn must be 'land' or 'water'). */
 const ENEMY_TYPES: readonly EnemyType[] = enemies.map(checkEnemyType);
@@ -52,4 +52,9 @@ export function caveFor(maze: Maze): { readonly environment: Environment; readon
   const environment = findById(environments, maze.environmentId, 'environment');
   const enemyType = findById(ENEMY_TYPES, environment.enemyTypeId, 'enemy type');
   return { environment, enemyType };
+}
+
+/** What AssetScene loads for a maze (the build ships the same, see vite.config.ts). */
+export function mazeAssetInfoFor(mazeId: string): MazeAssetInfo {
+  return mazeAssetInfo(findById(MAZE_DEFS, mazeId, 'maze'), environments, ENEMY_TYPES);
 }

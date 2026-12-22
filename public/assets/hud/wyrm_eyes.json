@@ -1,0 +1,112 @@
+{
+ "frames": {
+  "look-2": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "sourceSize": {
+    "w": 42,
+    "h": 8
+   }
+  },
+  "look-1": {
+   "frame": {
+    "x": 42,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "sourceSize": {
+    "w": 42,
+    "h": 8
+   }
+  },
+  "look+0": {
+   "frame": {
+    "x": 84,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "sourceSize": {
+    "w": 42,
+    "h": 8
+   }
+  },
+  "look+1": {
+   "frame": {
+    "x": 126,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "sourceSize": {
+    "w": 42,
+    "h": 8
+   }
+  },
+  "look+2": {
+   "frame": {
+    "x": 168,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "sourceSize": {
+    "w": 42,
+    "h": 8
+   }
+  }
+ },
+ "meta": {
+  "image": "wyrm_eyes.png",
+  "size": {
+   "w": 210,
+   "h": 8
+  },
+  "scale": "1"
+ }
+}

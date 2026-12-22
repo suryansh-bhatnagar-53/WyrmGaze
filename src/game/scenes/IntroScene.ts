@@ -1,9 +1,11 @@
 import Phaser from 'phaser';
+import { currentMazeId, type RunState } from '../../core/run';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../display';
 import { createHeldCheck } from '../input/actions';
 import { newRun } from '../runSetup';
 import { SceneKey } from '../sceneKeys';
 import { addText } from '../ui/text';
+import { assetsOf } from './AssetScene';
 import type { MazeSceneData } from './MazeScene';
 
 /** Stand-in length of the intro video; the real video decides this in Milestone 5. */
@@ -21,6 +23,7 @@ export class IntroScene extends Phaser.Scene {
   private isSkipHeld: () => boolean = () => false;
   // The `!` tells TypeScript these are set in create(), before update() runs.
   private skipFill!: Phaser.GameObjects.Rectangle;
+  private run!: RunState;
 
   constructor() {
     super(SceneKey.Intro);
@@ -32,6 +35,11 @@ export class IntroScene extends Phaser.Scene {
   }
 
   create(): void {
+    // Every new game is a new run: new seed, new maze order, new coin. It is made now, not at
+    // the end, so maze 1's art and music download while the intro plays.
+    this.run = newRun();
+    assetsOf(this).prefetchMaze(currentMazeId(this.run));
+
     const centerX = GAME_WIDTH / 2;
     addText(this, centerX, GAME_HEIGHT / 2 - 10, 'INTRO VIDEO', 'title', COLORS.crimsonText).setOrigin(0.5);
     addText(this, centerX, GAME_HEIGHT / 2 + 14, '(placeholder: the video arrives in Milestone 5)', 'small', COLORS.dimText).setOrigin(0.5);
@@ -59,8 +67,7 @@ export class IntroScene extends Phaser.Scene {
   private finish(): void {
     if (this.leaving) return;
     this.leaving = true;
-    // Every new game is a new run: new seed, new maze order, new coin.
-    const data: MazeSceneData = { run: newRun() };
+    const data: MazeSceneData = { run: this.run };
     this.scene.start(SceneKey.Maze, data);
   }
 }

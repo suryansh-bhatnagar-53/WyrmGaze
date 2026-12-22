@@ -2,10 +2,9 @@ import Phaser from 'phaser';
 import { judgeRun, moodScore, verdictsSoFar, type RunState } from '../../core/run';
 import { BORED_AT, formatVerdict, IMPRESSED_AT, MOOD_MAX, MOOD_MIN, type Judgement } from '../../core/scoring';
 import { COLORS, GAME_WIDTH } from '../display';
-import { onAction } from '../input/actions';
 import { onDebugKey, showDebugHint, showDevLine, type DevLineData } from '../input/debugKeys';
 import { SceneKey } from '../sceneKeys';
-import { createTextButton } from '../ui/menu';
+import { createTextButton, onConfirm } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
 import { addText } from '../ui/text';
 import { judgementLine } from '../verdictText';
@@ -66,7 +65,7 @@ export class JudgementScene extends Phaser.Scene {
       leaving = true;
       this.goTo(judgeRun(run), run);
     };
-    onAction(this, 'confirm', next);
+    onConfirm(this, next);
     // The button exists from the start, so a click can also skip the reveal.
     createTextButton(this, GAME_WIDTH / 2, 218, 'Continue (Enter)', next);
 

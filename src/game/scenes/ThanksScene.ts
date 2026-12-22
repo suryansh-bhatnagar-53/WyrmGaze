@@ -1,8 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_WIDTH } from '../display';
-import { onAction } from '../input/actions';
 import { SceneKey } from '../sceneKeys';
-import { createTextButton } from '../ui/menu';
+import { createTextButton, onConfirm } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
 
 /**
@@ -25,6 +24,6 @@ export class ThanksScene extends Phaser.Scene {
       this.scene.start(SceneKey.Title);
     };
     createTextButton(this, GAME_WIDTH / 2, 220, 'Back to title (Enter)', toTitle);
-    onAction(this, 'confirm', toTitle);
+    onConfirm(this, toTitle);
   }
 }

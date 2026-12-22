@@ -1,14 +1,16 @@
 import Phaser from 'phaser';
 import type { RunState } from '../../core/run';
+import { SFX } from '../assets/manifest';
+import { playSfx } from '../audio/sfx';
 import { GAME_WIDTH } from '../display';
-import { onAction } from '../input/actions';
 import { showDevLine, type DevLineData } from '../input/debugKeys';
 import { reportLines, type DeathRow } from '../runReport';
 import { newRun } from '../runSetup';
 import { SceneKey } from '../sceneKeys';
-import { createMenu } from '../ui/menu';
+import { createMenu, onBack } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
 import { drawReportTable } from '../ui/reportTable';
+import { assetsOf } from './AssetScene';
 import type { MazeSceneData } from './MazeScene';
 
 export interface GameOverSceneData extends DevLineData {
@@ -28,6 +30,8 @@ export class GameOverScene extends Phaser.Scene {
   }
 
   create(data: GameOverSceneData): void {
+    assetsOf(this).music.stop();
+    playSfx(this, SFX.gameOver);
     const burned = data.death.cause === 'burned';
     drawPlaceholder(this, {
       title: burned ? 'BURNED' : 'CAUGHT',
@@ -56,7 +60,7 @@ export class GameOverScene extends Phaser.Scene {
       },
       { label: 'Title', onSelect: toTitle },
     ]);
-    onAction(this, 'back', toTitle);
+    onBack(this, toTitle);
     showDevLine(this, menuTop + 38, data.devLine);
   }
 }

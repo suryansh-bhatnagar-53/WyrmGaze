@@ -57,6 +57,44 @@ export function createDebugReadout(scene: Phaser.Scene, x: number, y: number): (
   };
 }
 
+/** How often the frame-time readout starts a new window. */
+const FRAME_WINDOW_MS = 2000;
+
+/**
+ * Dev builds only: the longest a frame's work took in the last 2 s, in ms, right-aligned at
+ * (x, y). "Work" is the game step plus drawing on the CPU (Phaser's PRE_STEP to POST_RENDER);
+ * the GPU runs the shaders afterwards and isn't counted (a GPU that can't keep up shows as
+ * dropped frames instead). The 3B budget: at most 8 ms.
+ */
+export function showFrameTime(scene: Phaser.Scene, x: number, y: number): void {
+  if (!import.meta.env.DEV) return;
+
+  const label = addText(scene, x, y, '', 'small', DEV_COLOR).setOrigin(1, 0);
+  // Null until the first PRE_STEP: this runs in the middle of a step (scene create), so that
+  // step's POST_RENDER comes with no start time and must be skipped.
+  let stepStart: number | null = null;
+  let worst = 0;
+  let windowStart = performance.now();
+  const onPreStep = (): void => {
+    stepStart = performance.now();
+  };
+  const onPostRender = (): void => {
+    if (stepStart === null) return;
+    const now = performance.now();
+    worst = Math.max(worst, now - stepStart);
+    if (now - windowStart < FRAME_WINDOW_MS) return;
+    label.setText(`[DEV] worst ${worst.toFixed(1)} ms`);
+    worst = 0;
+    windowStart = now;
+  };
+  scene.game.events.on(Phaser.Core.Events.PRE_STEP, onPreStep);
+  scene.game.events.on(Phaser.Core.Events.POST_RENDER, onPostRender);
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+    scene.game.events.off(Phaser.Core.Events.PRE_STEP, onPreStep);
+    scene.game.events.off(Phaser.Core.Events.POST_RENDER, onPostRender);
+  });
+}
+
 const COPY_HINT = '[DEV] C: copy this line';
 const COPIED_SHOWN_MS = 1000;
 

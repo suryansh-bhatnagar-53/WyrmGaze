@@ -1,0 +1,98 @@
+{
+ "frames": {
+  "flicker0": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 480,
+    "h": 270
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 480,
+    "h": 270
+   },
+   "sourceSize": {
+    "w": 480,
+    "h": 270
+   }
+  },
+  "flicker1": {
+   "frame": {
+    "x": 480,
+    "y": 0,
+    "w": 480,
+    "h": 270
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 480,
+    "h": 270
+   },
+   "sourceSize": {
+    "w": 480,
+    "h": 270
+   }
+  },
+  "flicker2": {
+   "frame": {
+    "x": 960,
+    "y": 0,
+    "w": 480,
+    "h": 270
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 480,
+    "h": 270
+   },
+   "sourceSize": {
+    "w": 480,
+    "h": 270
+   }
+  },
+  "flicker3": {
+   "frame": {
+    "x": 1440,
+    "y": 0,
+    "w": 480,
+    "h": 270
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 480,
+    "h": 270
+   },
+   "sourceSize": {
+    "w": 480,
+    "h": 270
+   }
+  }
+ },
+ "meta": {
+  "image": "suryabit_logo_flicker.png",
+  "size": {
+   "w": 1920,
+   "h": 270
+  },
+  "scale": "1",
+  "frameDurationsMs": [
+   140,
+   110,
+   150,
+   120
+  ]
+ }
+}

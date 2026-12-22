@@ -1,8 +1,7 @@
 import Phaser from 'phaser';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../display';
-import { onAction } from '../input/actions';
 import { SceneKey } from '../sceneKeys';
-import { createMenu } from '../ui/menu';
+import { createMenu, onBack } from '../ui/menu';
 import { drawDimLayer } from '../ui/placeholder';
 import { addText } from '../ui/text';
 import type { OptionsSceneData } from './OptionsScene';
@@ -38,7 +37,7 @@ export class PauseScene extends Phaser.Scene {
     ]);
     addText(this, centerX, GAME_HEIGHT - 12, 'Esc: resume', 'small', COLORS.dimText).setOrigin(0.5);
 
-    onAction(this, 'back', () => this.startResume([title, ...menu]));
+    onBack(this, () => this.startResume([title, ...menu]));
   }
 
   /** Hides the menu, counts 3-2-1, then hands control back to the maze. */

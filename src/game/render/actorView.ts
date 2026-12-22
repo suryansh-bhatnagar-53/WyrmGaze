@@ -1,89 +1,126 @@
-import type Phaser from 'phaser';
+import Phaser from 'phaser';
 import type { HunterState } from '../../core/enemy';
-import type { Direction, Point } from '../../core/grid';
+import type { Point } from '../../core/grid';
 import type { MazeSim } from '../../core/mazeSim';
-import { drawnPosition } from '../../core/mover';
+import { drawnPosition, isMoving, type Mover } from '../../core/mover';
+import { ATLASES } from '../assets/manifest';
 import { COLORS, TILE_SIZE } from '../display';
 import { addText } from '../ui/text';
+import { spriteTint, torchPosition, type Rgb } from './light';
 import { tileCenter, type MazeLayout } from './mazeView';
 
-const ACTOR_SIZE = 12;
-const HERO_COLOR = 0xe8e0d0;
-const HUNTER_COLORS: Record<HunterState, number> = {
-  wander: 0x8d6cc8,
-  shout: 0xffd36e,
-  chase: 0xd23c50,
-  search: 0xe0a030,
-  cooldown: 0x56607a,
-};
 /** A small mark above a hunter, so its state can be read at a glance. */
 const HUNTER_MARKS: Record<HunterState, string> = { wander: '', shout: '!', chase: '!', search: '?', cooldown: 'z' };
 /** Any hunter that can't detect the hero right now (after a catch, or out of stamina) shows this. */
 const COOLDOWN_MARK = 'z';
-const FACING_OFFSET: Record<Direction, Point> = {
-  up: { x: 0, y: -4 },
-  right: { x: 4, y: 0 },
-  down: { x: 0, y: 4 },
-  left: { x: -4, y: 0 },
-};
 
-interface HunterSprite {
-  readonly body: Phaser.GameObjects.Rectangle;
-  readonly mark: Phaser.GameObjects.Text;
+/** The soft shadow under an actor's feet (the art pipeline's): an ellipse 6 × 2.2 px round (7.5, 14), 45% dark. */
+const SHADOW_KEY = 'actor-shadow';
+const SHADOW_DARKNESS = 0.45;
+
+interface ActorSprite {
+  readonly body: Phaser.GameObjects.Image;
+  /** The actor's glowing pixels (eyes, flames), added on top at full brightness. */
+  readonly glow: Phaser.GameObjects.Image;
+  readonly shadow: Phaser.GameObjects.Image | null;
+  facingLeft: boolean;
 }
 
 export interface ActorView {
-  /** Moves every box to where the rules say it is. Call once per frame. */
-  update(sim: MazeSim): void;
+  /**
+   * Moves every sprite to where the rules say it is, and lights it with `lightAt` (maze pixels in,
+   * light out). Call once per frame.
+   */
+  update(sim: MazeSim, lightAt: (at: Point) => Rgb): void;
+  /** Where the hero's torch is, in maze pixels (after the last update). */
+  torch(): Point;
   /** The noise ring when a hunter shouts. */
   showShout(at: Point): void;
   /** A flash where a hunter burned. */
   showBurn(hunterId: string): void;
 }
 
-/** Placeholder boxes for the hero and the hunters (real sprites in Milestone 3). */
+/**
+ * The hero and the hunters, from the actors atlas. Every sprite faces right in the atlas, so a
+ * flipX after a move left. A 1 px bob in the first half of each step, a shadow under each one
+ * (not under eels: they swim), and the glow frame drawn over it with ADD.
+ */
 export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeLayout): ActorView {
-  const hunters = new Map<string, HunterSprite>();
-  for (const hunter of sim.hunters) {
-    hunters.set(hunter.id, {
-      body: scene.add.rectangle(0, 0, ACTOR_SIZE, ACTOR_SIZE, HUNTER_COLORS.wander),
-      mark: addText(scene, 0, 0, '', 'body', COLORS.highlight).setOrigin(0.5, 1),
-    });
-  }
-  // The hero is added last so it is drawn on top of hunters on the same tile.
-  const hero = scene.add.rectangle(0, 0, ACTOR_SIZE, ACTOR_SIZE, HERO_COLOR);
-  const heroFacing = scene.add.rectangle(0, 0, 4, 4, COLORS.background);
+  makeShadowTexture(scene);
+  const hasShadow = sim.enemyType.movesOn !== 'water';
+  const spriteKey = sim.enemyType.spriteKey;
 
-  const centreOf = (position: Point): Point => tileCenter(layout, position);
+  // Made in three passes, so all shadows draw first, then all bodies, then all glows: fewer
+  // switches between blend modes. The hero comes last in each, on top of hunters on its tile.
+  const shadows = sim.hunters.map(() => (hasShadow ? makeShadow(scene) : null));
+  const heroShadow = makeShadow(scene);
+  const bodies = sim.hunters.map(() => scene.add.image(0, 0, ATLASES.actors.key, spriteKey).setOrigin(0));
+  const heroBody = scene.add.image(0, 0, ATLASES.actors.key, 'hero').setOrigin(0);
+  const glows = sim.hunters.map(() => makeGlow(scene, spriteKey));
+  const heroGlow = makeGlow(scene, 'hero');
+
+  const hunters = new Map<string, ActorSprite & { readonly mark: Phaser.GameObjects.Text }>();
+  sim.hunters.forEach((hunter, i) => {
+    const body = bodies[i];
+    const glow = glows[i];
+    if (!body || !glow) return;
+    const mark = addText(scene, 0, 0, '', 'body', COLORS.highlight).setOrigin(0.5, 1);
+    hunters.set(hunter.id, { body, glow, shadow: shadows[i] ?? null, facingLeft: false, mark });
+  });
+  const hero: ActorSprite = { body: heroBody, glow: heroGlow, shadow: heroShadow, facingLeft: false };
+  let torch: Point = { x: 0, y: 0 };
+
+  /** Puts one actor where its mover is drawn; returns its top-left corner in maze pixels. */
+  function place(actor: ActorSprite, mover: Mover, visible: boolean, lightAt: (at: Point) => Rgb): Point {
+    const at = drawnPosition(mover);
+    const mazeX = Math.round(at.x * TILE_SIZE);
+    const mazeY = Math.round(at.y * TILE_SIZE);
+    const x = layout.left + mazeX;
+    const y = layout.top + mazeY;
+    // The art pipeline's hop: up 1 px during the first half of a step.
+    const bob = isMoving(mover) && mover.progress > 0 && mover.progress < 0.5 ? -1 : 0;
+    const light = spriteTint(lightAt({ x: mazeX + TILE_SIZE / 2, y: mazeY + TILE_SIZE / 2 }));
+    actor.body
+      .setPosition(x, y + bob)
+      .setFlipX(actor.facingLeft)
+      .setVisible(visible)
+      .setTint(Phaser.Display.Color.GetColor(light[0] * 255, light[1] * 255, light[2] * 255));
+    actor.glow.setPosition(x, y + bob).setFlipX(actor.facingLeft).setVisible(visible);
+    actor.shadow?.setPosition(x, y).setVisible(visible);
+    return { x: mazeX, y: mazeY };
+  }
 
   return {
-    update(current: MazeSim): void {
-      const heroAt = centreOf(drawnPosition(current.hero));
-      hero.setPosition(heroAt.x, heroAt.y);
-      const offset = FACING_OFFSET[current.hero.facing];
-      heroFacing.setPosition(heroAt.x + offset.x, heroAt.y + offset.y);
+    update(current: MazeSim, lightAt: (at: Point) => Rgb): void {
+      const heroMover = current.hero;
+      // The hero turns as soon as a key says so (even into a wall); up and down keep the last side.
+      if (heroMover.facing === 'left') hero.facingLeft = true;
+      if (heroMover.facing === 'right') hero.facingLeft = false;
       // Blink while invulnerable after a catch: 4 ticks on, 4 ticks off.
-      const visible = current.hero.invulnerableTicks === 0 || Math.floor(current.hero.invulnerableTicks / 4) % 2 === 0;
-      hero.setVisible(visible);
-      heroFacing.setVisible(visible);
+      const visible = heroMover.invulnerableTicks === 0 || Math.floor(heroMover.invulnerableTicks / 4) % 2 === 0;
+      const corner = place(hero, heroMover, visible, lightAt);
+      torch = torchPosition(corner.x, corner.y, hero.facingLeft);
 
       for (const hunter of current.hunters) {
         const sprite = hunters.get(hunter.id);
         if (!sprite) continue;
-        sprite.body.setVisible(hunter.alive);
+        if (hunter.to.x < hunter.from.x) sprite.facingLeft = true;
+        if (hunter.to.x > hunter.from.x) sprite.facingLeft = false;
+        place(sprite, hunter, hunter.alive, lightAt);
         sprite.mark.setVisible(hunter.alive);
         if (!hunter.alive) continue;
-        const at = centreOf(drawnPosition(hunter));
-        sprite.body.setPosition(at.x, at.y);
-        sprite.body.setFillStyle(HUNTER_COLORS[hunter.state]);
-        sprite.mark.setPosition(at.x, at.y - ACTOR_SIZE / 2);
+        sprite.mark.setPosition(sprite.body.x + TILE_SIZE / 2, sprite.body.y);
         const mark = hunter.cooldownTicks > 0 ? COOLDOWN_MARK : HUNTER_MARKS[hunter.state];
         if (sprite.mark.text !== mark) sprite.mark.setText(mark);
       }
     },
 
+    torch(): Point {
+      return torch;
+    },
+
     showShout(at: Point): void {
-      const centre = centreOf(at);
+      const centre = tileCenter(layout, at);
       const ring = scene.add.circle(centre.x, centre.y, 3 * TILE_SIZE).setStrokeStyle(1, 0xffd36e).setScale(0.1);
       scene.tweens.add({
         targets: ring,
@@ -97,7 +134,7 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
     showBurn(hunterId: string): void {
       const body = hunters.get(hunterId)?.body;
       if (!body) return;
-      const flash = scene.add.rectangle(body.x, body.y, ACTOR_SIZE, ACTOR_SIZE, 0xff8a2a);
+      const flash = scene.add.rectangle(body.x + TILE_SIZE / 2, body.y + TILE_SIZE / 2, 12, 12, 0xff8a2a);
       scene.tweens.add({
         targets: flash,
         scale: 2,
@@ -107,4 +144,27 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
       });
     },
   };
+}
+
+function makeShadow(scene: Phaser.Scene): Phaser.GameObjects.Image {
+  return scene.add.image(0, 0, SHADOW_KEY).setOrigin(0);
+}
+
+function makeGlow(scene: Phaser.Scene, frame: string): Phaser.GameObjects.Image {
+  return scene.add.image(0, 0, ATLASES.actorsGlow.key, frame).setOrigin(0).setBlendMode(Phaser.BlendModes.ADD);
+}
+
+/** The shadow, pixel for pixel as the art pipeline makes it (tools/art/demo_core.py, SHADOW). Made once per game. */
+function makeShadowTexture(scene: Phaser.Scene): void {
+  if (scene.textures.exists(SHADOW_KEY)) return;
+  const texture = scene.textures.createCanvas(SHADOW_KEY, TILE_SIZE, TILE_SIZE);
+  if (!texture) return;
+  const context = texture.getContext();
+  context.fillStyle = `rgba(0, 0, 0, ${SHADOW_DARKNESS})`;
+  for (let y = 0; y < TILE_SIZE; y++) {
+    for (let x = 0; x < TILE_SIZE; x++) {
+      if (((x - 7.5) / 6) ** 2 + ((y - 14) / 2.2) ** 2 <= 1) context.fillRect(x, y, 1, 1);
+    }
+  }
+  texture.refresh();
 }

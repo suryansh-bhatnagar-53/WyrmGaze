@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
 import { currentMazeId, huntersFor, type RunState } from '../../core/run';
 import type { Verdict } from '../../core/scoring';
+import { SFX } from '../assets/manifest';
+import { playSfx } from '../audio/sfx';
 import { mazeById } from '../content';
 import { GAME_WIDTH } from '../display';
-import { onAction } from '../input/actions';
 import { showDevLine, type DevLineData } from '../input/debugKeys';
 import { SceneKey } from '../sceneKeys';
-import { createTextButton } from '../ui/menu';
+import { createTextButton, onConfirm } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
 import { hunterChangeLines, nextCaveLine, wyrmLine } from '../verdictText';
 import type { MazeSceneData } from './MazeScene';
@@ -30,6 +31,10 @@ export class VerdictScene extends Phaser.Scene {
   }
 
   create(data: VerdictSceneData): void {
+    // The sound follows the real change after the clamp, like the hunter line below.
+    const change = data.modifierChange;
+    playSfx(this, change > 0 ? SFX.verdictMore : change < 0 ? SFX.verdictFewer : SFX.verdictSame);
+
     const cleared = data.run.results.length;
     // The run has already moved on, so its current maze is the next one.
     // Same count as MazeScene will use: huntersFor(base, modifier).
@@ -55,7 +60,7 @@ export class VerdictScene extends Phaser.Scene {
       this.scene.start(SceneKey.Maze, mazeData);
     };
     createTextButton(this, GAME_WIDTH / 2, 220, 'Next maze (Enter)', next);
-    onAction(this, 'confirm', next);
+    onConfirm(this, next);
     // Below the last body line: at most 6 lines, the last centred at y 142.
     showDevLine(this, 160, data.devLine);
   }

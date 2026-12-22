@@ -93,6 +93,12 @@ describe('timer and lava', () => {
     setTimeLeft(sim, 5);
     expect(sim.ticksLeft).toBe(0);
   });
+
+  it("reports a 'bumped' event when a fresh press hits a wall (the hero's rules are in player.test.ts)", () => {
+    const sim = createMazeSim(makeMaze(CORRIDOR), CAVE_BAT, 1, 0);
+    expect(tick(sim, { pressed: ['up'], held: ['up'] })).toContainEqual({ type: 'bumped' });
+    expect(tick(sim, hold('up'))).not.toContainEqual({ type: 'bumped' });
+  });
 });
 
 describe('hearts', () => {

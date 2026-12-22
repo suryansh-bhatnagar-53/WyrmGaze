@@ -1,0 +1,20 @@
+// Types for publicFiles.js (plain JavaScript, because the project has no Node type definitions).
+import type { Plugin } from 'vite';
+
+/** True if public/<path> exists. */
+export function publicFileExists(path: string): boolean;
+
+/** The bytes of public/<path>. */
+export function readPublicBytes(path: string): Uint8Array;
+
+/** public/<path>, parsed as JSON. Check its shape before trusting it. */
+export function readPublicJson(path: string): unknown;
+
+/** A text file from the repo root, e.g. 'index.html'. */
+export function readProjectText(path: string): string;
+
+/** Every maze file in src/data/mazes/, parsed, sorted by file name. Check its shape before trusting it. */
+export function readMazeDefs(): unknown[];
+
+/** For `vite build` only: copies exactly these files (paths inside public/) into the output folder. */
+export function shipOnly(files: readonly string[]): Plugin;

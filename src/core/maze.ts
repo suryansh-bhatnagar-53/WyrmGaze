@@ -52,9 +52,10 @@ export interface MazeDef {
 export interface Environment {
   readonly id: string;
   readonly name: string;
+  /** Placeholder colours: the maze is drawn with them if its art fails to load (or on Canvas, the floor tint). */
   readonly palette: { readonly wall: string; readonly floor: string; readonly accent: string };
-  readonly musicKey: string;
-  readonly ambienceKey: string;
+  /** The cave's key in public/assets/audio/audio.json: its music, ambience and footstep surface. */
+  readonly audioKey: string;
   readonly enemyTypeId: string;
 }
 

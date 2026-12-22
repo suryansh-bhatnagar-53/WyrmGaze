@@ -74,8 +74,22 @@ It succeeds if a player finishes a run and immediately wants another.
   (`noImplicitOverride`).
 - Key-up events are lost while a scene is paused or the window has no focus. `MazeScene` forgets
   all held keys on its `RESUME` event and on the game's `BLUR`, so the hero never walks on alone.
-- Web Audio beeps connect to `this.sound.destination` (the sound manager's master mute node), so
-  `M` mutes them like any other sound (`src/game/audio/beeps.ts`).
+- **Loader:** a key that is already cached *or queued* is skipped without firing any event, so
+  `AssetScene` checks both itself. `load.start()` while a batch is loading adds the files to that
+  batch. A file that downloads but fails to *decode* fires neither `FILE_COMPLETE` nor
+  `FILE_LOAD_ERROR`; `COMPLETE` (fired at the very end of a batch) is the safety net.
+- A Web Audio sound keeps its own reference to the decoded buffer, so removing a key from
+  `cache.audio` doesn't break a sound that is still playing. `sound.add()` returns a union type:
+  `ReturnType<Phaser.Scene['sound']['add']>` (`GameSound` in `audio/sfx.ts`).
+- **Shader game object** (`this.add.shader({ name, fragmentSource, initialUniforms, setupUniforms },
+  x, y, w, h, textureKeys)`): texture *n* in the list is sampler unit *n*; `setupUniforms` runs
+  before every draw; unknown uniforms are ignored. `outTexCoord` has y = 0 at the **bottom**. It
+  throws with the Canvas renderer, so check `renderer.type === Phaser.WEBGL` first.
+- **Bloom:** `Phaser.Actions.AddEffectBloom(camera, { threshold, blurRadius, blendAmount })`
+  (additive by default). Cameras are rebuilt every time a scene starts, so it never stacks.
+- `textures.createCanvas(key, w, h)` returns `CanvasTexture | null`; after drawing on its context,
+  call `refresh()` to upload it. `setFilter(Phaser.Textures.FilterMode.LINEAR)` smooths one texture
+  even with `pixelArt: true`.
 
 ## 3. Commands
 
@@ -88,7 +102,13 @@ npm run lint         eslint .
 npm test             vitest run (npm run test:watch to re-run on save)
 npm run build        production build in dist/ (debug keys stripped)
 npm run preview      serve dist/ locally
+
+.venv\Scripts\python tools/art/render_mazes.py     re-render public/assets/mazes/ (after any grid change)
 ```
+
+**Python (the art pipeline):** a git-ignored `.venv` with Python 3.12 and `tools/requirements.txt`
+(numpy, scipy, pillow). It was made with uv: `uv venv .venv --python 3.12`, then
+`uv pip install --python .venv\Scripts\python.exe -r tools/requirements.txt`.
 
 ## 4. Architecture rules
 
@@ -100,7 +120,8 @@ npm run preview      serve dist/ locally
    The same seed and inputs always give the same run.
 3. **Seeded randomness** for maze order, enemy wandering, rune-key placement and the coin toss.
    Never call `Math.random()` inside `core/`.
-4. **One Phaser scene per screen** (section 6), with Pause and Options as overlays.
+4. **One Phaser scene per screen** (section 6), with Pause and Options as overlays, **plus one
+   invisible `AssetScene` that owns loading and music** (it runs for the whole game).
 5. **Content as data.** Mazes are text grids in JSON; environments, enemy types and challenges are
    JSON too. **Shortest path and par are computed with BFS when a maze loads**, never typed by hand.
 6. **Challenges and enemy abilities are plug-ins** using a few hooks: `onMazeStart`, `onTick`,
@@ -120,7 +141,15 @@ anything from `game/`, and may not use `Math.random`, `Date.now`, `window`, `doc
 ```
 .github/workflows/deploy.yml  CI: npm ci -> typecheck -> lint -> test -> build -> deploy to Pages
 docs/screenshots/             images for the README
-public/assets/                atlases (png + json), audio (ogg + mp3), intro video: from Milestone 3B
+ASSETS.md                     the asset pack's own notes (pack v1.2): what each file is, the lighting formula
+public/assets/                the asset pack: GENERATED OUTPUT, never hand-edited (section 10)
+  sprites/ hud/ tiles/        atlases (png + Phaser JSON hash): actors (+ emissive), Wyrm's eyes, hearts, lava
+  mazes/                      <id>.albedo/.light/.emissive/.receive.png per maze, from tools/art/render_mazes.py
+                              (<id>.preview.png too: git-ignored, never shipped)
+  audio/                      audio.json + music, ambience, effects (.ogg + .mp3)
+  logo/                       the SURYABIT GAMES logo: not used until Milestone 5, not shipped
+scripts/publicFiles.js        Node helpers for vite.config.ts and the tests: read public/ files, shipOnly() (the
+                              Vite plugin that copies only the listed files to dist/); .d.ts for TypeScript
 src/
   main.ts                     Phaser game config + the scene list (list order = draw order)
   core/                       RULES ONLY, no Phaser (lint-enforced)
@@ -146,36 +175,52 @@ src/
                               judgementReadout(), formatClock()
   data/                       content as JSON (section 7)
     mazes/<id>.json           the 8 mazes, one file per cave; the file name is the maze id
-    enemies.json              the 8 enemy types
-    environments.json         the 8 caves (placeholder palettes; the music and ambience keys are names only)
+    enemies.json              the 8 enemy types (spriteKey = the frame name in the actors atlas)
+    environments.json         the 8 caves (audioKey = the cave's key in audio.json; palette = placeholder fallback)
   game/                       drawing, sound, input
     display.ts                480×270, TILE_SIZE, HUD_HEIGHT, placeholder COLORS, keepPixelPerfectZoom()
     pixelZoom.ts              pixelPerfectZoom(): zoom in whole device pixels (no Phaser, unit-tested)
     sceneKeys.ts              every scene name as a constant
     content.ts                every maze in data/mazes/ (import.meta.glob); mazeById(), mazePool(), caveFor(),
-                              allMazes(), allEnemyTypes(), allEnvironments()
+                              allMazes(), allEnemyTypes(), allEnvironments(), mazeAssetInfoFor()
+    assets/manifest.ts        every asset path and key in one place: ATLASES, maze layers, SFX names, audio.json
+                              reader, shippedFiles() (what goes in dist/). Type-only imports, because
+                              vite.config.ts and Node tests import it too (no Phaser)
     runSetup.ts               newRun(): the run seed (DEV ?seed=) and the maze order
     verdictText.ts            the Verdict / Judgement / coin words; hunterChangeLines(), nextCaveLine()
                               (no Phaser, unit-tested)
     runReport.ts              the end-screen table, steps vs par (no Phaser, unit-tested)
-    scenes/                   one file per screen (17 scenes, section 6); MazeScene runs the fixed step
+    scenes/                   one file per screen (17 scenes, section 6); MazeScene runs the fixed step;
+                              AssetScene (invisible, launched by Boot, runs all game): loading, music, ambience
     input/actions.ts          action -> key bindings; onAction(), onActionHold(), createHeldCheck()
     input/movementInput.ts    key events -> one MoveInput per tick (presses + held keys, newest first)
-    input/debugKeys.ts        dev-only keys, the dev readout and the end-screen line with C to copy (section 8)
-    render/mazeView.ts        layoutFor(), tiles, water and lava as placeholder blocks in the cave palette
-    render/actorView.ts       hero and hunter boxes, "!" / "?" / "z" marks, noise ring, burn flash
+    input/debugKeys.ts        dev-only keys, the dev readout, the frame-time readout and the end-screen line
+                              with C to copy (section 8)
+    render/light.ts           the lighting formula as plain functions (falloff, ray, dither, quantise, sprite
+                              tint, the lava light grid); no Phaser, unit-tested; the shader repeats it in GLSL
+    render/mazeLighting.ts    createLitMaze(): the lit maze as one Shader object; the lava light grid on the CPU
+    render/mazeView.ts        layoutFor(), tileCenter(); drawPlaceholderMaze(): the cave palette blocks, the
+                              fallback when the maze art fails to load
+    render/lavaView.ts        animated lava tiles (lava0-7 at 8 fps, staggered) and the crust line
+    render/actorView.ts       atlas sprites: shadows, lit tint, glow pass, flip, bob, blink; "!" / "?" / "z"
+                              marks, noise ring, burn flash
     audio/mute.ts             M toggles global mute; keeps its own muted flag (Phaser's getter lags)
-    audio/beeps.ts            placeholder Web Audio beeps (alert, heart lost, lava, burn, clear, death)
+    audio/sfx.ts              playSfx(), playStep(), playLavaSpread(), startLoop(): effects at the mix volume
+    audio/music.ts            LoopChannel: one looping track at a time with the fade rule (music, ambience)
     ui/text.ts                addText() with the placeholder font
     ui/placeholder.ts         drawPlaceholder(), drawDimLayer()
-    ui/menu.ts                createTextButton(), createMenu() (keyboard + mouse)
+    ui/menu.ts                createTextButton(), createMenu() (keyboard + mouse, with UI sounds);
+                              onConfirm(), onBack(): the confirm / back actions with their sounds
     ui/card.ts                createCard(): the challenge / Lava Rush card layout
     ui/reportTable.ts         drawReportTable(): runReport.ts's lines, centred, header dimmed
     storage/                  empty until Milestone 5
 tests/core/                   Vitest unit tests for core/ (testMazes.ts: shared helpers, not a test)
 tests/game/                   unit tests for pure game/ helpers (only files with no Phaser import);
-                              content.test.ts runs the validator on every maze file and checks the content
-tools/                        maze text -> JSON converter; the Python art pipeline later
+                              content.test.ts runs the validator on every maze file and checks the content;
+                              assets.test.ts checks the pack against the code (every file, frame and sound)
+                              and what ships; light.test.ts checks the lighting formula
+tools/                        maze text -> JSON converter; art/ and audio/: the Python pipeline (from the pack)
+.venv/                        git-ignored: Python 3.12 for tools/ (section 3)
 private/                      git-ignored: never committed
 ```
 
@@ -183,8 +228,8 @@ private/                      git-ignored: never committed
 
 | Scene | Screen | Leads to |
 |---|---|---|
-| Boot | "Press any key" (this first interaction unlocks audio) | Logo |
-| Logo | SuryaGames logo, 2 s or Enter | Disclaimer |
+| Boot | loads the atlases and the sound list, then "Press any key" (this first interaction unlocks audio); launches the invisible AssetScene | Logo |
+| Logo | SURYABIT GAMES logo (placeholder text until Milestone 5), 2 s or Enter | Disclaimer |
 | Disclaimer | disclaimer, Enter | Title |
 | Title | New Game · Continue (greyed with no save) · Options · Exit | Intro / Options overlay / Thanks |
 | Intro | intro video; hold Space ~1 s to skip | Maze 1 of a new run |
@@ -205,7 +250,9 @@ private/                      git-ignored: never committed
 (in mazes, Milestone 0) · hold Space to skip the intro. The mouse works on every menu.
 
 **Music rule:** one track at a time; the old one fades out over ~0.8 s, then the new one fades in
-over ~1 s. Effects can play over music.
+over ~1 s. Effects can play over music. Built in `audio/music.ts` (Milestone 3B); ambience follows
+the same rule on its own channel. The Title, Game Over and Chapter Complete screens fade the music
+out (there is no title theme yet).
 
 ## 7. Data formats
 
@@ -216,10 +263,15 @@ environmentId, timeLimitSec, baseEnemyCount,
 grid: string[]          // one string per row: '#' wall  '.' floor  'S' start  'X' exit  'V' lava vent  '~' water
 spawnSlots: { id, x, y }[]   // ordered; length = 2 × baseEnemyCount; the Wyrm's modifier takes the first N
 ```
-- **Environment:** `id, name, palette, musicKey, ambienceKey, enemyTypeId`
-  (`palette` is `{ wall, floor, accent }` as `"#rrggbb"` strings: the placeholder colours)
+- **Environment:** `id, name, palette, audioKey, enemyTypeId`
+  (`palette` is `{ wall, floor, accent }` as `"#rrggbb"` strings: the placeholder colours, drawn
+  only if the maze art fails to load. `audioKey` is the cave's key in `audio.json`: it picks
+  `music.<key>`, `ambience.<key>` and the footstep surface `footsteps.byCave.<key>`; one key
+  replaced `musicKey` and `ambienceKey` in Milestone 3B, and a test checks it exists in all three)
 - **EnemyType:** `id, name, spriteKey, movesOn, wanderStepMs, chaseStartPct, chaseCapPct, chaseRampPerSec, detectRadius, shoutRadius, ability`
-  (`movesOn` is `"land"` or `"water"`: land hunters walk on every open tile, water hunters only on
+  (`spriteKey` is the frame name in the actors atlas, `"bat"` ... `"drake"`, and the alert sound
+  is `alert_<spriteKey>` (tested);
+  `movesOn` is `"land"` or `"water"`: land hunters walk on every open tile, water hunters only on
   `~`; percentages as whole numbers: `75` = 75% of the hero's speed; `chaseRampPerSec` in percentage
   points per second; radii in BFS steps; `ability` is `null` for none)
 - **Spawn slot ids** are short strings (`"a"`, `"b"`...); a spawn slot must be a `.` floor tile, or a
@@ -264,6 +316,10 @@ Maze keys 1–3 go through the real rules (`recordClear()`), as if the hero had 
 counts. There is no key to die: Game Over comes from a real death (key 4 makes a burn quick).
 Judgement and CoinToss keys stay until Milestone 4. Keys 1–4 in the maze and C stay as tuning tools.
 
+Also dev-only, in the maze, top right: **`[DEV] worst N.N ms`**, the longest frame of the last 2 s,
+measured on the CPU from Phaser's `PRE_STEP` to `POST_RENDER` (`showFrameTime()`). The GPU's work
+isn't in it. The 3B budget is 8 ms in the worst case (the Obsidian Forge, 6 imps, lava everywhere).
+
 Also dev-only, in the maze: a green readout on the bottom wall row (run seed, maze n/6, shortest,
 par, then the playtest line `lava at mm:ss · closest N tiles`: the time into the maze when the vents
 opened, and the closest the lava has come to the hero in BFS steps; `--` until it happens; on maze 6
@@ -290,8 +346,10 @@ end screen is unchanged.
 The readout text is only built inside `import.meta.env.DEV` checks, so production builds don't
 contain it. Never hand dev-only work to a helper as a closure (`helper(() => readout())`): the
 helper's body is stripped, but the closure, and the readout function it names, stay in the bundle.
-Check after each build by searching `dist/assets/*.js` for plain words from the readout ("lava at",
-"next hunters", "verdicts"); the minifier rewrites template literals, so don't search for `${`.
+Check after each build by searching `dist/assets/*.js` for plain words from the readouts ("lava at",
+"next hunters", "verdicts", "(dev key)", "[DEV]", "worst ", "copy this line", "URLSearchParams");
+the minifier rewrites template literals, so don't search for `${`. ("closest" does appear: in
+Phaser's physics code and the sim's own `closestLava` field.)
 
 ## 9. Game rules (test every rule that can be tested)
 
@@ -699,21 +757,116 @@ Rules settled after the original brief, with the date they were decided:
 - **2026-12-22, Milestone 3A approved.** Suryansh re-measured all eight grids independently, and every
   number (shortest, par, loops, dead ends, time limit) matched. No tag yet: `v0.3-content` goes on
   after 3B.
+- **2026-12-22, Milestone 3B decisions** (Suryansh's answers to the 3B plan, with asset pack v1.2):
+  - **Pack v1.2** fixed what the plan found: a fourth maze layer, `<id>.receive.png` (wall tops
+    take 0.42 of the game's own torch and lava light), `sfx.enemy_burn` for a burning hunter (it
+    replaced the beep), and the enemy-light table (for Milestone 5). The studio name is
+    **SURYABIT GAMES**.
+  - **The pack is generated output:** never hand-edited; anything wrong or missing goes to
+    Suryansh; re-running `render_mazes.py` is fine. Its files are committed with 3B.
+  - **Data:** one `audioKey` per cave replaces `musicKey` and `ambienceKey` (a test checks it is in
+    music, ambience and footsteps); `spriteKey` values are atlas frame names, and the alert sound is
+    `alert_<spriteKey>`.
+  - **AssetScene:** architecture rule 4 now reads "one scene per screen, plus one invisible
+    AssetScene that owns loading and music".
+  - **Bloom in 3B:** Phaser's built-in bloom on the maze camera, *unless it pushed the worst frame
+    over 8 ms* (then it would move to Milestone 5). Measured in the dev build on an Intel UHD laptop
+    GPU, in the Obsidian Forge with 6 imps and lava on 151 of its 198 open tiles (the most before
+    the hero burns): CPU worst 4.6 ms; GPU (timer queries) 2.6 ms median, 2.9 ms worst with bloom,
+    0.44 ms without. Even added end to end, 7.5 ms. **Bloom stays.**
+  - **Lava light spread over frames:** the same measurement found the real spike. Adding a whole
+    ring's lava light in one frame took up to 6.5 ms (every other ring: rings alternate between
+    tiles that shine and tiles that don't). Now at most one lava light per frame, and the raycast's
+    wall check reads a precomputed mask: at most about 2 ms in any frame.
+  - **First load at most 600 KB compressed** before "Press any key". Measured: 439 KB of
+    compressed bodies (443 KB over the wire with headers); the JS bundle is 432 KB of it.
+  - **Only the files the game loads ship:** `copyPublicDir: false` plus a copy plugin that reads
+    the asset manifest. Preview PNGs are git-ignored and never shipped. `index.html` uses nothing
+    from `public/` (its icon is a data URL), and the manifest test checks that anything it ever
+    uses is listed.
+  - **Python:** a git-ignored `.venv` with Python 3.12 (section 3).
+  - **Wall bump:** `updateHero()` now reports a fresh press into a wall and the sim emits a
+    `bumped` event, so the bump sound plays once per press, not on every tick a key is held into
+    a wall (a small rule-side addition, tested).
+  - **Flooded Tunnels with 6 eels** (`?seed=4`, keys 1 and 1 on mazes 1 and 2), driven by a
+    simple script, not by hand: wading straight across the shortest route (11 water tiles) was
+    caught three times (CAUGHT, 117 steps). Waiting on the bank, then taking the lower 3-tile ford
+    at row 13: caught once, then cleared with 2 hearts, 122 steps, 1:02 left (verdict −1). Six eels
+    guard a 27-tile river closely; whether that is fun is for Suryansh's own hand test and
+    Milestone 5 tuning.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
 
 ## 10. Art and audio
 
-- Milestones 0–3A use placeholder art (coloured boxes, simple shapes; each cave has its own
-  placeholder palette, and every hunter type is the same box for now). Real assets come from
-  Suryansh's Python pipeline: 16×16 tile and sprite atlases per cave, 8 music tracks, ambience
-  loops, ~54 sound effects (OGG + MP3), the intro video.
-- The in-game hero is the 16×16 sprite; the 16×24 hero exists only in the intro video.
-- Lighting is the mood: dark ambient, the hero's torch, glowing props and lava, bloom on emissive
-  pixels. Sprites never drop below a minimum brightness, so enemies stay visible.
+Milestones 0–3A used placeholder boxes. Since **Milestone 3B** the game uses Suryansh's asset pack
+(v1.2; `ASSETS.md` describes every file), made by the Python pipeline in `tools/`.
+
+**The pack is generated output. Never hand-edit its PNGs, JSON or audio.** If something in it is
+wrong or missing, tell Suryansh, who fixes the pack. Re-running `tools/art/render_mazes.py` (with
+`.venv`, section 3) is fine, and **required after any change to a maze grid**: the maze art is drawn
+from the grid, and `assets.test.ts` checks that each maze has its four layers at 464×240, but it
+can't tell whether they still match the grid. The render is deterministic. Preview PNGs are
+git-ignored and never shipped.
+
+- The in-game hero is the 16×16 sprite; the 16×24 hero exists only in the intro video. Every
+  sprite faces right; `flipX` for left.
 - **Licensing:** code is MIT (`LICENSE`). Art, music and sound in `public/assets/` are
   © Suryansh Bhatnagar, all rights reserved.
+
+**Lighting (built in 3B; the formula is ASSETS.md's, as functions in `render/light.ts`):**
+- The maze is one Shader object (one draw call) over the four layers:
+  `L = light × 2 + (torch + lava light) × receive`, then `q = floor(clamp(L, 0, 1.6) × 7 + bayer4x4) / 7`,
+  `colour = max(albedo × q, emissive)`. The receive layer keeps wall tops at 0.42 of the
+  game's own light. `light.ts` and the GLSL must stay in step (`light.test.ts` checks the CPU side,
+  including the Bayer formula against the matrix).
+- **Torch:** colour (1, 0.68, 0.36), radius 96 px, intensity 1.15, falloff `(1 − d/r)^1.6`, in the
+  hand at (+12, +2) from the sprite's corner (+4 facing left). Hard tile shadows: a ray of 48
+  samples through a 29×15 wall mask; the tiles at both ends never block.
+- **Lava light:** every lava tile with (x + y) even, colour (1, 0.42, 0.12), radius 60, intensity
+  0.55. Added up on the CPU in 4 px cells (lava only grows, so each tile's light is added once)
+  and uploaded as a small LINEAR texture. **At most one lava light per frame**
+  (`LAVA_LIGHTS_PER_FRAME`): a whole ring at once was a 5 ms spike.
+- **Sprites:** tinted by the light where they stand (stepped like the maze, never below 0.62), an
+  additive pass with their emissive frames, a shadow ellipse (not under eels), a 1 px bob while
+  moving.
+- **Lava tiles:** `lava0`–`lava7` at 8 fps, each tile starting on frame `(x + y) % 8`, with a 1 px
+  crust in `#3a1a18` where lava meets dry floor.
+- **Bloom:** Phaser's built-in bloom on the maze camera, threshold 0.85 (additive, not the screen
+  blend ASSETS.md describes; a custom bloom is Milestone 5).
+- **Fallbacks:** the Canvas renderer draws the maze unlit (colours plus glowing pixels, no bloom).
+  If a maze's art fails to load, that maze draws its placeholder palette blocks.
+- **Milestone 5:** soft shadows, enemy lights (the table in ASSETS.md), a custom bloom, vignette, the
+  HUD eyes' glow layer, particles.
+
+**HUD:** the Wyrm's eyes are 5 frames (`look-2` … `look+2`) at 2×, picked by which fifth of the
+maze's width the hero is in; hearts use the `full` and `empty` frames.
+
+**Audio (built in 3B):**
+- **Mix:** music 0.6, ambience 0.4, effects 0.8, footsteps 0.5. `M` mutes everything.
+- **Per cave** (`audioKey`): its music and ambience loop with the fade rule (section 6), and its
+  footstep surface; water tiles use the water steps. A step sound plays when a step starts.
+- **Maze events:** wall bump (a fresh press into a wall, once per press: the `bumped` sim event),
+  the hunter's alert on a shout (once per tick), timer ticks in the last 10 s, then at 0 s the
+  Wyrm's roar and the vents, the music at 1.12× ("lava panic"), the ambience at half volume, the
+  lava loop and a spread sound per ring; a hunter burning; heart lost, then the respawn sound
+  0.3 s later; maze clear; the lava death. Pause pauses the lava loop and the ambience.
+- **Screens:** menu move / select / back on every menu; verdict stingers (more, fewer, same
+  hunters); the Game Over and Chapter Complete stingers.
+
+**Loading and what ships:**
+- Boot loads the atlases and `audio.json` before "Press any key" (first load budget: **at most
+  600 KB compressed** before that screen). `AssetScene` then loads the common sounds, and each
+  maze's four layers, music, ambience, alert and footsteps: maze 1's during the Intro, the next
+  maze's after the current one's. Other caves' music and ambience are released from memory.
+- `vite.config.ts` turns off Vite's copy of `public/` and copies only the files the game can load
+  (`shippedFiles()`; the `shipOnly()` plugin). `assets.test.ts` checks every listed file exists,
+  that no preview, logo or eye-glow file ships (none is used yet), and that everything `index.html`
+  uses is listed.
+
+**Performance budget:** the worst frame at most **8 ms** of CPU work (the dev readout, section 8)
+in the worst case: the Obsidian Forge, 6 imps, lava everywhere.
 
 ## 11. Non-goals (MVP)
 
@@ -728,7 +881,7 @@ other 9 challenges and the other 5 enemy abilities.
 | 0 | **Skeleton:** Vite + TS + Phaser 4, folder layout, every screen as a placeholder scene linked like the flow, Vitest sample test, ESLint, CLAUDE.md, README, GitHub Actions build + test + Pages deploy | Done (2026-12-19) |
 | 1 | **Vertical slice:** one maze + loader, BFS shortest path and par with tests, movement with one queued input, one enemy type (wander, detect, shout, chase with ramp and cap, search, safe zone), timer, lava flood fill that kills everyone, hearts + respawn invulnerability, HUD with tracking eyes, placeholder boxes and beeps. **Gate:** playtest "is running and escaping fun?" | Done (2026-12-19); gate passed 2026-12-21, tag `v0.1-slice` |
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
-| 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects | 3A done (2026-12-22); 3B not started; tag `v0.3-content` after 3B |
+| 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | 3A done (2026-12-22); 3B done (2026-12-22), waiting for Suryansh's review; tag `v0.3-content` after 3B |
 | 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Not started |
 | 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | Not started |
 

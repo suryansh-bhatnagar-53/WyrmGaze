@@ -1,0 +1,52 @@
+{
+ "frames": {
+  "full": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 7,
+    "h": 6
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 7,
+    "h": 6
+   },
+   "sourceSize": {
+    "w": 7,
+    "h": 6
+   }
+  },
+  "empty": {
+   "frame": {
+    "x": 7,
+    "y": 0,
+    "w": 7,
+    "h": 6
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 7,
+    "h": 6
+   },
+   "sourceSize": {
+    "w": 7,
+    "h": 6
+   }
+  }
+ },
+ "meta": {
+  "image": "hearts.png",
+  "size": {
+   "w": 14,
+   "h": 6
+  },
+  "scale": "1"
+ }
+}

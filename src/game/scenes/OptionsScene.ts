@@ -1,8 +1,7 @@
 import Phaser from 'phaser';
 import { COLORS, GAME_WIDTH } from '../display';
-import { onAction } from '../input/actions';
 import { SceneKey } from '../sceneKeys';
-import { createMenu } from '../ui/menu';
+import { createMenu, onBack } from '../ui/menu';
 import { drawDimLayer } from '../ui/placeholder';
 import { addText } from '../ui/text';
 
@@ -43,7 +42,7 @@ export class OptionsScene extends Phaser.Scene {
     addText(this, centerX, 160, '(placeholders: settings arrive in Milestone 5)', 'small', COLORS.dimText).setOrigin(0.5);
 
     createMenu(this, centerX, 220, [{ label: 'Back (Esc)', onSelect: () => this.close() }]);
-    onAction(this, 'back', () => this.close());
+    onBack(this, () => this.close());
   }
 
   private close(): void {

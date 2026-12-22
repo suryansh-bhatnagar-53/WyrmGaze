@@ -1,13 +1,15 @@
 import Phaser from 'phaser';
 import type { RunState } from '../../core/run';
+import { SFX } from '../assets/manifest';
+import { playSfx } from '../audio/sfx';
 import { GAME_WIDTH } from '../display';
-import { onAction } from '../input/actions';
 import { showDevLine, type DevLineData } from '../input/debugKeys';
 import { reportLines } from '../runReport';
 import { SceneKey } from '../sceneKeys';
-import { createTextButton } from '../ui/menu';
+import { createTextButton, onConfirm } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
 import { drawReportTable } from '../ui/reportTable';
+import { assetsOf } from './AssetScene';
 
 export interface ChapterCompleteSceneData extends DevLineData {
   /** The finished run: all six mazes recorded. */
@@ -21,6 +23,8 @@ export class ChapterCompleteScene extends Phaser.Scene {
   }
 
   create(data: ChapterCompleteSceneData): void {
+    assetsOf(this).music.stop();
+    playSfx(this, SFX.chapterComplete);
     drawPlaceholder(this, { title: 'CHAPTER 1 COMPLETE', lines: ['Your steps, revealed at last:'] });
     const tableBottom = drawReportTable(this, 88, reportLines(data.run.results));
 
@@ -31,7 +35,7 @@ export class ChapterCompleteScene extends Phaser.Scene {
       this.scene.start(SceneKey.Title);
     };
     createTextButton(this, GAME_WIDTH / 2, 240, 'Back to title (Enter)', toTitle);
-    onAction(this, 'confirm', toTitle);
+    onConfirm(this, toTitle);
     showDevLine(this, tableBottom + 12, data.devLine);
   }
 }

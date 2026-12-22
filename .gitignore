@@ -4,6 +4,11 @@ dist/
 coverage/
 *.tsbuildinfo
 
+# Python for the art tools (tools/requirements.txt), and generated output for people only
+.venv/
+__pycache__/
+public/assets/mazes/*.preview.png
+
 # Private material: never commit (secrets, raw asset sources, notes)
 private/
 .env

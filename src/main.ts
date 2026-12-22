@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { COLORS, currentPixelZoom, GAME_HEIGHT, GAME_WIDTH, keepPixelPerfectZoom } from './game/display';
+import { AssetScene } from './game/scenes/AssetScene';
 import { BootScene } from './game/scenes/BootScene';
 import { ChallengeCardScene } from './game/scenes/ChallengeCardScene';
 import { ChapterCompleteScene } from './game/scenes/ChapterCompleteScene';
@@ -54,6 +55,8 @@ const game = new Phaser.Game({
     ThanksScene,
     PauseScene,
     OptionsScene,
+    // Invisible: loading and music for the whole game (BootScene launches it).
+    AssetScene,
   ],
 });
 

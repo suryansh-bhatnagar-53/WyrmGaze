@@ -3,64 +3,56 @@
     "id": "mossy-entrance",
     "name": "Mossy Entrance",
     "palette": { "wall": "#33402b", "floor": "#15190f", "accent": "#7fb35a" },
-    "musicKey": "music-mossy-entrance",
-    "ambienceKey": "ambience-dripping",
+    "audioKey": "mossy",
     "enemyTypeId": "cave-bat"
   },
   {
     "id": "fungal-grotto",
     "name": "Fungal Grotto",
     "palette": { "wall": "#3d2f4d", "floor": "#171220", "accent": "#c48fe0" },
-    "musicKey": "music-fungal-grotto",
-    "ambienceKey": "ambience-spores",
+    "audioKey": "fungal",
     "enemyTypeId": "spore-crawler"
   },
   {
     "id": "bone-hollow",
     "name": "Bone Hollow",
     "palette": { "wall": "#4a4438", "floor": "#191712", "accent": "#e3d8bc" },
-    "musicKey": "music-bone-hollow",
-    "ambienceKey": "ambience-hollow-wind",
+    "audioKey": "bones",
     "enemyTypeId": "skeleton-rat"
   },
   {
     "id": "crystal-veins",
     "name": "Crystal Veins",
     "palette": { "wall": "#2a3a52", "floor": "#0f151e", "accent": "#7fd4f0" },
-    "musicKey": "music-crystal-veins",
-    "ambienceKey": "ambience-crystal-hum",
+    "audioKey": "crystal",
     "enemyTypeId": "shard-golem"
   },
   {
     "id": "flooded-tunnels",
     "name": "Flooded Tunnels",
     "palette": { "wall": "#2e3f42", "floor": "#10181a", "accent": "#6fc3c9" },
-    "musicKey": "music-flooded-tunnels",
-    "ambienceKey": "ambience-flowing-water",
+    "audioKey": "flooded",
     "enemyTypeId": "cave-eel"
   },
   {
     "id": "kobold-mines",
     "name": "Kobold Mines",
     "palette": { "wall": "#4b3824", "floor": "#1a130b", "accent": "#e0a44a" },
-    "musicKey": "music-kobold-mines",
-    "ambienceKey": "ambience-mine-picks",
+    "audioKey": "mines",
     "enemyTypeId": "kobold-miner"
   },
   {
     "id": "obsidian-forge",
     "name": "Obsidian Forge",
     "palette": { "wall": "#29202a", "floor": "#120c10", "accent": "#d9b44a" },
-    "musicKey": "music-obsidian-forge",
-    "ambienceKey": "ambience-forge-roar",
+    "audioKey": "forge",
     "enemyTypeId": "fire-imp"
   },
   {
     "id": "wyrms-antechamber",
     "name": "Wyrm's Antechamber",
     "palette": { "wall": "#3b1f2c", "floor": "#150a10", "accent": "#d8475f" },
-    "musicKey": "music-wyrms-antechamber",
-    "ambienceKey": "ambience-wyrm-breathing",
+    "audioKey": "ante",
     "enemyTypeId": "drake-hatchling"
   }
 ]

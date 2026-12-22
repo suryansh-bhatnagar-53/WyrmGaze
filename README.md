@@ -64,6 +64,8 @@ This project is built to show real algorithms, not just to look good:
 | Simulation | **Fixed 60 Hz time step** with **seeded randomness**, so the same seed and inputs always replay the same run |
 | Fairness | An automated **maze validator** proves every maze is reachable, has a fair timer and stays winnable under every challenge |
 | Maze design | Each maze is measured as a graph (**loops = edges − nodes + 1**, dead-end lengths) and checked against its difficulty tier |
+| Lighting | One **fragment shader** lights every pixel: baked light + the hero's torch (with **raycast** wall shadows) + lava light, stepped with **ordered dithering** |
+| Loading | Each maze's art and sound load while you play the one before; the first screen needs about 440 KB |
 
 The game rules live in plain TypeScript with no engine code, so they are unit-tested directly. Phaser only draws, plays sound and reads input.
 
@@ -79,7 +81,7 @@ The split is enforced, not just promised: the linter fails if any file in `core/
 
 ## How each system works
 
-> Each system is marked with the milestone that builds it. Shortest path, hunters and lava are **built** (Milestone 1), and so are the run, the verdicts and the mood (Milestone 2), and the eight caves with the maze validator (Milestone 3A); the challenges, Lava Rush, the hunters' special abilities and the real art and audio are still **planned**. This section is updated as they land.
+> Each system is marked with the milestone that builds it. Shortest path, hunters and lava are **built** (Milestone 1), and so are the run, the verdicts and the mood (Milestone 2), the eight caves with the maze validator (Milestone 3A), and the real art, lighting and audio (Milestone 3B); the challenges, Lava Rush and the hunters' special abilities are still **planned**. This section is updated as they land.
 
 ### Shortest path and par: breadth-first search *(built, Milestone 1)*
 
@@ -161,7 +163,28 @@ Each hunter type is the same state machine with different numbers: the Spore Cra
 
 The validator runs as a test on every maze file, and every rule has its own test that breaks a small maze on purpose to prove the rule fires. A maze must be 29 × 15 with no sealed-off pockets, have a shortest path of at least 21 with every verdict walkable, a fair timer at the most hunters the Wyrm can send, spawn points far from the entrance, and **no lava vent on any shortest route**: the lava should be a last chance to escape, not a wall dropped on the main road.
 
-Time limits are the fair minimum × 2.4 for now, the same for every cave. That's a starting point; real tuning comes with fresh players in Milestone 5. The hunters' special abilities (the Golem's charge, the Eel's lunge, the Drake's fire breath) are still **planned**, and so are the real art and audio (Milestone 3B): for now every cave is coloured boxes in its own palette.
+Time limits are the fair minimum × 2.4 for now, the same for every cave. That's a starting point; real tuning comes with fresh players in Milestone 5. The hunters' special abilities (the Golem's charge, the Eel's lunge, the Drake's fire breath) are still **planned**.
+
+### Light and sound *(built, Milestone 3B)*
+
+Every maze is fixed data, so its art is drawn once by a Python script, straight from the maze file, as four full-size images: the **colours**, the **baked light** (the cave's own glow, wall torches, mushrooms, crystals), the **glowing pixels**, and how much light each pixel **takes in** (wall tops take less, so they stay dark). Change a maze and one script redraws it.
+
+In the game, a single **fragment shader** (a small program that runs on the graphics card, once per pixel) puts them together every frame:
+
+```
+light  = baked light + (torch + lava light) × takes in
+level  = one of 7 steps per unit of light, chosen with a 4 × 4 dither pattern
+colour = brighter of (colour × level, glowing pixel)
+```
+
+- **The torch** moves with the hero's hand. A wall casts a shadow: for each pixel, the shader walks a straight line back to the torch and checks whether it crosses a wall tile (a **raycast**).
+- **The steps** are what make it look like pixel art: smooth light would look like a photo filter, so the light is rounded to a few levels, and a fixed **ordered-dither** pattern breaks up the edges between them.
+- **Lava light** can come from a hundred tiles at once, too many to add up per pixel. But lava only ever grows, so each new tile's glow is worked out once, on the CPU, into a small grid that the graphics card smooths out. That work is spread over frames, at most one lava light per frame, so a big ring of lava never makes the game stutter.
+- **Sprites** are tinted by the light where they stand, but never drop below 62% brightness: you must always be able to see the hunters. A soft **bloom** makes the glowing pixels shine.
+
+Each cave has its own music and ambience, and footsteps that match its floor (water has its own splash). The rest of the sound follows the game: an alert when a hunter shouts, the last ten seconds ticking, the Wyrm's roar as the vents open, and the music speeding up into a "lava panic".
+
+The first screen needs only the code, the sprites and a list of sounds, about **440 KB**. Each maze's art and sound load while you play the one before it, and only the files the game uses are published.
 
 ### Challenges and Lava Rush *(planned, Milestone 4)*
 
@@ -187,8 +210,9 @@ wyrmgaze/
   src/game/        Phaser scenes, rendering, HUD, audio, input, saving
   src/data/        mazes (text grids in JSON), caves, enemy types, challenges
   public/assets/   sprite atlases, music and sound effects, intro video
-  tools/           asset pipeline and maze converter
-  tests/           unit tests for core/ and the maze validator
+  tools/           asset pipeline (Python) and maze converter
+  scripts/         build helpers: which files get published
+  tests/           unit tests for core/, the maze validator and the asset pack
   .github/         the workflow that tests and deploys every push to main
   docs/            screenshots for this README
 ```
@@ -209,7 +233,7 @@ npm run build    # production build in dist/
 
 Every push to `main` is type-checked, linted, tested and deployed by GitHub Actions: **[play the latest build](https://suryansh-bhatnagar-53.github.io/WyrmGaze/)**.
 
-In the dev server only, the number keys 1–3 clear a maze at once as a +3, 0 or −1 verdict, so a whole run can be tested in a minute, and 4 sets the maze timer to 5 seconds to test the lava. Add `?seed=123` to the address to replay a run. After each attempt, the end screen shows a one-line playtest summary (result, hearts, time left, steps, seed, lava, and the verdict or mood), and C copies it. The deployed build doesn't have any of these.
+In the dev server only, the number keys 1–3 clear a maze at once as a +3, 0 or −1 verdict, so a whole run can be tested in a minute, and 4 sets the maze timer to 5 seconds to test the lava. Add `?seed=123` to the address to replay a run. After each attempt, the end screen shows a one-line playtest summary (result, hearts, time left, steps, seed, lava, and the verdict or mood), and C copies it. In a maze, the top right shows the slowest frame of the last two seconds. The deployed build doesn't have any of these.
 
 ## Controls
 
@@ -228,9 +252,9 @@ In the dev server only, the number keys 1–3 clear a maze at once as a +3, 0 or
 - [x] **Milestone 0:** project skeleton, every screen as a placeholder, tests and auto-deploy
 - [x] **Milestone 1:** vertical slice: one maze, one enemy type, the lava clock. *Is running and escaping fun?*
 - [x] **Milestone 2:** the full 6-maze run, verdicts and the Wyrm's mood
-- [ ] **Milestone 3:** all 8 caves and enemies, real art and audio, the full maze validator
+- [x] **Milestone 3:** all 8 caves and enemies, real art and audio, the full maze validator
   - [x] **3A:** all 8 caves and enemy types, water, the full maze validator (placeholder art)
-  - [ ] **3B:** real art and audio
+  - [x] **3B:** real art and audio: the lit mazes, sprites, music, ambience and sound effects
 - [ ] **Milestone 4:** the Wyrm's judgement: challenges, the coin toss and Lava Rush
 - [ ] **Milestone 5:** polish: boot screens, title menu, saves, options, intro, tuning
 
@@ -240,6 +264,8 @@ Only Chapter 1 is in progress. An Android version is planned after the browser r
 ## Art and audio
 
 All pixel art, the intro cutscene, the original soundtrack (one track per cave) and the sound effects are generated by custom Python scripts written for this project. No third-party or copyrighted assets are used.
+
+The scripts are in `tools/`. The maze backgrounds are rendered from the maze files themselves (`tools/art/render_mazes.py`), so the art always matches the mazes the game plays.
 
 ## Author
 

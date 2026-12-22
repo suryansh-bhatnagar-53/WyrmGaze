@@ -1,0 +1,259 @@
+/**
+ * Every file the game loads from public/, in one place.
+ *
+ * Plain TypeScript with no Phaser, so three users share the same list:
+ * - the game (BootScene and AssetScene load from it),
+ * - the build (vite.config.ts copies exactly these files into dist/, and nothing else),
+ * - the tests (every file must exist, every maze layer must be 464×240, ...).
+ * So a file the game doesn't load never ships, and a file it does load can't be forgotten.
+ *
+ * Paths are relative to public/, which is also where they end up next to index.html in dist/.
+ *
+ * This file imports only types, so vite.config.ts can load it without bundling the rest of the
+ * game (Vite's future "native" config loader runs the config file as plain Node code).
+ */
+import type { EnemyType } from '../../core/enemy';
+import type { Environment, MazeDef } from '../../core/maze';
+
+/** A texture atlas: a PNG plus its frame list in Phaser's "JSON hash" format. */
+export interface AtlasFile {
+  readonly key: string;
+  readonly image: string;
+  readonly frames: string;
+}
+
+/** The atlases. All tiny (about 8 KB together), so BootScene loads them before "Press any key". */
+export const ATLASES = {
+  actors: { key: 'actors', image: 'assets/sprites/actors.png', frames: 'assets/sprites/actors.json' },
+  /** The glowing pixels of each actor (eyes, flames), same frames as `actors`, drawn on top with ADD. */
+  actorsGlow: { key: 'actors-glow', image: 'assets/sprites/actors_emissive.png', frames: 'assets/sprites/actors.json' },
+  wyrmEyes: { key: 'wyrm-eyes', image: 'assets/hud/wyrm_eyes.png', frames: 'assets/hud/wyrm_eyes.json' },
+  hearts: { key: 'hearts', image: 'assets/hud/hearts.png', frames: 'assets/hud/hearts.json' },
+  lava: { key: 'lava', image: 'assets/tiles/lava.png', frames: 'assets/tiles/lava.json' },
+} as const satisfies Record<string, AtlasFile>;
+
+/** The audio list (music, ambience, effects and footstep surfaces). Loaded by BootScene, about 3 KB. */
+export const AUDIO_LIST_FILE = 'assets/audio/audio.json';
+export const AUDIO_LIST_KEY = 'audio-list';
+
+// ---------------------------------------------------------------------------
+// Maze art: four layers per maze, made by tools/art/render_mazes.py.
+
+/**
+ * albedo: the colours; light: the baked lights (decoded ×2); emissive: pixels that glow by
+ * themselves; receive: how much torch and lava light each pixel takes (wall tops 0.42).
+ * The fifth file, <id>.preview.png, is for people only and never ships.
+ */
+export const MAZE_LAYERS = ['albedo', 'light', 'emissive', 'receive'] as const;
+export type MazeLayer = (typeof MAZE_LAYERS)[number];
+
+/** Every layer covers the whole 29 × 15 maze: 464 × 240 pixels. */
+export const MAZE_ART_WIDTH = 464;
+export const MAZE_ART_HEIGHT = 240;
+
+export interface ImageFile {
+  readonly key: string;
+  readonly file: string;
+}
+
+export function mazeLayerKey(mazeId: string, layer: MazeLayer): string {
+  return `maze-${mazeId}-${layer}`;
+}
+
+export function mazeImages(mazeId: string): ImageFile[] {
+  return MAZE_LAYERS.map((layer) => ({ key: mazeLayerKey(mazeId, layer), file: `assets/mazes/${mazeId}.${layer}.png` }));
+}
+
+// ---------------------------------------------------------------------------
+// Audio.
+
+/** The part of audio.json the game reads. Paths have no extension (see audioFiles()). */
+export interface AudioList {
+  readonly music: Readonly<Record<string, string>>;
+  readonly ambience: Readonly<Record<string, string>>;
+  readonly sfx: Readonly<Record<string, string>>;
+  readonly footsteps: { readonly byCave: Readonly<Record<string, string>>; readonly onWaterTiles: string };
+}
+
+/** Checks the shape of audio.json, so a broken pack fails with a clear message instead of silence. */
+export function readAudioList(json: unknown): AudioList {
+  if (!isRecord(json)) throw new Error('audio.json: expected an object');
+  const footsteps = json.footsteps;
+  if (!isRecord(footsteps)) throw new Error('audio.json: "footsteps" must be an object');
+  if (typeof footsteps.onWaterTiles !== 'string') throw new Error('audio.json: "footsteps.onWaterTiles" must be a string');
+  return {
+    music: stringTable(json.music, 'music'),
+    ambience: stringTable(json.ambience, 'ambience'),
+    sfx: stringTable(json.sfx, 'sfx'),
+    footsteps: { byCave: stringTable(footsteps.byCave, 'footsteps.byCave'), onWaterTiles: footsteps.onWaterTiles },
+  };
+}
+
+/** Both formats ship; Phaser picks the first one the browser can play (Safari can't play ogg). */
+export const AUDIO_FORMATS = ['ogg', 'mp3'] as const;
+
+export function audioFiles(path: string): string[] {
+  return AUDIO_FORMATS.map((format) => `assets/audio/${path}.${format}`);
+}
+
+export interface SoundFile {
+  /** The key in Phaser's audio cache. */
+  readonly key: string;
+  readonly files: readonly string[];
+}
+
+/** Effects the game plays by name. Cave-specific ones come from alertSfx() and stepSfx(). */
+export const SFX = {
+  uiMove: 'ui_move',
+  uiSelect: 'ui_select',
+  uiBack: 'ui_back',
+  wallBump: 'wall_bump',
+  timerTick: 'timer_warning_tick',
+  timeUp: 'time_up_wyrm_roar',
+  ventsOpen: 'lava_vents_open',
+  lavaFlow: 'lava_flow_loop',
+  enemyBurn: 'enemy_burn',
+  heartLost: 'heart_lost',
+  respawn: 'respawn_at_entry',
+  deathLava: 'death_lava',
+  mazeClear: 'maze_clear',
+  gameOver: 'game_over',
+  chapterComplete: 'chapter_complete_fanfare',
+  verdictMore: 'verdict_more_hunters',
+  verdictFewer: 'verdict_fewer_hunters',
+  verdictSame: 'verdict_no_change',
+} as const;
+
+/** One of these plays for each ring the lava spreads (not for each tile). */
+export const LAVA_SPREAD_SFX = ['lava_spread_1', 'lava_spread_2', 'lava_spread_3'] as const;
+
+/** Each footstep surface has three recordings; one is picked at random per step. */
+export const STEP_VARIANTS = 3;
+
+/** A hunter's shout: alert_<spriteKey>. */
+export function alertSfx(spriteKey: string): string {
+  return `alert_${spriteKey}`;
+}
+
+/** step_<surface>_<1..3> */
+export function stepSfx(surface: string, variant: number): string {
+  return `step_${surface}_${variant}`;
+}
+
+export function musicKey(audioKey: string): string {
+  return `music:${audioKey}`;
+}
+
+export function ambienceKey(audioKey: string): string {
+  return `ambience:${audioKey}`;
+}
+
+/** Effects every maze and menu may play: loaded once, in the background, after "Press any key". */
+export function commonSounds(list: AudioList): SoundFile[] {
+  return [...Object.values(SFX), ...LAVA_SPREAD_SFX].map((name) => effect(list, name));
+}
+
+// ---------------------------------------------------------------------------
+// One maze's assets.
+
+/** What the asset lists need to know about one maze. */
+export interface MazeAssetInfo {
+  readonly mazeId: string;
+  /** Its cave's audioKey (environments.json): music, ambience and footstep surface. */
+  readonly audioKey: string;
+  /** Its hunters' spriteKey (enemies.json): atlas frame and alert sound. */
+  readonly spriteKey: string;
+  /** Water tiles play the water footsteps. */
+  readonly hasWater: boolean;
+}
+
+/** Built from the maze file itself, so the game and the build compute it the same way. */
+export function mazeAssetInfo(
+  def: MazeDef,
+  environments: readonly Environment[],
+  enemyTypes: readonly Pick<EnemyType, 'id' | 'spriteKey'>[],
+): MazeAssetInfo {
+  const environment = environments.find((candidate) => candidate.id === def.environmentId);
+  if (!environment) throw new Error(`Maze '${def.id}': no environment '${def.environmentId}'`);
+  const enemyType = enemyTypes.find((candidate) => candidate.id === environment.enemyTypeId);
+  if (!enemyType) throw new Error(`Environment '${environment.id}': no enemy type '${environment.enemyTypeId}'`);
+  return {
+    mazeId: def.id,
+    audioKey: environment.audioKey,
+    spriteKey: enemyType.spriteKey,
+    hasWater: def.grid.some((row) => row.includes('~')),
+  };
+}
+
+/** The surface a maze's footsteps use on land, from audio.json's footsteps.byCave. */
+export function landSurface(list: AudioList, audioKey: string): string {
+  return lookUp(list.footsteps.byCave, audioKey, 'footsteps.byCave');
+}
+
+export function caveMusic(list: AudioList, audioKey: string): SoundFile {
+  return { key: musicKey(audioKey), files: audioFiles(lookUp(list.music, audioKey, 'music')) };
+}
+
+export function caveAmbience(list: AudioList, audioKey: string): SoundFile {
+  return { key: ambienceKey(audioKey), files: audioFiles(lookUp(list.ambience, audioKey, 'ambience')) };
+}
+
+/** A maze's effects: its hunters' shout and its footsteps (plus the water ones where it has water). */
+export function caveEffects(list: AudioList, info: MazeAssetInfo): SoundFile[] {
+  const surfaces = [landSurface(list, info.audioKey)];
+  if (info.hasWater) surfaces.push(list.footsteps.onWaterTiles);
+  const names = [alertSfx(info.spriteKey)];
+  for (const surface of surfaces) {
+    for (let variant = 1; variant <= STEP_VARIANTS; variant++) names.push(stepSfx(surface, variant));
+  }
+  return names.map((name) => effect(list, name));
+}
+
+// ---------------------------------------------------------------------------
+// What the build ships.
+
+/**
+ * Every file in public/ the game can load, sorted, each once. The build copies exactly these into
+ * dist/ (vite.config.ts); a missing file stops the build there.
+ */
+export function shippedFiles(mazes: readonly MazeAssetInfo[], list: AudioList): string[] {
+  const files = new Set<string>([AUDIO_LIST_FILE]);
+  for (const atlas of Object.values(ATLASES)) {
+    files.add(atlas.image);
+    files.add(atlas.frames);
+  }
+  const sounds = [...commonSounds(list)];
+  for (const maze of mazes) {
+    for (const image of mazeImages(maze.mazeId)) files.add(image.file);
+    sounds.push(caveMusic(list, maze.audioKey), caveAmbience(list, maze.audioKey), ...caveEffects(list, maze));
+  }
+  for (const sound of sounds) for (const file of sound.files) files.add(file);
+  return [...files].sort();
+}
+
+// ---------------------------------------------------------------------------
+// Helpers.
+
+function effect(list: AudioList, name: string): SoundFile {
+  return { key: name, files: audioFiles(lookUp(list.sfx, name, 'sfx')) };
+}
+
+function lookUp(table: Readonly<Record<string, string>>, key: string, what: string): string {
+  const value = table[key];
+  if (value === undefined) throw new Error(`audio.json: no "${key}" in ${what}`);
+  return value;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function stringTable(value: unknown, what: string): Record<string, string> {
+  if (!isRecord(value)) throw new Error(`audio.json: "${what}" must be an object`);
+  const table: Record<string, string> = {};
+  for (const [key, path] of Object.entries(value)) {
+    if (typeof path !== 'string') throw new Error(`audio.json: "${what}.${key}" must be a string`);
+    table[key] = path;
+  }
+  return table;
+}

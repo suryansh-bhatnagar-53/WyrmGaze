@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
-import { createMazeSim, setTimeLeft, tick, type MazeSim, type SimEvent } from '../../core/mazeSim';
+import { pointAt, tileAt, type Point } from '../../core/grid';
+import type { Maze } from '../../core/maze';
+import { createMazeSim, secondsLeft, setTimeLeft, tick, type MazeSim, type SimEvent } from '../../core/mazeSim';
 import { attemptReadout, judgementReadout, mazeReadout, verdictReadout } from '../../core/readout';
 import {
   afterClear,
@@ -14,16 +16,22 @@ import {
 import type { DeathCause } from '../../core/runShape';
 import { devClearSteps } from '../../core/scoring';
 import { TICK_MS } from '../../core/tuning';
-import { playBeep } from '../audio/beeps';
+import { SFX, alertSfx, ambienceKey, musicKey } from '../assets/manifest';
 import { enableMuteKey } from '../audio/mute';
+import { playLavaSpread, playSfx, playStep, startLoop, type GameSound } from '../audio/sfx';
 import { caveFor, mazeById } from '../content';
-import { TILE_SIZE } from '../display';
+import { COLORS, GAME_HEIGHT, GAME_WIDTH, TILE_SIZE } from '../display';
 import { onAction } from '../input/actions';
-import { createDebugReadout, onDebugKey, showDebugHint } from '../input/debugKeys';
+import { createDebugReadout, onDebugKey, showDebugHint, showFrameTime } from '../input/debugKeys';
 import { createMovementInput, type MovementInput } from '../input/movementInput';
 import { createActorView, type ActorView } from '../render/actorView';
-import { createMazeView, layoutFor, type MazeView } from '../render/mazeView';
+import { createLavaView, type LavaView } from '../render/lavaView';
+import type { Rgb } from '../render/light';
+import { createLitMaze, type LitMaze } from '../render/mazeLighting';
+import { drawPlaceholderMaze, layoutFor } from '../render/mazeView';
 import { SceneKey } from '../sceneKeys';
+import { addText } from '../ui/text';
+import { assetsOf, type AssetScene } from './AssetScene';
 import type { ChapterCompleteSceneData } from './ChapterCompleteScene';
 import type { GameOverSceneData } from './GameOverScene';
 import type { HudSceneData } from './HudScene';
@@ -43,26 +51,53 @@ export interface MazeSceneData {
 const MAX_CATCH_UP_MS = 100;
 /** How long the result stays on screen before the next one. */
 const END_DELAY_MS = 900;
+/** The respawn sound follows the heart-lost sound by this much. */
+const RESPAWN_SOUND_DELAY_MS = 300;
+/** The timer ticks once a second for the last 10 seconds. */
+const TICKING_FROM_SECONDS = 10;
+/** When the lava comes: the music speeds up and the ambience drops to half (tools/audio/audio_notes.json). */
+const PANIC_MUSIC_RATE = 1.12;
+const PANIC_AMBIENCE_LEVEL = 0.5;
+/** Bloom on the maze camera: anything brighter than 0.85 glows a little (Phaser's built-in bloom). */
+const BLOOM = { threshold: 0.85, blurRadius: 2, blendAmount: 0.6 } as const;
+
+/** Full light: sprites in a maze drawn without lighting (Canvas, or placeholder art). */
+const UNLIT = (): Rgb => [1, 1, 1];
 
 /**
  * One maze. The rules live in core/mazeSim.ts; this scene only feeds them
  * input, runs them at a fixed 60 ticks a second, draws the result and plays
- * beeps for the events they report. The HUD is a separate scene on top.
+ * sounds for the events they report. The HUD is a separate scene on top.
  * Which maze, how many hunters and where a clear leads come from the run
  * (core/run.ts).
+ *
+ * If the maze's art is still downloading (AssetScene), it shows "Loading…"
+ * and starts once the art is there; the timer doesn't run meanwhile.
  */
 export class MazeScene extends Phaser.Scene {
-  // Set in init() and create(), which Phaser always runs before update().
+  // Set in init(), create() and begin(), which run before the maze is played.
   private run!: RunState;
+  private maze!: Maze;
+  private assets!: AssetScene;
   private sim!: MazeSim;
   private movement!: MovementInput;
-  private mazeView!: MazeView;
   private actorView!: ActorView;
+  private lavaView!: LavaView;
+  /** The lit maze, or null when it is drawn unlit from placeholder blocks. */
+  private litMaze: LitMaze | null = null;
+  private loadingText: Phaser.GameObjects.Text | null = null;
+  private lavaLoop: GameSound | null = null;
+  private footsteps: { readonly land: string; readonly water: string } | null = null;
   private showReadout: (text: string) => void = () => undefined;
   /** Real time not yet turned into ticks. */
   private accumulatorMs = 0;
+  /** False while waiting for the art. */
+  private started = false;
   /** True once the maze is decided and the next screen is on its way. */
   private ending = false;
+  /** For the sounds that follow the rules' state: footsteps and the timer's last ten seconds. */
+  private lastSteps = 0;
+  private lastSecondsShown = 0;
 
   constructor() {
     super(SceneKey.Maze);
@@ -71,31 +106,33 @@ export class MazeScene extends Phaser.Scene {
   init(data: MazeSceneData): void {
     this.run = data.run;
     this.accumulatorMs = 0;
+    this.started = false;
     this.ending = false;
+    this.litMaze = null;
+    this.lavaLoop = null;
+    this.loadingText = null;
   }
 
   create(): void {
-    const maze = mazeById(currentMazeId(this.run));
-    const { environment, enemyType } = caveFor(maze);
-    const hunters = huntersFor(maze.baseEnemyCount, this.run.modifier);
-    this.sim = createMazeSim(maze, enemyType, currentMazeSeed(this.run), hunters);
-
-    const layout = layoutFor(maze.grid);
-    this.mazeView = createMazeView(this, maze, environment, layout);
-    this.actorView = createActorView(this, this.sim, layout);
-    this.movement = createMovementInput(this);
-
-    const hudData: HudSceneData = { mazeNumber: mazeNumber(this.run), caveName: maze.name, sim: this.sim };
-    this.scene.launch(SceneKey.Hud, hudData);
-
-    onAction(this, 'pause', () => this.openPause());
-    enableMuteKey(this);
-    // The dev readout sits on the maze's bottom wall row.
-    this.setUpDebugKeys(layout.top + (maze.grid.height - 1) * TILE_SIZE + 4);
-    this.listenToTheGame();
+    this.maze = mazeById(currentMazeId(this.run));
+    this.assets = assetsOf(this);
+    // This maze's files first (usually already here: they were fetched during the last maze),
+    // then the next maze's in the background.
+    this.assets.enterMaze(this.maze.id, nextMazeId(this.run));
+    if (this.assets.mazeArtState(this.maze.id) === 'loading') {
+      this.loadingText = addText(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 'Loading…', 'body', COLORS.dimText).setOrigin(0.5);
+    } else {
+      this.begin();
+    }
   }
 
   override update(_time: number, delta: number): void {
+    if (!this.started) {
+      if (this.assets.mazeArtState(this.maze.id) === 'loading') return;
+      this.loadingText?.destroy();
+      this.begin();
+      return;
+    }
     if (!this.ending) {
       // The fixed time step: however fast the screen refreshes, the rules
       // always advance in steps of exactly 1/60 s.
@@ -103,54 +140,149 @@ export class MazeScene extends Phaser.Scene {
       while (this.accumulatorMs >= TICK_MS && !this.ending) {
         this.accumulatorMs -= TICK_MS;
         this.handleEvents(tick(this.sim, this.movement.next()));
+        this.playStateSounds();
       }
     }
-    this.actorView.update(this.sim);
+    const litMaze = this.litMaze;
+    this.actorView.update(this.sim, litMaze ? (at) => litMaze.lightAt(at) : UNLIT);
+    litMaze?.setTorch(this.actorView.torch());
+    litMaze?.update();
+    this.lavaView.update(this.time.now);
     // Inside the DEV check so a production build doesn't build the text every frame (or contain it).
     if (import.meta.env.DEV) this.showReadout(mazeReadout(this.sim, this.run));
   }
 
+  /** Sets the maze up and starts it: the art is ready (or has failed, then placeholder blocks). */
+  private begin(): void {
+    this.started = true;
+    const maze = this.maze;
+    const { environment, enemyType } = caveFor(maze);
+    const hunters = huntersFor(maze.baseEnemyCount, this.run.modifier);
+    this.sim = createMazeSim(maze, enemyType, currentMazeSeed(this.run), hunters);
+    this.lastSteps = 0;
+    this.lastSecondsShown = secondsLeft(this.sim);
+
+    const layout = layoutFor(maze.grid);
+    if (this.assets.mazeArtState(maze.id) === 'ready') {
+      this.litMaze = createLitMaze(this, maze.id, maze.grid, layout);
+    } else {
+      drawPlaceholderMaze(this, maze, environment, layout);
+    }
+    this.lavaView = createLavaView(this, maze.grid, layout);
+    this.actorView = createActorView(this, this.sim, layout);
+    this.movement = createMovementInput(this);
+    // Filters (bloom) need WebGL.
+    if (this.renderer.type === Phaser.WEBGL) Phaser.Actions.AddEffectBloom(this.cameras.main, BLOOM);
+
+    // The cave's music (it carries on through the Verdict screen) and its ambience (only in here).
+    this.assets.music.play(musicKey(environment.audioKey));
+    this.assets.ambience.play(ambienceKey(environment.audioKey));
+    this.footsteps = this.assets.footstepSurfaces(environment.audioKey);
+
+    const hudData: HudSceneData = { mazeNumber: mazeNumber(this.run), caveName: maze.name, sim: this.sim };
+    this.scene.launch(SceneKey.Hud, hudData);
+
+    onAction(this, 'pause', () => this.openPause());
+    enableMuteKey(this);
+    // The dev readout sits on the maze's bottom wall row, the frame time on the top one.
+    this.setUpDebugKeys(layout.top + (maze.grid.height - 1) * TILE_SIZE + 4);
+    showFrameTime(this, GAME_WIDTH - 4, layout.top + 4);
+    this.listenToTheGame();
+  }
+
   private handleEvents(events: readonly SimEvent[]): void {
+    // Several hunters can shout in the same tick: one alert is enough.
+    let shoutPlayed = false;
     for (const event of events) {
       switch (event.type) {
+        case 'bumped':
+          playSfx(this, SFX.wallBump);
+          break;
         case 'shout':
-          playBeep(this, 'alert');
+          if (!shoutPlayed) playSfx(this, alertSfx(this.sim.enemyType.spriteKey));
+          shoutPlayed = true;
           this.actorView.showShout(event.at);
           break;
         case 'lavaStarted':
-          playBeep(this, 'lava');
-          this.cameras.main.shake(300, 0.004);
-          this.mazeView.drawLava(this.sim.lava);
+          this.lavaStarted();
           break;
         case 'lavaSpread':
-          this.mazeView.drawLava(this.sim.lava);
+          // One sound per ring, not per tile.
+          playLavaSpread(this);
+          this.addLava(event.tiles);
           break;
         case 'hunterBurned':
-          playBeep(this, 'hunterBurned');
+          playSfx(this, SFX.enemyBurn);
           this.actorView.showBurn(event.hunterId);
           break;
         case 'heartLost':
-          // The last heart gets the death sound instead (the 'caught' event follows).
-          if (event.heartsLeft > 0) playBeep(this, 'heartLost');
+          playSfx(this, SFX.heartLost);
           this.cameras.main.shake(150, 0.01);
+          // Back at the entry (unless that was the last heart, or the respawn found only lava).
+          if (event.heartsLeft > 0) {
+            this.time.delayedCall(RESPAWN_SOUND_DELAY_MS, () => {
+              if (!this.ending) playSfx(this, SFX.respawn);
+            });
+          }
           break;
         case 'cleared':
-          playBeep(this, 'cleared');
+          playSfx(this, SFX.mazeClear);
           this.cameras.main.flash(250, 255, 255, 255);
           this.finish(() => this.clearMaze(this.sim.hero.steps));
           break;
         case 'burned':
-          playBeep(this, 'death');
+          playSfx(this, SFX.deathLava);
           this.cameras.main.flash(400, 255, 120, 30);
           this.finish(() => this.endRun('burned'));
           break;
         case 'caught':
-          playBeep(this, 'death');
+          // The last heart's sound has just played (heartLost comes first).
           this.cameras.main.flash(400, 200, 30, 50);
           this.finish(() => this.endRun('caught'));
           break;
       }
     }
+  }
+
+  /** The timer ran out: the roar, the vents, the panic (faster music, quieter ambience), the flow loop. */
+  private lavaStarted(): void {
+    playSfx(this, SFX.timeUp);
+    playSfx(this, SFX.ventsOpen);
+    this.assets.music.setRate(PANIC_MUSIC_RATE);
+    this.assets.ambience.setLevel(PANIC_AMBIENCE_LEVEL);
+    this.lavaLoop = startLoop(this, SFX.lavaFlow);
+    this.cameras.main.shake(300, 0.004);
+    const grid = this.sim.maze.grid;
+    const vents: Point[] = [];
+    this.sim.lava.tiles.forEach((isLava, index) => {
+      if (isLava) vents.push(pointAt(grid, index));
+    });
+    this.addLava(vents);
+  }
+
+  private addLava(tiles: readonly Point[]): void {
+    this.lavaView.addTiles(tiles);
+    this.litMaze?.addLava(tiles);
+  }
+
+  /**
+   * Sounds that follow the rules' state rather than an event: a footstep for each step counted
+   * (water tiles splash), and a tick each second for the timer's last ten.
+   */
+  private playStateSounds(): void {
+    const hero = this.sim.hero;
+    if (hero.steps > this.lastSteps && this.footsteps) {
+      // A step is counted as it starts, so `to` is the tile being stepped onto.
+      const onWater = tileAt(this.sim.maze.grid, hero.to) === 'water';
+      playStep(this, onWater ? this.footsteps.water : this.footsteps.land);
+    }
+    this.lastSteps = hero.steps;
+
+    const shown = secondsLeft(this.sim);
+    if (shown !== this.lastSecondsShown && shown >= 1 && shown <= TICKING_FROM_SECONDS && !this.sim.lava.started) {
+      playSfx(this, SFX.timerTick);
+    }
+    this.lastSecondsShown = shown;
   }
 
   /** Stops the rules and shows the next screen after a short pause. */
@@ -178,7 +310,8 @@ export class MazeScene extends Phaser.Scene {
 
   /**
    * Game-wide events. Their emitters outlive this scene, so every listener is
-   * removed when the scene shuts down.
+   * removed when the scene shuts down. Sounds belong to the game too, so the
+   * maze's own (the lava loop, the ambience, the panic) end here as well.
    */
   private listenToTheGame(): void {
     // Hiding the browser tab pauses the game.
@@ -186,14 +319,33 @@ export class MazeScene extends Phaser.Scene {
     // Keys released while the window has no focus, or while paused, never send
     // a "key up" here, so forget every held key rather than walk on forever.
     const forgetKeys = (): void => this.movement.clear();
+    // Paused: the lava and the cave's ambience stop; the music plays on.
+    const onPause = (): void => {
+      this.lavaLoop?.pause();
+      this.assets.ambience.pause();
+    };
+    const onResume = (): void => {
+      forgetKeys();
+      this.lavaLoop?.resume();
+      this.assets.ambience.resume();
+    };
 
     this.game.events.on(Phaser.Core.Events.HIDDEN, onHidden);
     this.game.events.on(Phaser.Core.Events.BLUR, forgetKeys);
-    this.events.on(Phaser.Scenes.Events.RESUME, forgetKeys);
+    this.events.on(Phaser.Scenes.Events.PAUSE, onPause);
+    this.events.on(Phaser.Scenes.Events.RESUME, onResume);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off(Phaser.Core.Events.HIDDEN, onHidden);
       this.game.events.off(Phaser.Core.Events.BLUR, forgetKeys);
-      this.events.off(Phaser.Scenes.Events.RESUME, forgetKeys);
+      this.events.off(Phaser.Scenes.Events.PAUSE, onPause);
+      this.events.off(Phaser.Scenes.Events.RESUME, onResume);
+      this.lavaLoop?.stop();
+      this.lavaLoop?.destroy();
+      this.lavaLoop = null;
+      this.assets.ambience.stop();
+      this.assets.ambience.setLevel(1);
+      this.assets.music.setRate(1);
+      this.litMaze?.destroy();
       // The HUD belongs to the maze, so it closes with it.
       this.scene.stop(SceneKey.Hud);
     });

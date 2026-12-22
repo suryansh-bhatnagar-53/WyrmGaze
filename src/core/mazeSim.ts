@@ -39,6 +39,7 @@ export type SimStatus = 'playing' | 'cleared' | 'burned' | 'caught';
 
 /** Things that happened during a tick, for the game layer to show and play. */
 export type SimEvent =
+  | { readonly type: 'bumped' }
   | { readonly type: 'shout'; readonly hunterId: string; readonly at: Point; readonly recruited: readonly string[] }
   | { readonly type: 'lavaStarted' }
   | { readonly type: 'lavaSpread'; readonly tiles: readonly Point[] }
@@ -131,7 +132,7 @@ export function tick(sim: MazeSim, input: MoveInput): SimEvent[] {
 
   // 1. The hero moves. Walls block; lava doesn't (stepping on it burns).
   if (hero.invulnerableTicks > 0) hero.invulnerableTicks -= 1;
-  updateHero(hero, input, (point) => isOpenTile(grid, point));
+  if (updateHero(hero, input, (point) => isOpenTile(grid, point))) events.push({ type: 'bumped' });
 
   // 2 and 3. The timer counts down; at 0 the vents open, and after that the lava spreads.
   if (sim.ticksLeft > 0) {

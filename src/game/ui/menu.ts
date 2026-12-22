@@ -1,11 +1,29 @@
 import Phaser from 'phaser';
+import { SFX } from '../assets/manifest';
+import { playSfx } from '../audio/sfx';
 import { COLORS } from '../display';
 import { onAction } from '../input/actions';
 import { addText } from './text';
 
+/** Enter (the confirm action) with the menu's select sound. */
+export function onConfirm(scene: Phaser.Scene, handler: () => void): void {
+  onAction(scene, 'confirm', () => {
+    playSfx(scene, SFX.uiSelect);
+    handler();
+  });
+}
+
+/** Esc (the back action) with the menu's back sound. */
+export function onBack(scene: Phaser.Scene, handler: () => void): void {
+  onAction(scene, 'back', () => {
+    playSfx(scene, SFX.uiBack);
+    handler();
+  });
+}
+
 /**
  * A text button for the mouse. Keyboard shortcuts for it are added by the
- * scene with onAction, so the label should name the key, e.g. "Ready (Enter)".
+ * scene with onConfirm or onBack, so the label should name the key, e.g. "Ready (Enter)".
  */
 export function createTextButton(
   scene: Phaser.Scene,
@@ -20,7 +38,10 @@ export function createTextButton(
   button.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => button.setColor(COLORS.text));
   // Pointer *up*, not down: on touch screens the browser only allows full
   // screen (an Options setting) from pointer up, so every button uses it.
-  button.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, onClick);
+  button.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => {
+    playSfx(scene, SFX.uiSelect);
+    onClick();
+  });
   return button;
 }
 
@@ -33,7 +54,8 @@ export interface MenuItem {
 
 /**
  * A vertical menu. Up/Down (or W/S) move the cursor, Enter picks, and the
- * mouse can hover and click. Returns the text objects so a scene can hide them.
+ * mouse can hover and click. Moving and picking play the menu sounds.
+ * Returns the text objects so a scene can hide them.
  */
 export function createMenu(
   scene: Phaser.Scene,
@@ -52,10 +74,14 @@ export function createMenu(
     if (isEnabled(index)) {
       text.setInteractive({ useHandCursor: true });
       text.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => {
+        if (selected !== index) playSfx(scene, SFX.uiMove);
         selected = index;
         redraw();
       });
-      text.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => item.onSelect());
+      text.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => {
+        playSfx(scene, SFX.uiSelect);
+        item.onSelect();
+      });
     }
     return text;
   });
@@ -78,6 +104,7 @@ export function createMenu(
     for (let distance = 1; distance <= items.length; distance++) {
       const index = (selected + direction * distance + items.length) % items.length;
       if (isEnabled(index)) {
+        if (index !== selected) playSfx(scene, SFX.uiMove);
         selected = index;
         break;
       }
@@ -87,7 +114,7 @@ export function createMenu(
 
   onAction(scene, 'moveUp', () => step(-1));
   onAction(scene, 'moveDown', () => step(1));
-  onAction(scene, 'confirm', () => items[selected]?.onSelect());
+  onConfirm(scene, () => items[selected]?.onSelect());
 
   redraw();
   return texts;

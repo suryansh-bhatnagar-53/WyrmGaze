@@ -5,6 +5,8 @@
  */
 export const SceneKey = {
   Boot: 'Boot',
+  /** Invisible: loading and music, for the whole game. */
+  Asset: 'Asset',
   Logo: 'Logo',
   Disclaimer: 'Disclaimer',
   Title: 'Title',

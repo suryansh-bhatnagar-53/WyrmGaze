@@ -79,3 +79,45 @@ describe('hero movement', () => {
     expect(hero.steps).toBe(5); // 4 steps right, 1 step up: no tile skipped, none wasted
   });
 });
+
+/** Runs ticks and counts how many reported a bump. */
+function bumps(hero: Hero, inputs: readonly MoveInput[]): number {
+  return inputs.filter((input) => updateHero(hero, input, canEnter)).length;
+}
+
+describe('bumping into a wall (the wall_bump sound)', () => {
+  it('a fresh press into a wall while standing still bumps once', () => {
+    const hero = createHero({ x: 1, y: 2 });
+    expect(bumps(hero, [press('down')])).toBe(1);
+  });
+
+  it('holding the key against the wall does not bump again on every repeat', () => {
+    const hero = createHero({ x: 1, y: 2 });
+    expect(bumps(hero, [press('down'), ...Array<MoveInput>(60).fill(hold('down'))])).toBe(1);
+  });
+
+  it('each new press bumps again', () => {
+    const hero = createHero({ x: 1, y: 2 });
+    expect(bumps(hero, [press('down'), NO_INPUT, press('down'), NO_INPUT, press('up')])).toBe(3);
+  });
+
+  it('a press that moves the hero is not a bump', () => {
+    const hero = createHero({ x: 1, y: 2 });
+    expect(bumps(hero, [press('right'), ...Array<MoveInput>(20).fill(NO_INPUT)])).toBe(0);
+  });
+
+  it('a turn pressed while walking, blocked on arrival, is not a bump (turn buffering)', () => {
+    const hero = createHero({ x: 1, y: 2 });
+    updateHero(hero, press('right'), canEnter);
+    // Up is pressed mid-step; on arrival at (2, 2) it is blocked by the wall above.
+    expect(bumps(hero, [press('up'), ...Array<MoveInput>(20).fill(NO_INPUT)])).toBe(0);
+    expect(hero.from).toEqual({ x: 2, y: 2 });
+  });
+
+  it('walking into a wall with the key held does not bump (only fresh presses do)', () => {
+    // From x = 22, hold right: the hero walks to the end of the corridor (x = 24) and stops.
+    const hero = createHero({ x: 22, y: 2 });
+    expect(bumps(hero, [press('right'), ...Array<MoveInput>(90).fill(hold('right'))])).toBe(0);
+    expect(hero.from).toEqual({ x: 24, y: 2 });
+  });
+});

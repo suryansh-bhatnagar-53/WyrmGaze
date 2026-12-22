@@ -3,6 +3,7 @@ import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../display';
 import { SceneKey } from '../sceneKeys';
 import { createMenu } from '../ui/menu';
 import { addText } from '../ui/text';
+import { assetsOf } from './AssetScene';
 import type { OptionsSceneData } from './OptionsScene';
 
 /**
@@ -16,6 +17,8 @@ export class TitleScene extends Phaser.Scene {
 
   create(): void {
     const centerX = GAME_WIDTH / 2;
+    // Back from a run (Quit to title, or the end screens): the cave's music fades out.
+    assetsOf(this).music.stop();
 
     addText(this, centerX, 50, 'WYRMGAZE', 'title', COLORS.crimsonText).setOrigin(0.5);
     addText(this, centerX, 72, 'Rise of the Slayer', 'body', COLORS.highlight).setOrigin(0.5);
