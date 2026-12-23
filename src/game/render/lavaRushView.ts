@@ -2,13 +2,12 @@ import Phaser from 'phaser';
 import type { Point } from '../../core/grid';
 import type { MazeSim } from '../../core/mazeSim';
 import { SFX } from '../assets/manifest';
-import { playSfx } from '../audio/sfx';
-import { GAME_HEIGHT, GAME_WIDTH, HUD_HEIGHT, TILE_SIZE } from '../display';
+import { TILE_SIZE, type Rect } from '../display';
 import { beamAppearsOn, beamStrength, countdownDigit } from '../lavaRushTimeline';
 import { addText } from '../ui/text';
 import { tileCenter, type MazeLayout } from './mazeView';
 import { TRIAL_OVERLAY_DEPTH } from './trialArt';
-import type { TrialView } from './trialView';
+import type { PlayEffect, TrialView } from './trialView';
 
 /**
  * Lava Rush on screen: the beam of light over the exit and the big 5-4-3-2-1 countdown.
@@ -31,7 +30,7 @@ const RING_DELAYS_MS = [0, 200, 400] as const;
 const DIGIT_POP_SCALE = 1.6;
 const DIGIT_SIZE_PX = 48;
 
-export function createLavaRushView(scene: Phaser.Scene, layout: MazeLayout, exit: Point): TrialView {
+export function createLavaRushView(scene: Phaser.Scene, layout: MazeLayout, exit: Point, frame: Rect, play: PlayEffect): TrialView {
   makeBeamTextures(scene);
   const centre = tileCenter(layout, exit);
   // The shaft falls from the top of the maze onto the exit tile (it would only be hidden under
@@ -52,8 +51,8 @@ export function createLavaRushView(scene: Phaser.Scene, layout: MazeLayout, exit
     .setDepth(TRIAL_OVERLAY_DEPTH)
     .setAlpha(0);
 
-  // The digit sits in the middle of the play area (below the HUD), over everything else.
-  const digit = addText(scene, GAME_WIDTH / 2, (HUD_HEIGHT + GAME_HEIGHT) / 2, '', 'body', '#ffe6a8')
+  // The digit sits in the middle of the frame (the play area below the HUD), over everything else.
+  const digit = addText(scene, frame.x + frame.width / 2, frame.y + frame.height / 2, '', 'body', '#ffe6a8')
     .setFontSize(DIGIT_SIZE_PX)
     .setStroke('#1a0c08', 6)
     .setOrigin(0.5)
@@ -63,7 +62,7 @@ export function createLavaRushView(scene: Phaser.Scene, layout: MazeLayout, exit
 
   /** The beam appears: the rings go out from the exit. */
   function reveal(): void {
-    playSfx(scene, SFX.beamReveal);
+    play(SFX.beamReveal);
     for (const delay of RING_DELAYS_MS) {
       const ring = scene.add.circle(centre.x, centre.y, RING_RADIUS).setStrokeStyle(2, BEAM_COLOR).setScale(0.05);
       ring.setBlendMode(Phaser.BlendModes.ADD).setDepth(TRIAL_OVERLAY_DEPTH);

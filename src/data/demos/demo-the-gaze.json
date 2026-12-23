@@ -1,0 +1,21 @@
+{
+  "id": "demo-the-gaze",
+  "name": "The Gaze (card demo)",
+  "difficulty": "final",
+  "environmentId": "wyrms-antechamber",
+  "timeLimitSec": 60,
+  "baseEnemyCount": 1,
+  "grid": [
+    "###############",
+    "#S......#.....#",
+    "#.#####.#.###.#",
+    "#.#...#...#...#",
+    "#.#.#.#####.#.#",
+    "#...#.......#X#",
+    "###############"
+  ],
+  "spawnSlots": [
+    { "id": "a", "x": 5, "y": 1 },
+    { "id": "b", "x": 7, "y": 1 }
+  ]
+}

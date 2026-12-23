@@ -155,7 +155,8 @@ describe('Lava Rush', () => {
     for (const route of ROUTES) {
       expect(walkAfter(LAVA_RUSH_COUNTDOWN_TICK + Math.round(0.11 * walkTicks), route).status).toBe('burned');
     }
-  });
+    // About 100 walks: some 2 s alone, but far longer while the whole suite runs in parallel.
+  }, 30_000);
 
   it('plays only on maze 6, and each trial brings its own rules', () => {
     const order = ['a', 'b', 'c', 'd', 'forge', 'antechamber'];

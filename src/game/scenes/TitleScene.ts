@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { judgeRun } from '../../core/run';
+import { pickedByFor } from '../cardText';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../display';
 import { devTrialFromUrl, newRunAtFinalTrial } from '../runSetup';
 import { SceneKey } from '../sceneKeys';
@@ -44,7 +46,9 @@ export class TitleScene extends Phaser.Scene {
     if (import.meta.env.DEV) {
       const trial = devTrialFromUrl();
       if (trial) {
-        const data: CardSceneData = { run: newRunAtFinalTrial(trial) };
+        const run = newRunAtFinalTrial(trial);
+        // Five clears at par give mood 0, a coin toss: the card speaks as after the coin.
+        const data: CardSceneData = { run, pickedBy: pickedByFor(judgeRun(run)) };
         this.scene.start(trial.card === 'challenge' ? SceneKey.ChallengeCard : SceneKey.LavaRushCard, data);
         return;
       }

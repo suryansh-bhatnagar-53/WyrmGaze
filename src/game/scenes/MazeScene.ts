@@ -22,14 +22,14 @@ import { MAZE_ART_TRIES } from '../assets/mazeArtLedger';
 import { enableMuteKey } from '../audio/mute';
 import { playLavaSpread, playSfx, playStep, startLoop, type GameSound } from '../audio/sfx';
 import { caveFor, challengeById, mazeById } from '../content';
-import { COLORS, GAME_HEIGHT, GAME_WIDTH, TILE_SIZE } from '../display';
+import { COLORS, GAME_HEIGHT, GAME_WIDTH, PLAY_AREA, TILE_SIZE } from '../display';
 import { onAction } from '../input/actions';
 import { createDebugReadout, onDebugKey, showDebugHint, showFrameTime } from '../input/debugKeys';
 import { createMovementInput, type MovementInput } from '../input/movementInput';
 import { createActorView, type ActorView } from '../render/actorView';
 import { createLavaView, type LavaView } from '../render/lavaView';
 import type { Rgb } from '../render/light';
-import { createLitMaze, type DarkMode, type LitMaze } from '../render/mazeLighting';
+import { MAZE_BLOOM, createLitMaze, type DarkMode, type LitMaze } from '../render/mazeLighting';
 import { drawPlaceholderMaze, layoutFor } from '../render/mazeView';
 import { createTrialView, type TrialView } from '../render/trialView';
 import { SceneKey } from '../sceneKeys';
@@ -61,8 +61,6 @@ const TICKING_FROM_SECONDS = 10;
 /** When the lava comes: the music speeds up and the ambience drops to half (tools/audio/audio_notes.json). */
 const PANIC_MUSIC_RATE = 1.12;
 const PANIC_AMBIENCE_LEVEL = 0.5;
-/** Bloom on the maze camera: anything brighter than 0.85 glows a little (Phaser's built-in bloom). */
-const BLOOM = { threshold: 0.85, blurRadius: 2, blendAmount: 0.6 } as const;
 
 /** Full light: sprites in a maze drawn without lighting (Canvas, or placeholder art). */
 const UNLIT = (): Rgb => [1, 1, 1];
@@ -200,11 +198,13 @@ export class MazeScene extends Phaser.Scene {
     this.lavaView = createLavaView(this, maze.grid, layout);
     // Before the actors, so they walk over the runes and the seal; the trial's overlays (the
     // beam, the digits, the red edge) have their own depth, above them.
-    if (this.trial) this.trialView = createTrialView(this, this.trial, this.sim, layout, this.litMaze);
+    if (this.trial) {
+      this.trialView = createTrialView(this, this.trial, this.sim, layout, this.litMaze, { frame: PLAY_AREA, sound: true });
+    }
     this.actorView = createActorView(this, this.sim, layout);
     this.movement = createMovementInput(this);
     // Filters (bloom) need WebGL.
-    if (this.renderer.type === Phaser.WEBGL) Phaser.Actions.AddEffectBloom(this.cameras.main, BLOOM);
+    if (this.renderer.type === Phaser.WEBGL) Phaser.Actions.AddEffectBloom(this.cameras.main, MAZE_BLOOM);
 
     // The cave's music (it carries on through the Verdict screen) and its ambience (only in here).
     this.assets.music.play(musicKey(environment.audioKey));

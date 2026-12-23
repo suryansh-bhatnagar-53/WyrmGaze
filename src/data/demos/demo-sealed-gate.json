@@ -1,0 +1,21 @@
+{
+  "id": "demo-sealed-gate",
+  "name": "Sealed Gate (card demo)",
+  "difficulty": "final",
+  "environmentId": "wyrms-antechamber",
+  "timeLimitSec": 60,
+  "baseEnemyCount": 1,
+  "grid": [
+    "###############",
+    "#S..#.......#.#",
+    "#.#.#.#####.#.#",
+    "#.#...#...#...#",
+    "#.#####.#.###.#",
+    "#.......#....X#",
+    "###############"
+  ],
+  "spawnSlots": [
+    { "id": "a", "x": 8, "y": 3 },
+    { "id": "b", "x": 8, "y": 1 }
+  ]
+}

@@ -19,6 +19,7 @@ import {
   startRun,
   trialFor,
   verdictsSoFar,
+  withChallenge,
   withTrial,
   type PoolMaze,
   type RunState,
@@ -300,6 +301,15 @@ describe('whole runs on paper', () => {
     const withChallenge = withTrial(run, 'challenge');
     expect(withChallenge.trial).toBe('challenge');
     expect({ ...withChallenge, trial: null }).toEqual(run);
+  });
+
+  it('withChallenge swaps the challenge (the card\'s dev keys) without touching the rest', () => {
+    const { run } = paperRun([3, 3, 3, 3, 3]);
+    for (const challenge of MVP_CHALLENGES) {
+      const swapped = withChallenge(run, challenge);
+      expect(swapped.challenge).toBe(challenge);
+      expect({ ...swapped, challenge: run.challenge }).toEqual(run);
+    }
   });
 });
 

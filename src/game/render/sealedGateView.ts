@@ -4,10 +4,9 @@ import type { MazeSim, SimEvent } from '../../core/mazeSim';
 import { currentTile } from '../../core/mover';
 import type { SealedGate } from '../../core/trials/sealedGate';
 import { SFX } from '../assets/manifest';
-import { playSfx } from '../audio/sfx';
 import { TILE_SIZE } from '../display';
 import { SOFT_GLOW_KEY, burstRing, makePixelTexture, makeSoftGlowTexture } from './trialArt';
-import type { TrialView } from './trialView';
+import type { PlayEffect, TrialView } from './trialView';
 import { tileCenter, type MazeLayout } from './mazeView';
 
 /**
@@ -35,7 +34,13 @@ interface RuneSprite {
   readonly glow: Phaser.GameObjects.Image;
 }
 
-export function createSealedGateView(scene: Phaser.Scene, gate: SealedGate, layout: MazeLayout, exit: Point): TrialView {
+export function createSealedGateView(
+  scene: Phaser.Scene,
+  gate: SealedGate,
+  layout: MazeLayout,
+  exit: Point,
+  play: PlayEffect,
+): TrialView {
   makeSoftGlowTexture(scene);
   makeRuneTextures(scene);
 
@@ -61,7 +66,7 @@ export function createSealedGateView(scene: Phaser.Scene, gate: SealedGate, layo
   let sealed = true;
 
   function unseal(): void {
-    playSfx(scene, SFX.gateUnseal);
+    play(SFX.gateUnseal);
     burstRing(scene, exitCentre.x, exitCentre.y, 3 * TILE_SIZE, OPEN_GLOW);
     sealGlow.setTint(OPEN_GLOW);
     scene.tweens.add({ targets: seal, scale: 1.8, alpha: 0, duration: 450, ease: 'Quad.Out' });
@@ -76,7 +81,7 @@ export function createSealedGateView(scene: Phaser.Scene, gate: SealedGate, layo
           rune?.glow.setVisible(false);
           const centre = tileCenter(layout, event.at);
           burstRing(scene, centre.x, centre.y, 2 * TILE_SIZE, RUNE_COLOR);
-          playSfx(scene, SFX.runePickup);
+          play(SFX.runePickup);
         } else if (event.type === 'gateUnsealed') {
           sealed = false;
           scene.time.delayedCall(UNSEAL_DELAY_MS, unseal);

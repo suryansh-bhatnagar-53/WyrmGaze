@@ -16,8 +16,8 @@
   {
     "id": "sealed-gate",
     "name": "Sealed Gate",
-    "description": "The exit is sealed until the hero picks up every rune key. The keys are placed far apart when the maze starts.",
-    "params": { "runes": 2, "minRuneDistance": 12 },
+    "description": "The exit is sealed until the hero picks up both rune keys. The keys are placed far apart when the maze starts, so that fetching them adds 20 to 60 steps to the shortest way out.",
+    "params": { "runes": 2, "minRuneDistance": 12, "minDetour": 20, "maxDetour": 60 },
     "inMvp": true
   }
 ]

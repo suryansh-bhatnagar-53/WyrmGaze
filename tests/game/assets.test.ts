@@ -2,7 +2,7 @@
 // The pack is generated output (tools/art, tools/audio): when one of these fails, the pack or
 // the manifest is wrong, never fix it by hand-editing a PNG, JSON or audio file.
 import { describe, expect, it } from 'vitest';
-import { publicFileExists, readMazeDefs, readProjectText, readPublicBytes, readPublicJson } from '../../scripts/publicFiles.js';
+import { publicFileExists, readDemoDefs, readMazeDefs, readProjectText, readPublicBytes, readPublicJson } from '../../scripts/publicFiles.js';
 import type { MazeDef } from '../../src/core/maze';
 import {
   ATLASES,
@@ -11,6 +11,8 @@ import {
   LADDER_IMAGES,
   LADDER_SFX,
   LADDER_SPEC,
+  DEMO_ART_HEIGHT,
+  DEMO_ART_WIDTH,
   DRAKE_STEP_SFX,
   LAVA_SPREAD_SFX,
   MAZE_ART_HEIGHT,
@@ -21,6 +23,7 @@ import {
   audioFiles,
   bootFiles,
   commonSounds,
+  demoImages,
   ladderSounds,
   mazeAssetInfo,
   mazeImages,
@@ -28,12 +31,13 @@ import {
   shippedFiles,
   type AtlasFile,
 } from '../../src/game/assets/manifest';
-import { allEnemyTypes, allEnvironments, allMazes } from '../../src/game/content';
+import { allDemoMazes, allEnemyTypes, allEnvironments, allMazes } from '../../src/game/content';
 import { readLadderSpec } from '../../src/game/ladderTimeline';
 
 const audioList = readAudioList(readPublicJson(AUDIO_LIST_FILE));
 const mazeInfo = (readMazeDefs() as MazeDef[]).map((def) => mazeAssetInfo(def, allEnvironments(), allEnemyTypes()));
-const shipped = shippedFiles(mazeInfo, audioList);
+const demoIds = (readDemoDefs() as MazeDef[]).map((def) => def.id);
+const shipped = shippedFiles(mazeInfo, audioList, demoIds);
 
 /** A PNG's size, from its IHDR chunk: width at byte 16, height at byte 20, big-endian. */
 function pngSize(bytes: Uint8Array): { width: number; height: number } {
@@ -60,6 +64,14 @@ describe('the shipped files (what the build copies into dist/)', () => {
     for (const atlas of Object.values(ATLASES)) {
       expect(shipped).toContain(atlas.image);
       expect(shipped).toContain(atlas.frames);
+    }
+  });
+
+  it("cover every card demo's maze art (src/data/demos/)", () => {
+    expect(demoIds).toEqual(allDemoMazes().map((maze) => maze.id));
+    expect(demoIds.length).toBe(4);
+    for (const demoId of demoIds) {
+      for (const image of demoImages(demoId)) expect(shipped).toContain(image.file);
     }
   });
 
@@ -136,6 +148,12 @@ describe('maze art (tools/art/render_mazes.py; re-run it when a grid changes)', 
   it.each(allMazes().map((maze) => maze.id))('%s has four layers at 464 × 240', (mazeId) => {
     for (const image of mazeImages(mazeId)) {
       expect(pngSize(readPublicBytes(image.file)), image.file).toEqual({ width: MAZE_ART_WIDTH, height: MAZE_ART_HEIGHT });
+    }
+  });
+
+  it.each(allDemoMazes().map((maze) => maze.id))('the card demo %s has four layers at 240 × 112', (demoId) => {
+    for (const image of demoImages(demoId)) {
+      expect(pngSize(readPublicBytes(image.file)), image.file).toEqual({ width: DEMO_ART_WIDTH, height: DEMO_ART_HEIGHT });
     }
   });
 });

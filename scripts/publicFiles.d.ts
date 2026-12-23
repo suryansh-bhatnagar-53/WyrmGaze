@@ -16,5 +16,8 @@ export function readProjectText(path: string): string;
 /** Every maze file in src/data/mazes/, parsed, sorted by file name. Check its shape before trusting it. */
 export function readMazeDefs(): unknown[];
 
+/** Every demo maze file in src/data/demos/, parsed, sorted by file name. Check its shape before trusting it. */
+export function readDemoDefs(): unknown[];
+
 /** For `vite build` only: copies exactly these files (paths inside public/) into the output folder. */
 export function shipOnly(files: readonly string[]): Plugin;

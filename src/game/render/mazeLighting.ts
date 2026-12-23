@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { tileAt, type Grid, type Point } from '../../core/grid';
-import { MAZE_ART_HEIGHT, MAZE_ART_WIDTH, mazeLayerKey } from '../assets/manifest';
+import { mazeLayerKey } from '../assets/manifest';
 import { TILE_SIZE } from '../display';
 import {
   BAKED_LIGHT_SCALE,
@@ -33,6 +33,12 @@ const LAVA_LIGHT_KEY = 'maze-lava-light';
  * frames at most, too little to see.
  */
 const LAVA_LIGHTS_PER_FRAME = 1;
+
+/**
+ * Bloom on a maze's camera (MazeScene, and the cards' demos): anything brighter than 0.85 glows a
+ * little (Phaser's built-in bloom, Phaser.Actions.AddEffectBloom; WebGL only).
+ */
+export const MAZE_BLOOM = { threshold: 0.85, blurRadius: 2, blendAmount: 0.6 } as const;
 
 /** Lights Out's settings (challenges.json): the light left in the dark, and where the exit glows. */
 export interface DarkMode {
@@ -73,6 +79,9 @@ export interface LitMaze {
  *
  * `dark` (Lights Out only) lets setDarkness() fade the baked light to a flat ambient and the glow
  * to the exit's.
+ *
+ * Any size of maze: the size comes from the grid (16 px a tile), so the cards' 15 × 7 demos
+ * (240 × 112) use the same shader as the 29 × 15 mazes (464 × 240).
  */
 export function createLitMaze(
   scene: Phaser.Scene,
@@ -82,6 +91,8 @@ export function createLitMaze(
   dark: DarkMode | null = null,
 ): LitMaze {
   if (scene.renderer.type !== Phaser.WEBGL) return createUnlitMaze(scene, mazeId, layout);
+  const widthPx = grid.width * TILE_SIZE;
+  const heightPx = grid.height * TILE_SIZE;
 
   // Raycasts ask "is this tile a wall?" tens of thousands of times per lava light, so the answer is
   // looked up once per tile here (1 = wall), instead of building point objects on every call.
@@ -92,13 +103,13 @@ export function createLitMaze(
   const isWall = (x: number, y: number): boolean =>
     x >= 0 && y >= 0 && x < grid.width && y < grid.height && wallMask[y * grid.width + x] === 1;
   const walls = makeWallTexture(scene, grid, isWall);
-  const lavaGrid = createLavaLightGrid(MAZE_ART_WIDTH, MAZE_ART_HEIGHT);
+  const lavaGrid = createLavaLightGrid(widthPx, heightPx);
   const lavaTexture = makeTexture(scene, LAVA_LIGHT_KEY, lavaGrid.width, lavaGrid.height);
   // The lava light is stored per 4 px cell; LINEAR filtering blends the cells into a smooth glow.
   lavaTexture.setFilter(Phaser.Textures.FilterMode.LINEAR);
   writeLavaTexture(lavaTexture, lavaGrid);
 
-  // The baked light on the CPU too, for the sprites' tint (read once, 464 × 240).
+  // The baked light on the CPU too, for the sprites' tint (read once: 464 × 240 for a maze).
   const bakedLight = readPixels(scene, mazeLayerKey(mazeId, 'light'));
   let torch: Point = { x: -1000, y: -1000 };
   let darkness = 0;
@@ -114,6 +125,8 @@ export function createLitMaze(
         initialUniforms: { uAlbedo: 0, uLight: 1, uEmissive: 2, uReceive: 3, uWalls: 4, uLava: 5 },
         // Runs before every draw: the torch moves, and in Lights Out the darkness fades in.
         setupUniforms: (setUniform: (name: string, value: unknown) => void) => {
+          setUniform('uMazePixels', [widthPx, heightPx]);
+          setUniform('uMazeTiles', [grid.width, grid.height]);
           setUniform('uTorch', [torch.x, torch.y]);
           setUniform('uDarkness', darkness);
           setUniform('uAmbient', ambient);
@@ -123,8 +136,8 @@ export function createLitMaze(
       },
       layout.left,
       layout.top,
-      MAZE_ART_WIDTH,
-      MAZE_ART_HEIGHT,
+      widthPx,
+      heightPx,
       [
         mazeLayerKey(mazeId, 'albedo'),
         mazeLayerKey(mazeId, 'light'),
@@ -163,7 +176,7 @@ export function createLitMaze(
     // The same sum as the shader, at one point, without the receive layer: sprites stand on open
     // tiles, where it is 1.
     lightAt(at: Point): Rgb {
-      const index = (Math.floor(at.y) * MAZE_ART_WIDTH + Math.floor(at.x)) * 4;
+      const index = (Math.floor(at.y) * widthPx + Math.floor(at.x)) * 4;
       const torchLight = lightAt(TORCH, torch, at, isWall);
       const lavaLight = lavaLightAt(lavaGrid, at.x, at.y);
       const channel = (c: 0 | 1 | 2): number => {
@@ -261,7 +274,8 @@ function readPixels(scene: Phaser.Scene, key: string): Uint8ClampedArray {
  * Lights Out (uDarkness above 0): light × 2 fades to the flat uAmbient (bakedLightInDarkness), and
  * the emissive fades out except near the exit (glowKeptInDarkness). At 0 both change nothing.
  * outTexCoord runs 0 to 1 across the maze with y = 0 at the bottom (WebGL's way), so the maze
- * pixel, counted from the top-left, flips y.
+ * pixel, counted from the top-left, flips y. The maze's size is two uniforms (uMazePixels,
+ * uMazeTiles), so one shader draws any size of maze.
  */
 const FRAGMENT_SHADER = `
 #pragma phaserTemplate(shaderName)
@@ -283,10 +297,10 @@ uniform float uDarkness;
 uniform float uAmbient;
 uniform vec2 uExitTile;
 uniform float uExitGlowTiles;
+uniform vec2 uMazePixels;
+uniform vec2 uMazeTiles;
 varying vec2 outTexCoord;
 
-const vec2 MAZE_PIXELS = vec2(${MAZE_ART_WIDTH}.0, ${MAZE_ART_HEIGHT}.0);
-const vec2 MAZE_TILES = vec2(${MAZE_ART_WIDTH / TILE_SIZE}.0, ${MAZE_ART_HEIGHT / TILE_SIZE}.0);
 const float TILE = ${TILE_SIZE}.0;
 const vec3 TORCH_COLOR = vec3(${TORCH.color.join(', ')});
 const float TORCH_RADIUS = ${TORCH.radius.toFixed(1)};
@@ -299,7 +313,7 @@ const float LIGHT_MAX = ${LIGHT_MAX.toFixed(1)};
 const int RAY_SAMPLES = ${RAY_SAMPLES};
 
 bool isWall(vec2 tile) {
-  vec2 uv = vec2((tile.x + 0.5) / MAZE_TILES.x, 1.0 - (tile.y + 0.5) / MAZE_TILES.y);
+  vec2 uv = vec2((tile.x + 0.5) / uMazeTiles.x, 1.0 - (tile.y + 0.5) / uMazeTiles.y);
   return texture2D(uWalls, uv).r > 0.5;
 }
 
@@ -326,7 +340,7 @@ float bayer4(vec2 p) {
 
 void main() {
   vec2 uv = outTexCoord;
-  vec2 pixel = floor(vec2(uv.x, 1.0 - uv.y) * MAZE_PIXELS);
+  vec2 pixel = floor(vec2(uv.x, 1.0 - uv.y) * uMazePixels);
   vec2 centre = pixel + 0.5;
 
   vec3 added = texture2D(uLava, uv).r * BAKED_LIGHT_SCALE * LAVA_COLOR;

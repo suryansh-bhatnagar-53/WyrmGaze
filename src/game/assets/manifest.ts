@@ -108,6 +108,18 @@ export function mazeImages(mazeId: string): ImageFile[] {
   return MAZE_LAYERS.map((layer) => ({ key: mazeLayerKey(mazeId, layer), file: `assets/mazes/${mazeId}.${layer}.png` }));
 }
 
+/**
+ * The cards' demo mazes (src/data/demos/, Milestone 4) have the same four layers, rendered by the
+ * same script into assets/demos/, at 15 × 7 tiles. Their ids all start "demo-", so their texture
+ * keys never meet a real maze's.
+ */
+export const DEMO_ART_WIDTH = 240;
+export const DEMO_ART_HEIGHT = 112;
+
+export function demoImages(demoId: string): ImageFile[] {
+  return MAZE_LAYERS.map((layer) => ({ key: mazeLayerKey(demoId, layer), file: `assets/demos/${demoId}.${layer}.png` }));
+}
+
 // ---------------------------------------------------------------------------
 // Audio.
 
@@ -166,6 +178,13 @@ export const SFX = {
   verdictMore: 'verdict_more_hunters',
   verdictFewer: 'verdict_fewer_hunters',
   verdictSame: 'verdict_no_change',
+  // Milestone 4, the Wyrm's judgement and the coin toss (pack v1.3).
+  wyrmLaugh: 'wyrm_laugh',
+  wyrmMeh: 'wyrm_meh',
+  heartbeat: 'heartbeat_loop',
+  coinFlip: 'coin_flip',
+  coinSpin: 'coin_spin_loop',
+  coinLand: 'coin_land',
   // Milestone 4, the final trial (stand-ins until asset pack v1.6: PLACEHOLDER_SFX).
   beamReveal: 'beam_reveal',
   runePickup: 'rune_pickup',
@@ -292,10 +311,11 @@ export function caveEffects(list: AudioList, info: MazeAssetInfo): SoundFile[] {
 
 /**
  * Every file in public/ the game can load, sorted, each once. The build copies exactly these into
- * dist/ (vite.config.ts); a missing file stops the build there.
+ * dist/ (vite.config.ts); a missing file stops the build there. `demoIds`: the cards' demo mazes.
  */
-export function shippedFiles(mazes: readonly MazeAssetInfo[], list: AudioList): string[] {
+export function shippedFiles(mazes: readonly MazeAssetInfo[], list: AudioList, demoIds: readonly string[]): string[] {
   const files = new Set<string>([...bootFiles(), ...ladderFiles()]);
+  for (const demoId of demoIds) for (const image of demoImages(demoId)) files.add(image.file);
   const sounds = [...commonSounds(list), ...ladderSounds(list)];
   for (const maze of mazes) {
     for (const image of mazeImages(maze.mazeId)) files.add(image.file);

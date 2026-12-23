@@ -81,7 +81,7 @@ The split is enforced, not just promised: the linter fails if any file in `core/
 
 ## How each system works
 
-> Each system is marked with the milestone that builds it. Shortest path, hunters and lava are **built** (Milestone 1), and so are the run, the verdicts and the mood (Milestone 2), the eight caves with the maze validator (Milestone 3A), the real art, lighting and audio (Milestone 3B), and Lava Rush and the three challenges (Milestone 4, in progress); the rest of Milestone 4 (the Judgement screen, the coin toss and the challenge cards) and the hunters' special abilities are still **planned**. This section is updated as they land.
+> Each system is marked with the milestone that builds it. Shortest path, hunters and lava are **built** (Milestone 1), and so are the run, the verdicts and the mood (Milestone 2), the eight caves with the maze validator (Milestone 3A), the real art, lighting and audio (Milestone 3B), and the whole of Milestone 4 (Lava Rush, the three challenges, the Judgement screen, the coin toss and the cards with their live demos); the hunters' special abilities are still **planned**. This section is updated as they land.
 
 ### Shortest path and par: breadth-first search *(built, Milestone 1)*
 
@@ -206,15 +206,31 @@ The beam and the countdown are drawn from the game's own clock, not the screen's
 
 The final trial plugs its rules into the maze through five small hooks: when the maze starts, when the hero starts a step, every tick, before each hunter decides, and whether the exit may open yet. The first four mazes and the Forge use none of them, and a test proves they still play exactly as before: 16 scripted runs were recorded before the hooks existed, and every tick of every run is compared against that recording.
 
-### Challenges *(built, Milestone 4; their cards and demos come next)*
+### Challenges *(built, Milestone 4)*
 
 When the Wyrm is impressed (or the coin shows the eye), it sets one of three challenges for the Antechamber. The hunters are the usual ones; the challenge changes how you have to play.
 
-- **Sealed Gate.** The exit is sealed until you pick up two rune keys. Each rune is placed from the maze's seed, at least 12 steps from the start, the exit and the other rune. Because you have to walk further, your steps are judged against the shortest walk through both runes (in the better order), not the maze's own shortest path, and the timer is set from that walk by the same rule as every other maze. One measured catch: on about 1 seed in 20 both runes happen to lie on a shortest route, so the gate adds no walking at all.
+- **Sealed Gate.** The exit is sealed until you pick up two rune keys. Each rune is placed from the maze's seed, at least 12 steps from the start, the exit and the other rune. Because you have to walk further, your steps are judged against the shortest walk through both runes (in the better order), not the maze's own shortest path, and the timer is set from that walk by the same rule as every other maze. The runes must also add a fair detour: the walk through both has to be 20 to 60 steps longer than the maze's shortest path, so the gate never adds nothing (as it did on about 1 seed in 20 at first) and never triples the walk. Rather than throw runes down and retry until they fit, the game lists every pair that fits and the seed picks one: in the Antechamber that's 1,776 pairs, worked out in about 20 ms as the maze starts.
 - **The Gaze.** The Wyrm's eyes are shut for 7 seconds, half open for a 1 second warning, then wide open for 2 seconds, and again every 10 seconds. Start a step while they are open and every hunter in the cave comes after you, once per opening. A step you started before they opened is safe, so the warning is really your cue to stop. The edge of the screen glows red while they are open and swells when you are seen.
 - **Lights Out.** The cave's torches go out a moment after you arrive; only your own torch lights about four tiles around you, and the exit keeps a faint glow. Drakes outside your light aren't drawn at all, but you can hear the two nearest within 10 steps: their footsteps get louder as they get closer and come from their side.
 
 Every one of them is tested on the real Antechamber: where the runes go and how the walk is measured, the exact tick the eyes open (and that the step in that very tick is safe), and who can be heard in the dark. How the screen fades, pulses and dims is also written as small pure functions, so it is tested too: for example, the red edge never jumps by more than a few percent between two frames, so it reads as a pulse, never a flash.
+
+The maze validator also checks the Antechamber against every trial: someone who walks the shortest route clears Lava Rush when they start at the countdown, clears The Gaze by standing still whenever the eyes are open (without ever being seen), and always has a fair pair of runes to fetch. A small **autopilot** does the walking: it presses the keys a player would press, so it obeys exactly the same movement rules.
+
+### The Wyrm's judgement and the coin toss *(built, Milestone 4)*
+
+After the Forge, the Wyrm weighs you. Your five verdicts appear one by one, the Forge's last after a pause (it's the one that can still change everything), and each moves a marker along the mood bar. The bar is split into bored, coin toss and impressed, and the marker stops plainly inside one. Then the Wyrm laughs, says "meh", or reaches for its coin.
+
+The coin was tossed the moment the run began (it comes from the run's seed), so the coin toss screen only reveals it: a heartbeat, the Wyrm's huge eyes staring, then the coin flies up, spins and sways while the eyes follow it, and lands showing the eye (a challenge) or the flame (Lava Rush). Both screens are written as timelines of plain data, so when each chip, sound and coin face appears is unit-tested.
+
+### The cards and their live demos *(built, Milestone 4)*
+
+Before the final trial, a card names it, gives the Wyrm's words and one rule to remember, and shows a small **live demo**: a tiny 15 × 7 maze running the trial's real rules and real visuals, with the hero walked by the autopilot. In The Gaze's demo the hero freezes through the first opening, then moves in the second and the drakes charge; in Lights Out a drake steps out of the dark into the torch light; in Sealed Gate the hero fetches both runes and the seal breaks; in Lava Rush the hero outruns the lava. R replays it with sound; Enter starts the trial.
+
+The Wyrm speaks differently depending on how it chose: "Ha! You walk well, little slayer. Now walk by my rules." when impressed, "You bore me. Outrun my fire, and be gone." when bored, and "The eye has it." or "The flame has it." after the coin.
+
+Keeping a scripted hero safe in a maze that small was the hard part: even blind, wandering drakes kept bumping into it. So each demo keeps them away with the real rules instead (sleeping drakes, a wing they can only leave through the entrance's safe zone), and a test runs every demo to the end to check that it shows its rule and nobody gets caught.
 
 ## Tech stack
 
@@ -259,7 +275,7 @@ npm run build    # production build in dist/
 
 Every push to `main` is type-checked, linted, tested and deployed by GitHub Actions: **[play the latest build](https://suryansh-bhatnagar-53.github.io/WyrmGaze/)**.
 
-In the dev server only, the number keys 1–3 clear a maze at once as a +3, 0 or −1 verdict, so a whole run can be tested in a minute, and 4 sets the maze timer to 5 seconds to test the lava. Add `?seed=123` to the address to replay a run, or `?trial=rush` (or `gaze`, `lights`, `gate`) to jump straight to that final trial. After each attempt, the end screen shows a one-line playtest summary (result, hearts, time left, steps, seed, lava, and the verdict or mood), and C copies it. In a maze, the top right shows the slowest frame of the last two seconds. The deployed build doesn't have any of these.
+In the dev server only, the number keys 1–3 clear a maze at once as a +3, 0 or −1 verdict, so a whole run can be tested in a minute, and 4 sets the maze timer to 5 seconds to test the lava. Add `?seed=123` to the address to replay a run, or `?trial=rush` (or `gaze`, `lights`, `gate`) to jump straight to that final trial. On the challenge card, 1–3 switch between The Gaze, Lights Out and Sealed Gate. After each attempt, the end screen shows a one-line playtest summary (result, hearts, time left, steps, seed, lava, and the verdict or mood), and C copies it. In a maze, the top right shows the slowest frame of the last two seconds. The deployed build doesn't have any of these.
 
 ## Controls
 

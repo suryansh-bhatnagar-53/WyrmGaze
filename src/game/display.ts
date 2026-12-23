@@ -18,6 +18,17 @@ export const TILE_SIZE = 16;
  */
 export const HUD_HEIGHT = 30;
 
+/** A rectangle on screen, in game pixels. */
+export interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Everything below the HUD: where a maze is played. */
+export const PLAY_AREA: Rect = { x: 0, y: HUD_HEIGHT, width: GAME_WIDTH, height: GAME_HEIGHT - HUD_HEIGHT };
+
 /** Placeholder colours for Milestones 0–2, until the real art arrives. */
 export const COLORS = {
   background: 0x0b0b10,

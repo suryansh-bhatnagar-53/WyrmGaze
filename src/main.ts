@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { COLORS, currentPixelZoom, GAME_HEIGHT, GAME_WIDTH, keepPixelPerfectZoom } from './game/display';
 import { AssetScene } from './game/scenes/AssetScene';
 import { BootScene } from './game/scenes/BootScene';
+import { CardDemoScene } from './game/scenes/CardDemoScene';
 import { ChallengeCardScene } from './game/scenes/ChallengeCardScene';
 import { ChapterCompleteScene } from './game/scenes/ChapterCompleteScene';
 import { CoinTossScene } from './game/scenes/CoinTossScene';
@@ -52,6 +53,8 @@ const game = new Phaser.Game({
     CoinTossScene,
     ChallengeCardScene,
     LavaRushCardScene,
+    // Beside a card, drawn over it (in its box).
+    CardDemoScene,
     GameOverScene,
     ChapterCompleteScene,
     ThanksScene,

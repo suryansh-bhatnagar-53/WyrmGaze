@@ -1,0 +1,21 @@
+{
+  "id": "demo-lava-rush",
+  "name": "Lava Rush (card demo)",
+  "difficulty": "final",
+  "environmentId": "wyrms-antechamber",
+  "timeLimitSec": 60,
+  "baseEnemyCount": 1,
+  "grid": [
+    "###############",
+    "#S...........V#",
+    "############.##",
+    "#V...........##",
+    "##.############",
+    "#V...........X#",
+    "###############"
+  ],
+  "spawnSlots": [
+    { "id": "a", "x": 8, "y": 3 },
+    { "id": "b", "x": 10, "y": 5 }
+  ]
+}

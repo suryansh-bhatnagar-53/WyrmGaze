@@ -1,7 +1,7 @@
 // Imports here spell out file extensions and JSON attributes: Vite's future "native" config
 // loader runs this file as plain Node code, which needs both (and warns without them).
 import { defineConfig } from 'vitest/config';
-import { readMazeDefs, readPublicJson, shipOnly } from './scripts/publicFiles.js';
+import { readDemoDefs, readMazeDefs, readPublicJson, shipOnly } from './scripts/publicFiles.js';
 import type { MazeDef } from './src/core/maze';
 import enemies from './src/data/enemies.json' with { type: 'json' };
 import environments from './src/data/environments.json' with { type: 'json' };
@@ -9,12 +9,13 @@ import { AUDIO_LIST_FILE, mazeAssetInfo, readAudioList, shippedFiles } from './s
 
 /**
  * The files from public/ that ship: exactly what the game loads (src/game/assets/manifest.ts).
- * The maze files are checked by the content tests (tests/game/content.test.ts), so they are
- * trusted here.
+ * The maze and demo files are checked by the tests (tests/game/content.test.ts,
+ * cardDemos.test.ts), so they are trusted here.
  */
 function filesToShip(): string[] {
   const mazes = (readMazeDefs() as MazeDef[]).map((def) => mazeAssetInfo(def, environments, enemies));
-  return shippedFiles(mazes, readAudioList(readPublicJson(AUDIO_LIST_FILE)));
+  const demoIds = (readDemoDefs() as MazeDef[]).map((def) => def.id);
+  return shippedFiles(mazes, readAudioList(readPublicJson(AUDIO_LIST_FILE)), demoIds);
 }
 
 export default defineConfig({

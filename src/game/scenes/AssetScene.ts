@@ -9,6 +9,7 @@ import {
   caveEffects,
   caveMusic,
   commonSounds,
+  demoImages,
   ladderSounds,
   landSurface,
   mazeImages,
@@ -19,7 +20,7 @@ import {
 } from '../assets/manifest';
 import { MAZE_LAYER_XHR, MazeArtLedger, type MazeArtState } from '../assets/mazeArtLedger';
 import { AMBIENCE_VOLUME, LoopChannel, MUSIC_VOLUME } from '../audio/music';
-import { mazeAssetInfoFor } from '../content';
+import { allDemoMazes, mazeAssetInfoFor } from '../content';
 import { SceneKey } from '../sceneKeys';
 
 /**
@@ -32,7 +33,7 @@ import { SceneKey } from '../sceneKeys';
  *
  * What it loads, in the background:
  * - straight away: the ladder between mazes (LadderScene: its art, ladder.json and sounds, about
- *   90 KB of images), then the effects every maze and menu uses;
+ *   90 KB of images), then the effects every maze and menu uses, then the cards' demo mazes;
  * - prefetchMaze(): a maze's four art layers, its music, ambience, alert and footsteps. The run's
  *   order is known when it starts, so IntroScene asks for maze 1, and each maze asks for the next
  *   one while it is played.
@@ -82,7 +83,29 @@ export class AssetScene extends Phaser.Scene {
     // The ladder first: it is small, and it is the first thing after maze 1.
     this.loadLadder();
     if (this.audioList) this.queueSounds(commonSounds(this.audioList));
+    // The cards' demo mazes (about 190 KB): not needed until after maze 5.
+    this.loadDemos();
     this.load.start();
+  }
+
+  /**
+   * Queues whatever the cards' demo mazes still lack (all of them, the first time). CardDemoScene
+   * calls it again when its maze's art is missing, so a failed download is tried again.
+   */
+  loadDemos(): void {
+    for (const maze of allDemoMazes()) {
+      for (const image of demoImages(maze.id)) {
+        if (this.textures.exists(image.key) || this.filesQueued.has(image.key)) continue;
+        this.filesQueued.add(image.key);
+        this.load.image(image.key, image.file);
+      }
+    }
+    this.load.start();
+  }
+
+  /** A demo maze's four layers are here (else the demo draws its placeholder blocks). */
+  demoArtLoaded(demoId: string): boolean {
+    return demoImages(demoId).every((image) => this.textures.exists(image.key));
   }
 
   /**

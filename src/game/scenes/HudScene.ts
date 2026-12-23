@@ -3,13 +3,12 @@ import { secondsLeft, type MazeSim } from '../../core/mazeSim';
 import { drawnPosition } from '../../core/mover';
 import { MAZES_PER_RUN } from '../../core/runShape';
 import type { FinalTrial } from '../../core/trials/finalTrial';
-import type { TheGaze } from '../../core/trials/theGaze';
 import { STARTING_HEARTS } from '../../core/tuning';
 import { ATLASES } from '../assets/manifest';
 import { isMuted } from '../audio/mute';
 import { COLORS, GAME_WIDTH, HUD_HEIGHT } from '../display';
-import { gazeEyeFrame } from '../gazeTimeline';
 import { RUNE_COLOR } from '../render/sealedGateView';
+import { createWyrmEyes, type WyrmEyes } from '../render/wyrmEyes';
 import { SceneKey } from '../sceneKeys';
 import { addText } from '../ui/text';
 
@@ -22,18 +21,6 @@ export interface HudSceneData {
   trial: FinalTrial | null;
 }
 
-/** The Wyrm's eyes: five frames, from looking far left to far right, drawn at 2× (84 × 16). */
-const EYE_LOOKS = ['-2', '-1', '+0', '+1', '+2'] as const;
-const EYE_SCALE = 2;
-/**
- * The Gaze, until asset pack v1.6 adds the eyes' `shut`, `half` and `wide±n` frames: the usual
- * frame squashed to a slit when shut, half open for the warning, and bigger and red when open.
- */
-const PLACEHOLDER_EYES = {
-  shut: { scaleY: 0.25, scaleX: 1, tint: 0x8a6a6a },
-  half: { scaleY: 0.6, scaleX: 1, tint: 0xffffff },
-  wide: { scaleY: 1.25, scaleX: 1.1, tint: 0xff5a5a },
-} as const;
 /** Hearts (7 × 6 px) sit 9 px apart, as in the art pipeline's HUD. */
 const HEART_SPACING = 9;
 /** Sealed Gate's runes, under the hearts: 7 × 7 squares until v1.6's hud/runes `empty` / `full`. */
@@ -52,7 +39,7 @@ export class HudScene extends Phaser.Scene {
   private trial: FinalTrial | null = null;
   private hearts: Phaser.GameObjects.Image[] = [];
   private runeMarks: Phaser.GameObjects.Rectangle[] = [];
-  private eyes!: Phaser.GameObjects.Image;
+  private eyes!: WyrmEyes;
   private huntersLabel!: Phaser.GameObjects.Text;
   private stepsLabel!: Phaser.GameObjects.Text;
   private timeLabel!: Phaser.GameObjects.Text;
@@ -83,7 +70,7 @@ export class HudScene extends Phaser.Scene {
     addText(this, 48, 16, data.caveName, 'small', COLORS.dimText);
 
     // The Wyrm's eyes, in the middle of the strip.
-    this.eyes = this.add.image(GAME_WIDTH / 2, 15, ATLASES.wyrmEyes.key, 'look+0').setScale(EYE_SCALE);
+    this.eyes = createWyrmEyes(this, GAME_WIDTH / 2, 15);
 
     this.huntersLabel = addText(this, 300, 4, '', 'small');
     this.stepsLabel = addText(this, 300, 16, '', 'small');
@@ -132,35 +119,9 @@ export class HudScene extends Phaser.Scene {
       });
     }
 
-    const look = this.lookTowardsHero();
-    if (this.trial?.kind === 'the-gaze') this.showGaze(this.trial.rules, look);
-    else this.showFrame(`look${look}`);
-  }
-
-  /** Which way the eyes look ('-2' … '+2'): by which fifth of the maze's width the hero is in. */
-  private lookTowardsHero(): string {
-    const share = (drawnPosition(this.sim.hero).x + 0.5) / this.sim.maze.grid.width;
-    const index = Math.min(EYE_LOOKS.length - 1, Math.max(0, Math.floor(share * EYE_LOOKS.length)));
-    return EYE_LOOKS[index] ?? '+0';
-  }
-
-  /**
-   * The Gaze: shut, half open (the warning) or wide open. Uses the eyes atlas's own frames once
-   * asset pack v1.6 has them; until then, the usual frame squashed or stretched and tinted.
-   */
-  private showGaze(gaze: TheGaze, look: string): void {
-    const frame = gazeEyeFrame(gaze.phase, look);
-    if (this.textures.get(ATLASES.wyrmEyes.key).has(frame)) {
-      this.showFrame(frame);
-      return;
-    }
-    const stand = gaze.phase === 'open' ? PLACEHOLDER_EYES.wide : gaze.phase === 'warning' ? PLACEHOLDER_EYES.half : PLACEHOLDER_EYES.shut;
-    this.showFrame(`look${look}`);
-    this.eyes.setScale(EYE_SCALE * stand.scaleX, EYE_SCALE * stand.scaleY).setTint(stand.tint);
-  }
-
-  private showFrame(frame: string): void {
-    if (this.eyes.frame.name !== frame) this.eyes.setFrame(frame);
+    // In The Gaze the eyes also shut, half open (the warning) and open wide.
+    const gaze = this.trial?.kind === 'the-gaze' ? this.trial.rules.phase : null;
+    this.eyes.show(drawnPosition(sim.hero).x, sim.maze.grid.width, gaze);
   }
 }
 

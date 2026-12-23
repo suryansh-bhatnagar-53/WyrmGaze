@@ -4,6 +4,7 @@ import { minimumFairTimeSec, validateMaze, type MazeDef } from '../../src/core/m
 import { createRandom } from '../../src/core/random';
 import { planRunOrder, startRun } from '../../src/core/run';
 import { MVP_CHALLENGES } from '../../src/core/runShape';
+import { finalTrialProblems } from '../../src/core/trials/trialValidator';
 import { MAX_CHASE_MS, TIME_LIMIT_SLACK } from '../../src/core/tuning';
 import {
   allChallenges,
@@ -29,6 +30,11 @@ describe.each(allMazes().map((maze) => [maze.name, maze] as const))('%s', (_name
   it(`has the starting time limit: the fair minimum at the most hunters × ${TIME_LIMIT_SLACK}, rounded up to 5 s`, () => {
     const fair = minimumFairTimeSec(maze.par, 2 * maze.baseEnemyCount);
     expect(maze.timeLimitSec).toBe(Math.ceil((fair * TIME_LIMIT_SLACK) / 5) * 5);
+  });
+
+  it.runIf(maze.difficulty === 'final')('is winnable under Lava Rush and every challenge (trial validator)', () => {
+    const problems = finalTrialProblems(maze, caveFor(maze).enemyType, challengeById);
+    expect(problems, `${maze.id}:\n  ${problems.join('\n  ')}`).toEqual([]);
   });
 });
 
@@ -102,7 +108,8 @@ describe('challenges', () => {
   it('keeps the numbers Suryansh decided (Decisions log, 2026-12-22)', () => {
     expect(challengeById('the-gaze').params).toEqual({ firstWarningMs: 7000, warningMs: 1000, openMs: 2000, cycleMs: 10000 });
     expect(challengeById('lights-out').params).toMatchObject({ ambient: 0.03, exitGlowTiles: 2 });
-    expect(challengeById('sealed-gate').params).toMatchObject({ runes: 2 });
+    // The detour band: Suryansh, 2026-12-23.
+    expect(challengeById('sealed-gate').params).toEqual({ runes: 2, minRuneDistance: 12, minDetour: 20, maxDetour: 60 });
   });
 
   it('refuses a broken entry with a clear message', () => {

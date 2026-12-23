@@ -20,6 +20,8 @@ export const SceneKey = {
   CoinToss: 'CoinToss',
   ChallengeCard: 'ChallengeCard',
   LavaRushCard: 'LavaRushCard',
+  /** Beside a card, like the HUD beside a maze: the card's looping demo. */
+  CardDemo: 'CardDemo',
   GameOver: 'GameOver',
   ChapterComplete: 'ChapterComplete',
   Thanks: 'Thanks',

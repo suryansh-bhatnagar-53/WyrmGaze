@@ -8,6 +8,7 @@ coverage/
 .venv/
 __pycache__/
 public/assets/mazes/*.preview.png
+public/assets/demos/*.preview.png
 
 # Private material: never commit (secrets, raw asset sources, notes)
 private/

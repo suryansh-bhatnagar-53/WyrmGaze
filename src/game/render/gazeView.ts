@@ -2,35 +2,34 @@ import Phaser from 'phaser';
 import type { MazeSim, SimEvent } from '../../core/mazeSim';
 import type { TheGaze } from '../../core/trials/theGaze';
 import { SFX } from '../assets/manifest';
-import { playSfx } from '../audio/sfx';
-import { GAME_HEIGHT, GAME_WIDTH, HUD_HEIGHT } from '../display';
+import type { Rect } from '../display';
 import { gazeEdgeAlpha } from '../gazeTimeline';
 import { TRIAL_OVERLAY_DEPTH } from './trialArt';
-import type { TrialView } from './trialView';
+import type { PlayEffect, TrialView } from './trialView';
 
 /**
- * The Gaze on screen, in the maze: a red edge round the play area while the eyes are open, that
- * swells once when the hero is seen (gazeTimeline.ts says how strong), and the two sounds.
- * The eyes themselves are in the HUD (HudScene).
+ * The Gaze on screen, in the maze: a red edge round the play area (`frame`) while the eyes are
+ * open, that swells once when the hero is seen (gazeTimeline.ts says how strong), and the two
+ * sounds. The eyes themselves are in the HUD (HudScene), or above a card's demo.
  */
 
 const EDGE_KEY = 'gaze-edge';
 const EDGE_RED = [200, 24, 32] as const;
 
-export function createGazeView(scene: Phaser.Scene, gaze: TheGaze): TrialView {
+export function createGazeView(scene: Phaser.Scene, gaze: TheGaze, frame: Rect, play: PlayEffect): TrialView {
   makeEdgeTexture(scene);
   const edge = scene.add
-    .image(0, HUD_HEIGHT, EDGE_KEY)
+    .image(frame.x, frame.y, EDGE_KEY)
     .setOrigin(0)
-    .setDisplaySize(GAME_WIDTH, GAME_HEIGHT - HUD_HEIGHT)
+    .setDisplaySize(frame.width, frame.height)
     .setDepth(TRIAL_OVERLAY_DEPTH)
     .setAlpha(0);
 
   return {
     afterTick(_sim: MazeSim, events: readonly SimEvent[]): void {
       for (const event of events) {
-        if (event.type === 'gazeWarning') playSfx(scene, SFX.gazeWarning);
-        if (event.type === 'gazeSpotted') playSfx(scene, SFX.gazeSpotted);
+        if (event.type === 'gazeWarning') play(SFX.gazeWarning);
+        if (event.type === 'gazeSpotted') play(SFX.gazeSpotted);
       }
     },
 

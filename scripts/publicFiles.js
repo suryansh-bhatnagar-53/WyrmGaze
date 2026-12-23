@@ -33,7 +33,15 @@ export function readProjectText(path) {
 
 /** Every maze file in src/data/mazes/, parsed, sorted by file name. */
 export function readMazeDefs() {
-  const dir = join(ROOT, 'src', 'data', 'mazes');
+  return readJsonFolder(join(ROOT, 'src', 'data', 'mazes'));
+}
+
+/** Every demo maze file in src/data/demos/ (the cards' demos), parsed, sorted by file name. */
+export function readDemoDefs() {
+  return readJsonFolder(join(ROOT, 'src', 'data', 'demos'));
+}
+
+function readJsonFolder(dir) {
   return readdirSync(dir)
     .filter((name) => name.endsWith('.json'))
     .sort()

@@ -23,6 +23,15 @@ const MAZE_DEFS: readonly MazeDef[] = Object.values(mazeFiles);
 /** Every maze, loaded and checked once. Sorted by id, so the pool's order never depends on the file system. */
 const MAZES: readonly Maze[] = MAZE_DEFS.map(loadMaze).sort((a, b) => a.id.localeCompare(b.id));
 
+/**
+ * The cards' demo mazes (15 × 7, game/cardDemos.ts). A folder of their own (D1): the run pool and
+ * the validator read every file in data/mazes/, and a demo is neither a cave nor 29 × 15.
+ */
+const demoFiles = import.meta.glob<MazeDef>('../data/demos/*.json', { eager: true, import: 'default' });
+const DEMO_MAZES: readonly Maze[] = Object.values(demoFiles)
+  .map(loadMaze)
+  .sort((a, b) => a.id.localeCompare(b.id));
+
 /** Every enemy type, checked once (movesOn must be 'land', 'water' or 'amphibious'). */
 const ENEMY_TYPES: readonly EnemyType[] = enemies.map(checkEnemyType);
 
@@ -44,6 +53,15 @@ export function mazeById(id: string): Maze {
 /** Every maze, sorted by id (the content tests check them all). */
 export function allMazes(): readonly Maze[] {
   return MAZES;
+}
+
+export function demoMazeById(id: string): Maze {
+  return findById(DEMO_MAZES, id, 'demo maze');
+}
+
+/** Every card demo's maze, sorted by id. */
+export function allDemoMazes(): readonly Maze[] {
+  return DEMO_MAZES;
 }
 
 /** Every enemy type, in file order. */

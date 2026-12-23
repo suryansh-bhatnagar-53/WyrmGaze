@@ -1,6 +1,8 @@
 import type Phaser from 'phaser';
 import type { MazeSim, SimEvent } from '../../core/mazeSim';
 import type { FinalTrial } from '../../core/trials/finalTrial';
+import { playSfx } from '../audio/sfx';
+import type { Rect } from '../display';
 import { createGazeView } from './gazeView';
 import { createLavaRushView } from './lavaRushView';
 import type { Rgb } from './light';
@@ -26,6 +28,17 @@ export interface TrialView {
   readonly hunterVisibility?: (light: Rgb) => number;
 }
 
+/** Where a trial is shown: in a maze, or in a card's demo (game/scenes/CardDemoScene.ts). */
+export interface TrialViewOptions {
+  /** What the overlays cover (the Gaze's red edge; the countdown sits in its middle): the play area, or the demo's box. */
+  readonly frame: Rect;
+  /** False: no sounds (a card's demo looping on its own; it plays them on its first run and on Replay). */
+  readonly sound: boolean;
+}
+
+/** How a trial's view plays an effect: playSfx(), or nothing when its sounds are off. */
+export type PlayEffect = (name: string, volume?: number, pan?: number) => void;
+
 /**
  * Made before the actors (see TRIAL_OVERLAY_DEPTH in trialArt.ts). `litMaze` is null when the
  * maze is drawn from placeholder blocks.
@@ -36,15 +49,19 @@ export function createTrialView(
   sim: MazeSim,
   layout: MazeLayout,
   litMaze: LitMaze | null,
+  options: TrialViewOptions,
 ): TrialView {
+  const play: PlayEffect = (name, volume, pan) => {
+    if (options.sound) playSfx(scene, name, volume, pan);
+  };
   switch (trial.kind) {
     case 'lavaRush':
-      return createLavaRushView(scene, layout, sim.maze.exit);
+      return createLavaRushView(scene, layout, sim.maze.exit, options.frame, play);
     case 'sealed-gate':
-      return createSealedGateView(scene, trial.rules, layout, sim.maze.exit);
+      return createSealedGateView(scene, trial.rules, layout, sim.maze.exit, play);
     case 'the-gaze':
-      return createGazeView(scene, trial.rules);
+      return createGazeView(scene, trial.rules, options.frame, play);
     case 'lights-out':
-      return createLightsOutView(scene, trial.rules.params, layout, litMaze);
+      return createLightsOutView(scene, trial.rules.params, layout, litMaze, play);
   }
 }

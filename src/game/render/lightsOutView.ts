@@ -4,7 +4,6 @@ import type { MazeSim } from '../../core/mazeSim';
 import { drawnPosition } from '../../core/mover';
 import { huntersInEarshot, type LightsOutParams } from '../../core/trials/lightsOut';
 import { DRAKE_STEP_SFX, MAZE_ART_WIDTH, SFX } from '../assets/manifest';
-import { playSfx } from '../audio/sfx';
 import { TILE_SIZE } from '../display';
 import {
   drakeStepPan,
@@ -17,7 +16,7 @@ import type { Rgb } from './light';
 import type { LitMaze } from './mazeLighting';
 import { tileCenter, type MazeLayout } from './mazeView';
 import { SOFT_GLOW_KEY, TRIAL_OVERLAY_DEPTH, makeSoftGlowTexture } from './trialArt';
-import type { TrialView } from './trialView';
+import type { PlayEffect, TrialView } from './trialView';
 
 /**
  * Lights Out on screen and in the ears. The darkness itself is the lit maze's (mazeLighting.ts
@@ -42,6 +41,7 @@ export function createLightsOutView(
   params: LightsOutParams,
   layout: MazeLayout,
   litMaze: LitMaze | null,
+  play: PlayEffect,
 ): TrialView {
   const shaderDark = litMaze?.lit === true;
   let darkness = 0;
@@ -58,7 +58,7 @@ export function createLightsOutView(
 
   return {
     afterTick(sim: MazeSim): void {
-      if (lightsGoOutOn(sim.elapsedTicks)) playSfx(scene, SFX.lightsOut);
+      if (lightsGoOutOn(sim.elapsedTicks)) play(SFX.lightsOut);
 
       const stepping = new Set<string>();
       for (const hunter of sim.hunters) {
@@ -74,7 +74,7 @@ export function createLightsOutView(
         const hunter = sim.hunters.find((candidate) => candidate.id === heard.hunterId);
         if (!hunter) continue;
         const name = DRAKE_STEP_SFX[Math.floor(Math.random() * DRAKE_STEP_SFX.length)] ?? DRAKE_STEP_SFX[0];
-        playSfx(scene, name, drakeStepVolume(heard.steps, params.hearSteps), drakeStepPan(drawnPosition(hunter).x, heroX));
+        play(name, drakeStepVolume(heard.steps, params.hearSteps), drakeStepPan(drawnPosition(hunter).x, heroX));
       }
     },
 

@@ -192,3 +192,11 @@ export function trialFor(run: RunState): FinalTrialMode {
 export function withTrial(run: RunState, trial: FinalTrialMode): RunState {
   return { ...run, trial };
 }
+
+/**
+ * The same run with another challenge (the challenge card's dev keys 1/2/3, so each challenge can
+ * be tried from any run). Nothing else changes: the challenge is the run seed's last draw.
+ */
+export function withChallenge(run: RunState, challenge: ChallengeId): RunState {
+  return { ...run, challenge };
+}
