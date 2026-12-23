@@ -2,6 +2,8 @@
 // are drawn (Suryansh's D3: none outside the torch light), and how loud and from where a step is.
 import { describe, expect, it } from 'vitest';
 import {
+  CUE_DISTANCE_PX,
+  CUE_FADE_TICKS,
   HIDDEN_BELOW,
   LIGHTS_OUT_FADE_START_TICK,
   LIGHTS_OUT_FADE_TICKS,
@@ -14,6 +16,8 @@ import {
   hunterVisibility,
   lightsGoOutOn,
   lightsOutDarkness,
+  soundCueAlpha,
+  soundCuePlace,
 } from '../../src/game/lightsOutTimeline';
 import { TORCH, falloff } from '../../src/game/render/light';
 
@@ -79,5 +83,50 @@ describe("a hunter's steps in the dark", () => {
     expect(drakeStepPan(8, 5)).toBeGreaterThan(0);
     expect(drakeStepPan(25, 5)).toBeCloseTo(MAX_PAN);
     expect(drakeStepPan(0, 25)).toBeCloseTo(-MAX_PAN);
+  });
+});
+
+describe('visual sound cues (D11)', () => {
+  const hero = { x: 200, y: 100 };
+
+  it('put the mark between the hero and the hunter, CUE_DISTANCE_PX from the hero, pointing at the hunter', () => {
+    const right = soundCuePlace(hero, { x: 400, y: 100 });
+    expect(right).toEqual({ x: hero.x + CUE_DISTANCE_PX, y: 100, angle: 0 });
+    const below = soundCuePlace(hero, { x: 200, y: 180 });
+    expect(below?.x).toBeCloseTo(200);
+    expect(below?.y).toBeCloseTo(100 + CUE_DISTANCE_PX);
+    expect(below?.angle).toBeCloseTo(Math.PI / 2);
+    const upLeft = soundCuePlace(hero, { x: 100, y: 0 });
+    expect(upLeft?.angle).toBeCloseTo((-3 * Math.PI) / 4);
+    // Always the same distance from the hero, however far the hunter.
+    for (const hunter of [{ x: 210, y: 90 }, { x: 0, y: 270 }, { x: 480, y: 0 }]) {
+      const mark = soundCuePlace(hero, hunter);
+      expect(Math.hypot((mark?.x ?? 0) - hero.x, (mark?.y ?? 0) - hero.y)).toBeCloseTo(CUE_DISTANCE_PX);
+    }
+  });
+
+  it('show no mark for a hunter on the hero (no direction to point)', () => {
+    expect(soundCuePlace(hero, hero)).toBeNull();
+  });
+
+  it('sit inside the torch light, where a hunter is still fully drawn', () => {
+    const torchAt = (px: number) => falloff(px, TORCH.radius) * TORCH.intensity + 0.03;
+    expect(hunterVisibility([torchAt(CUE_DISTANCE_PX), 0, 0], 1)).toBe(1);
+  });
+
+  it('are as bright as the step is loud: full for the loudest step, fainter for a far one', () => {
+    expect(soundCueAlpha(LOUDEST_STEP, 0)).toBe(1);
+    expect(soundCueAlpha(drakeStepVolume(10, 10), 0)).toBeCloseTo(QUIETEST_STEP / LOUDEST_STEP);
+    for (let steps = 1; steps <= 10; steps++) {
+      expect(soundCueAlpha(drakeStepVolume(steps, 10), 0)).toBeLessThan(soundCueAlpha(drakeStepVolume(steps - 1, 10), 0));
+    }
+  });
+
+  it('fade out over 0.6 s after the step', () => {
+    expect(CUE_FADE_TICKS).toBe(36);
+    expect(soundCueAlpha(LOUDEST_STEP, -1)).toBe(0);
+    expect(soundCueAlpha(LOUDEST_STEP, 18)).toBeCloseTo(0.5);
+    expect(soundCueAlpha(LOUDEST_STEP, 36)).toBe(0);
+    expect(soundCueAlpha(LOUDEST_STEP, 500)).toBe(0);
   });
 });

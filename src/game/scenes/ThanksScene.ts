@@ -25,9 +25,9 @@ export class ThanksScene extends Phaser.Scene {
       addText(this, centerX, 66 + index * LINE_PITCH, line, 'ui', index === 0 ? COLORS.highlight : COLORS.text).setOrigin(0.5, 0);
     });
 
-    addText(this, centerX, 104, CREDITS_HEADING, 'ui', COLORS.dimText).setOrigin(0.5, 0);
+    addText(this, centerX, 106, CREDITS_HEADING, 'ui', COLORS.dimText).setOrigin(0.5, 0);
     CREDITS_LINES.forEach((line, index) => {
-      addText(this, centerX, 117 + index * LINE_PITCH, line).setOrigin(0.5, 0);
+      addText(this, centerX, 119 + index * LINE_PITCH, line).setOrigin(0.5, 0);
     });
 
     addText(this, centerX, 160, MADE_WITH_LINE).setOrigin(0.5, 0);

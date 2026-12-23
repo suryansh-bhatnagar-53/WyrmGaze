@@ -43,7 +43,7 @@ export interface Settings {
   /** Lights Out's visual sound cues: 'auto' shows them whenever the sound is off. */
   readonly soundCues: SoundCueMode;
   /**
-   * Rebound actions only, by action name (game/input/actions.ts): Phaser key names, at most two. An
+   * Rebound actions only, by action name (game/input/bindings.ts): Phaser key names, at most two. An
    * action not listed keeps its default keys. The game checks the names; this only checks the shape.
    */
   readonly bindings: Readonly<Record<string, readonly string[]>>;

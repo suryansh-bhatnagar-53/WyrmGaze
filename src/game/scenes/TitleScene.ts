@@ -5,10 +5,11 @@ import { SFX, TITLE_EYES, TITLE_IMAGES, TITLE_SPEC, TITLE_VIDEO_FILE } from '../
 import { playSfx } from '../audio/sfx';
 import { pickedByFor } from '../cardText';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../display';
-import { onAction } from '../input/actions';
+import { currentBindings, onAction } from '../input/actions';
+import { menuMoveHint } from '../input/bindings';
 import { devTrialFromUrl, newRun, newRunAtFinalTrial } from '../runSetup';
 import { SceneKey } from '../sceneKeys';
-import { CHAPTER_2_COMING, NEW_GAME_ANSWERS, NEW_GAME_QUESTION, TITLE_HINT, TITLE_MENU_LABELS } from '../screenText';
+import { CHAPTER_2_COMING, NEW_GAME_ANSWERS, NEW_GAME_QUESTION, TITLE_MENU_LABELS, titleHint } from '../screenText';
 import { saves } from '../storage/saveStore';
 import {
   TITLE_MENU_LAYOUT,
@@ -240,7 +241,8 @@ export class TitleScene extends Phaser.Scene {
 
   private createMenus(): void {
     const { centreX, firstY, spacing, hintY } = TITLE_MENU_LAYOUT;
-    const canContinue = continueChoice(saves().current) !== 'none';
+    // Asked each time the menu is drawn: Options' Reset progress can take the save away.
+    const canContinue = (): boolean => continueChoice(saves().current) !== 'none';
 
     // The title menu is the only one in the menu font (Cinzel), as in the approved title preview.
     this.menuTexts = createMenu(
@@ -282,9 +284,15 @@ export class TitleScene extends Phaser.Scene {
       this.setMode('menu');
     });
 
-    this.hint = addText(this, centreX, hintY, TITLE_HINT, 'outline', COLORS.dimText).setOrigin(0.5);
+    this.hint = addText(this, centreX, hintY, currentTitleHint(), 'outline', COLORS.dimText).setOrigin(0.5);
     for (const text of [...this.menuTexts, ...this.questionTexts, this.hint]) text.setDepth(DEPTH.menu);
     this.setMode('menu');
+    // Back from Options: the keys may have changed (the "Chapter 2" line keeps its 2.5 s).
+    const refreshHint = (): void => {
+      if (this.hintTimer === null) this.hint.setText(currentTitleHint());
+    };
+    this.events.on(Phaser.Scenes.Events.RESUME, refreshHint);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.RESUME, refreshHint));
   }
 
   private isMode(mode: Mode): boolean {
@@ -334,7 +342,10 @@ export class TitleScene extends Phaser.Scene {
     }
     setTextColor(this.hint.setText(CHAPTER_2_COMING), COLORS.highlight);
     this.hintTimer?.remove();
-    this.hintTimer = this.time.delayedCall(CHAPTER_2_LINE_MS, () => setTextColor(this.hint.setText(TITLE_HINT), COLORS.dimText));
+    this.hintTimer = this.time.delayedCall(CHAPTER_2_LINE_MS, () => {
+      this.hintTimer = null;
+      setTextColor(this.hint.setText(currentTitleHint()), COLORS.dimText);
+    });
   }
 
   /** Options is an overlay: the title stays underneath, paused, until Options closes. */
@@ -350,6 +361,11 @@ export class TitleScene extends Phaser.Scene {
     this.leaving = true;
     this.scene.start(key, data);
   }
+}
+
+/** The hint under the menu, naming the menu keys in use (Options → Controls can change them). */
+function currentTitleHint(): string {
+  return titleHint(menuMoveHint(currentBindings()));
 }
 
 function readTitleSpecOrNull(json: unknown): TitleSpec | null {

@@ -9,6 +9,7 @@ import { showDevLine, type DevLineData } from '../input/debugKeys';
 import { SceneKey } from '../sceneKeys';
 import { createTextButton, onConfirm } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
+import { typeTexts } from '../ui/typewriter';
 import { verdictScreenLines } from '../verdictText';
 import type { LadderSceneData } from './LadderScene';
 
@@ -41,7 +42,7 @@ export class VerdictScene extends Phaser.Scene {
     // Same count as MazeScene will use: huntersFor(base, modifier).
     const nextMaze = mazeById(currentMazeId(data.run));
     const hunters = huntersFor(nextMaze.baseEnemyCount, data.run.modifier);
-    drawPlaceholder(this, {
+    const lines = drawPlaceholder(this, {
       title: "THE WYRM'S VERDICT",
       lines: verdictScreenLines({
         mazesCleared: cleared,
@@ -51,10 +52,17 @@ export class VerdictScene extends Phaser.Scene {
         nextHunters: hunters,
       }),
     });
+    // The Wyrm speaks letter by letter, at the player's text speed (Options → Gameplay).
+    const typing = typeTexts(this, lines);
 
     // A local flag so a double press (key + click in one frame) moves on once.
     let leaving = false;
     const next = (): void => {
+      // Enter while the Wyrm is still speaking shows the rest of its words first.
+      if (!typing.done()) {
+        typing.finish();
+        return;
+      }
       if (leaving) return;
       leaving = true;
       // Down the ladder to the next maze.

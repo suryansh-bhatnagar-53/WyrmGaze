@@ -242,11 +242,13 @@ Keeping a scripted hero safe in a maze that small was the hard part: even blind,
 
 ### Saves and settings *(in progress, Milestone 5)*
 
-The game keeps one small save in the browser: how far you've got (saved per chapter, so a death means a new run of that chapter), whether you've seen the intro, and your settings. Reading it can never crash the game: a missing, broken or older save simply starts fresh, and a setting that is missing or out of range falls back to its default. The save sits behind a tiny storage adapter, so the planned Android version can keep it its own way, and if the browser refuses to store anything (some private windows), the game still runs, it just doesn't remember. The volume sliders are shares of the game's own mix, so at 100% everything sounds exactly as before, and mute (M) now carries over to your next visit. The options screen and the intro come next.
+The game keeps one small save in the browser: how far you've got (saved per chapter, so a death means a new run of that chapter), whether you've seen the intro, and your settings. Reading it can never crash the game: a missing, broken or older save simply starts fresh, and a setting that is missing or out of range falls back to its default. The save sits behind a tiny storage adapter, so the planned Android version can keep it its own way, and if the browser refuses to store anything (some private windows), the game still runs, it just doesn't remember. The volume sliders are shares of the game's own mix, so at 100% everything sounds exactly as before, and mute (M) now carries over to your next visit. The intro comes next.
 
 All the text is now pixel-perfect bitmap fonts: "Wyrm 6", a tiny pixel font made for this game, for everything you read while playing, and Cinzel (open-source, its licence ships with the game) for titles and the title menu. Because Wyrm 6 isn't monospace, the end-of-run table is laid out column by column, and tests measure every line the game shows (HUD labels, the Wyrm's lines, the cards) in the real fonts to check it fits. If a font ever fails to download, the game draws a rough stand-in instead of stopping.
 
 The game now opens like a finished one: the SURYABIT GAMES logo, its torch flickering in time with a match-strike sting, then a disclaimer (with a photosensitivity warning), then the title screen. There the Wyrm's eyes follow your mouse and blink every few seconds, over a looping video that only fades in once it can play smoothly; until then, or if it ever fails, a still poster stands in, so the screen is never empty. New Game asks before it replaces your progress, Continue starts a fresh run of your chapter down the ladder (greyed out when there's nothing to continue), and on later visits Enter skips straight past the logo and the disclaimer. A test reads every line of text in the game's code and checks that each character exists in the fonts, so nothing ever shows up as a missing glyph.
+
+Every option now works, and each change is saved and takes effect the moment you make it: four volume sliders (with a tick per step, so you can hear the level), full screen, brightness, sharp or fill scaling, how fast the Wyrm's words type out, and the comfort settings. **Reduce screen shake** turns shaking off; **Reduce flashes** turns every flash into a soft fade, slows the coin toss so a sigil flashes at most three times a second (a test checks it), and dims the brightest glows; **visual sound cues** show where the hunters you can hear in Lights Out are, for anyone playing without sound. Every key can be changed: pick a key that another action uses and the two swap, Enter and Esc always keep working in menus so you can't lock yourself out, and the hints on screen always name the keys you chose. Building it turned up an old bug: a key pressed in the instant after closing Options could vanish, because Phaser resumes the screen underneath only on its next frame while keys arrive straight away. Options now hands control back immediately. The Credits page names the fonts' authors, and both it and the Thanks screen say who made the game.
 
 ## Tech stack
 
@@ -305,6 +307,8 @@ In the dev server only, the number keys 1–3 clear a maze at once as a +3, 0 or
 | Hold Space | Skip the intro |
 | Enter / Space | Skip the ladder between mazes (once the next maze has loaded) |
 | Mouse | Click any menu item |
+
+These are the defaults: every key can be changed in Options → Controls.
 
 ## Roadmap
 

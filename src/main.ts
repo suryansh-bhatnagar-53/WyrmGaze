@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { COLORS, currentPixelZoom, GAME_HEIGHT, GAME_WIDTH, keepPixelPerfectZoom } from './game/display';
+import { COLORS, currentPixelZoom, GAME_HEIGHT, GAME_WIDTH, keepDisplaySettings } from './game/display';
 import { AssetScene } from './game/scenes/AssetScene';
 import { BootScene } from './game/scenes/BootScene';
 import { CardDemoScene } from './game/scenes/CardDemoScene';
@@ -36,7 +36,8 @@ const game = new Phaser.Game({
     parent: 'game',
     // NONE + our own zoom: draw at 480×270, then scale so each game pixel is a
     // whole number of real screen pixels. (FIT would allow 2.7× and make
-    // pixels uneven; see src/game/pixelZoom.ts.)
+    // pixels uneven; see src/game/pixelZoom.ts.) Options → Display can pick
+    // "fill" instead, which allows it on purpose.
     mode: Phaser.Scale.NONE,
     zoom: currentPixelZoom(),
     autoCenter: Phaser.Scale.CENTER_BOTH,
@@ -71,4 +72,5 @@ const game = new Phaser.Game({
   ],
 });
 
-keepPixelPerfectZoom(game);
+// The zoom, the brightness and the full screen setting follow the window and Options → Display.
+keepDisplaySettings(game);

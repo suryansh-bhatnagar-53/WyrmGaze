@@ -4,6 +4,7 @@ import type { TheGaze } from '../../core/trials/theGaze';
 import { SFX } from '../assets/manifest';
 import type { Rect } from '../display';
 import { bowFrame, gazeEdgeAlpha } from '../gazeTimeline';
+import { saves } from '../storage/saveStore';
 import { TRIAL_OVERLAY_DEPTH } from './trialArt';
 import type { PlayEffect, TrialView } from './trialView';
 
@@ -42,7 +43,8 @@ export function createGazeView(scene: Phaser.Scene, gaze: TheGaze, frame: Rect, 
     },
 
     update(sim: MazeSim): void {
-      edge.setAlpha(gazeEdgeAlpha(gaze, sim.elapsedTicks));
+      // Reduce flashes (Options → Accessibility) keeps the edge from swelling when the hero is seen.
+      edge.setAlpha(gazeEdgeAlpha(gaze, sim.elapsedTicks, saves().settings.reduceFlashes));
     },
 
     hunterPose: (hunterId: string, sim: MazeSim) => bowFrame(gaze, hunterId, sim.elapsedTicks),

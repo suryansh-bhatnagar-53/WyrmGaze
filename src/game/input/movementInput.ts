@@ -29,7 +29,7 @@ export function createMovementInput(scene: Phaser.Scene): MovementInput {
   let pressed: Direction[] = [];
   let held: Direction[] = [];
 
-  for (const direction of DIRECTIONS) {
+  const forgetKeys = DIRECTIONS.map((direction) =>
     onActionHold(
       scene,
       MOVE_ACTION[direction],
@@ -40,8 +40,8 @@ export function createMovementInput(scene: Phaser.Scene): MovementInput {
       () => {
         held = held.filter((d) => d !== direction);
       },
-    );
-  }
+    ),
+  );
 
   return {
     next(): MoveInput {
@@ -52,6 +52,8 @@ export function createMovementInput(scene: Phaser.Scene): MovementInput {
     clear(): void {
       pressed = [];
       held = [];
+      // The keys' own record too, or a key let go during the pause would still count as held.
+      for (const forget of forgetKeys) forget();
     },
   };
 }

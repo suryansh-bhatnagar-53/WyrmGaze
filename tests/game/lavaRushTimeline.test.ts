@@ -49,6 +49,18 @@ describe('the Lava Rush beam', () => {
     const ticks = Array.from({ length: 400 }, (_, i) => i + 1).filter(beamAppearsOn);
     expect(ticks).toEqual([18]);
   });
+
+  it('with Reduce flashes, never goes above the strength it settles at, and is otherwise the same (D9)', () => {
+    for (let t = 0; t <= 1400; t++) {
+      const lavaStart = t >= 1260 ? 1260 : null;
+      const normal = beamStrength(t, lavaStart);
+      const reduced = beamStrength(t, lavaStart, true);
+      expect(reduced, `tick ${t}`).toBeLessThanOrEqual(BEAM_COUNTDOWN_STRENGTH);
+      expect(reduced, `tick ${t}`).toBe(Math.min(normal, BEAM_COUNTDOWN_STRENGTH));
+    }
+    // Still there to find the exit by, through the study time and the countdown.
+    expect(beamStrength(600, null, true)).toBe(BEAM_COUNTDOWN_STRENGTH);
+  });
 });
 
 describe('the study time', () => {

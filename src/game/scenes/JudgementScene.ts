@@ -10,6 +10,7 @@ import { SceneKey } from '../sceneKeys';
 import { createTextButton, onConfirm } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
 import { addText } from '../ui/text';
+import { typeTexts, type Typing } from '../ui/typewriter';
 import { judgementLine } from '../verdictText';
 import type { CardSceneData } from './ChallengeCardScene';
 
@@ -69,6 +70,7 @@ export class JudgementScene extends Phaser.Scene {
       else this.tweens.add({ targets: marker.parts, x: barX(mood), duration: MARKER_MOVE_MS, ease: 'Sine.easeInOut' });
     };
 
+    let typing: Typing | null = null;
     // Each step shows one part; `instant` skips its animation.
     const steps: Array<(instant: boolean) => void> = [
       ...verdicts.map((verdict, i) => {
@@ -78,9 +80,12 @@ export class JudgementScene extends Phaser.Scene {
           moveMarker(stops[i] ?? 0, instant);
         };
       }),
-      () => {
+      (instant: boolean) => {
         zones[judgement].setFillStyle(ZONE_COLORS[judgement].lit);
-        addText(this, GAME_WIDTH / 2, OUTCOME_Y, judgementLine(judgement), 'ui', COLORS.crimsonText).setOrigin(0.5);
+        const outcome = addText(this, GAME_WIDTH / 2, OUTCOME_Y, judgementLine(judgement), 'ui', COLORS.crimsonText).setOrigin(0.5);
+        // The Wyrm's decision is typed at the player's text speed; Enter during the reveal shows it whole.
+        typing = typeTexts(this, [outcome]);
+        if (instant) typing.finish();
         const sound = OUTCOME_SOUND[judgement];
         if (sound) playSfx(this, sound);
       },
@@ -101,6 +106,10 @@ export class JudgementScene extends Phaser.Scene {
         // Still revealing: show the rest at once.
         timers.forEach((timer) => timer.remove());
         while (shown < steps.length) runStep(shown, true);
+        return;
+      }
+      if (typing && !typing.done()) {
+        typing.finish();
         return;
       }
       if (leaving) return;

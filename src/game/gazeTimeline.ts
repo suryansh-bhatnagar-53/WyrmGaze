@@ -22,14 +22,18 @@ const PULSE_FALL_TICKS = msToTicks(750);
 /** What the edge needs from the rules. */
 export type GazeState = Pick<TheGaze, 'phase' | 'phaseStartTick' | 'spottedTick'>;
 
-/** The red edge's strength at this tick, 0 (none) to OPEN_EDGE_ALPHA + SPOTTED_EDGE_ALPHA. */
-export function gazeEdgeAlpha(gaze: GazeState, elapsedTicks: number): number {
+/**
+ * The red edge's strength at this tick, 0 (none) to OPEN_EDGE_ALPHA + SPOTTED_EDGE_ALPHA. With Reduce
+ * flashes on (D9) it never swells: the hero being seen is still heard (`gaze_spotted`), and the edge
+ * stays at OPEN_EDGE_ALPHA at most.
+ */
+export function gazeEdgeAlpha(gaze: GazeState, elapsedTicks: number, reduceFlashes = false): number {
   const intoPhase = elapsedTicks - gaze.phaseStartTick;
   let open = 0;
   if (gaze.phase === 'open') open = Math.min(1, intoPhase / EDGE_IN_TICKS);
   // A shut that started after tick 0 always follows an opening (the cycle is fixed).
   else if (gaze.phase === 'shut' && gaze.phaseStartTick > 0) open = Math.max(0, 1 - intoPhase / EDGE_OUT_TICKS);
-  const sinceSeen = gaze.spottedTick === null ? null : elapsedTicks - gaze.spottedTick;
+  const sinceSeen = gaze.spottedTick === null || reduceFlashes ? null : elapsedTicks - gaze.spottedTick;
   return open * OPEN_EDGE_ALPHA + spottedPulse(sinceSeen) * SPOTTED_EDGE_ALPHA;
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { pixelPerfectZoom } from '../../src/game/pixelZoom';
+import { BRIGHTNESS_RANGE } from '../../src/core/save';
+import { brightnessFilter, fillZoom, pixelPerfectZoom } from '../../src/game/pixelZoom';
 
 const W = 480;
 const H = 270;
@@ -32,5 +33,46 @@ describe('pixelPerfectZoom', () => {
       const devicePixels = pixelPerfectZoom(1366, 768, dpr, W, H) * dpr;
       expect(devicePixels).toBeCloseTo(Math.round(devicePixels), 9);
     }
+  });
+});
+
+describe('fillZoom (Options: Scaling "Fill")', () => {
+  it('fills the window on its tighter side, whole pixels or not', () => {
+    // 1366×768 at 100%: sharp is 2× (960 px wide); fill is 768 / 270 = 2.84×.
+    expect(pixelPerfectZoom(1366, 768, 1, W, H)).toBe(2);
+    expect(fillZoom(1366, 768, 1, W, H)).toBeCloseTo(768 / 270, 9);
+    expect(H * fillZoom(1366, 768, 1, W, H)).toBeCloseTo(768, 9);
+    expect(W * fillZoom(1366, 768, 1, W, H)).toBeLessThanOrEqual(1366);
+  });
+
+  it('is the same as sharp when a whole number fits exactly', () => {
+    expect(fillZoom(1920, 1080, 1, W, H)).toBe(4);
+  });
+
+  it('is never smaller than sharp (a tiny window keeps one device pixel)', () => {
+    for (const [w, h, dpr] of [
+      [1366, 768, 1],
+      [1024, 768, 1.25],
+      [200, 100, 1],
+      [2560, 1440, 1.5],
+    ] as const) {
+      expect(fillZoom(w, h, dpr, W, H)).toBeGreaterThanOrEqual(pixelPerfectZoom(w, h, dpr, W, H));
+    }
+  });
+});
+
+describe('brightnessFilter (Options: Brightness)', () => {
+  it('filters nothing at 100%', () => {
+    expect(brightnessFilter(1, BRIGHTNESS_RANGE)).toBe('none');
+  });
+
+  it('darkens and brightens as a factor on every colour', () => {
+    expect(brightnessFilter(0.7, BRIGHTNESS_RANGE)).toBe('brightness(0.70)');
+    expect(brightnessFilter(1.15, BRIGHTNESS_RANGE)).toBe('brightness(1.15)');
+  });
+
+  it('keeps to the 70–130% range', () => {
+    expect(brightnessFilter(0.2, BRIGHTNESS_RANGE)).toBe('brightness(0.70)');
+    expect(brightnessFilter(2, BRIGHTNESS_RANGE)).toBe('brightness(1.30)');
   });
 });

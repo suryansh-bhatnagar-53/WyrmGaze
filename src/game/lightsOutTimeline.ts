@@ -64,3 +64,31 @@ export const MAX_PAN = 0.7;
 export function drakeStepPan(hunterX: number, heroX: number): number {
   return clamp((hunterX - heroX) / PAN_FULL_TILES, -1, 1) * MAX_PAN;
 }
+
+/**
+ * Visual sound cues (Options → Accessibility, D11): each heard step also shows a soft mark at the edge
+ * of the torch light, pointing to the hunter. Same rule as the sound (the nearest 2 within 10 BFS
+ * steps; render/lightsOutView.ts), as bright as the step is loud, fading out after the step.
+ */
+/** How far from the hero the mark sits, in pixels: just inside where hunters are still fully drawn (69 px). */
+export const CUE_DISTANCE_PX = 60;
+export const CUE_FADE_TICKS = msToTicks(600);
+
+/** Where a hunter's mark goes, and the angle it points (radians, 0 = right); null when they share a spot. */
+export function soundCuePlace(
+  hero: { readonly x: number; readonly y: number },
+  hunter: { readonly x: number; readonly y: number },
+): { readonly x: number; readonly y: number; readonly angle: number } | null {
+  const dx = hunter.x - hero.x;
+  const dy = hunter.y - hero.y;
+  const length = Math.hypot(dx, dy);
+  if (length === 0) return null;
+  return { x: hero.x + (dx / length) * CUE_DISTANCE_PX, y: hero.y + (dy / length) * CUE_DISTANCE_PX, angle: Math.atan2(dy, dx) };
+}
+
+/** A mark's strength, 0 to 1: the step's volume as a share of the loudest, fading over 0.6 s after the step. */
+export function soundCueAlpha(volume: number, ticksSinceStep: number): number {
+  if (ticksSinceStep < 0) return 0;
+  const fade = Math.max(0, 1 - ticksSinceStep / CUE_FADE_TICKS);
+  return clamp(volume / LOUDEST_STEP, 0, 1) * fade;
+}

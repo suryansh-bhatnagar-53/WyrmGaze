@@ -112,8 +112,13 @@ describe('the shipped files (what the build copies into dist/)', () => {
     expect(shipped.filter((file) => file.endsWith('.preview.png'))).toEqual([]);
     expect(shipped).not.toContain('assets/logo/suryabit_logo.png');
     expect(shipped).not.toContain('assets/hud/wyrm_eyes_emissive.png');
-    // The UI kit (phase 4), the particles (phase 6) and the slider's tick (phase 4).
-    expect(shipped.filter((file) => file.startsWith('assets/ui/') || file.includes('/particles') || file.includes('ui_slider_tick'))).toEqual([]);
+    // The particles (phase 6).
+    expect(shipped.filter((file) => file.includes('/particles'))).toEqual([]);
+  });
+
+  it("include the UI kit (both layers, one JSON) and the slider's tick (Options, phase 4)", () => {
+    for (const file of ['assets/ui/kit.png', 'assets/ui/kit_emissive.png', 'assets/ui/kit.json']) expect(shipped).toContain(file);
+    expect(shipped.filter((file) => file.includes('ui_slider_tick')).length).toBeGreaterThan(0);
   });
 
   it('include the logo, its sting, the title screen (video included) and the title theme', () => {
@@ -158,9 +163,9 @@ describe('the first load (BootScene, before "Press any key")', () => {
     return file.endsWith('.png') ? bytes.length : gzippedSize(bytes);
   }
 
-  // About 36 KB: the atlases and the sound list about 12 KB, pack v1.8's fonts about 14 KB, the logo
-  // about 9 KB (phase 3). The budget is 600 KB with the code (section 10 of CLAUDE.md); 45 KB (D16)
-  // keeps big files out by mistake.
+  // About 37 KB: the atlases and the sound list about 13 KB (the UI kit about 1 KB since phase 4),
+  // pack v1.8's fonts about 14 KB, the logo about 9 KB (phase 3). The budget is 600 KB with the code
+  // (section 10 of CLAUDE.md); 45 KB (D16) keeps big files out by mistake.
   it('stays small: at most 45 KB over the wire besides the code', () => {
     const bytes = bootFiles().reduce((sum, file) => sum + wireBytes(file), 0);
     expect(bytes).toBeLessThanOrEqual(45_000);

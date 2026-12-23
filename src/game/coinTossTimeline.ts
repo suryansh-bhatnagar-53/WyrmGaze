@@ -26,6 +26,12 @@ export const FALL_MS = 360;
 export const FLIP_AT_MS = STARE_MS;
 export const SPIN_FROM_MS = FLIP_AT_MS + RISE_MS;
 export const LAND_AT_MS = FLIP_AT_MS + HALF_TURNS * HALF_TURN_MS;
+/**
+ * With Reduce flashes on (D9), the same spin in 7 slower half turns: a sigil every 370 ms, so at
+ * most 3 a second (MAX_FACE_CHANGES_PER_SECOND in comfort.ts), and the coin still lands on time.
+ */
+export const REDUCED_HALF_TURNS = 7;
+export const REDUCED_SPIN_FRAME_MS = (HALF_TURNS * HALF_TURN_MS) / (REDUCED_HALF_TURNS * 6);
 export const FALL_FROM_MS = LAND_AT_MS - FALL_MS;
 export const HEARTBEAT_STOP_MS = LAND_AT_MS + 300;
 /** The stare is over: one blink, `half`, `shut`, `half` (ASSETS.md), 50 ms each. */
@@ -79,14 +85,16 @@ export interface CoinPose {
 /** One half turn, counted back from a face: k = 0 is the face, then 1–5 frames before it. */
 const TURN = ['face', 'edge0', 'edge1', 'edge2', 'edge1', 'edge0'] as const;
 
-export function coinPose(ms: number, result: FinalTrialMode): CoinPose {
+/** Where the coin is at `ms` and which frame it shows; `reduceFlashes` slows the spin (D9). */
+export function coinPose(ms: number, result: FinalTrialMode, reduceFlashes = false): CoinPose {
   const landedSide = sideFor(result);
   if (ms < FLIP_AT_MS) return { visible: false, x: 0, y: COIN_START_Y, frame: landedSide, landed: false };
   if (ms >= LAND_AT_MS) return { visible: true, x: 0, y: COIN_REST_Y, frame: landedSide, landed: true };
 
   // The spin, counted back from the landing so it always ends on the result: k frames before it.
   // Each half turn of 6 frames ends on a face, the result and the other sigil in turn.
-  const k = Math.ceil((LAND_AT_MS - ms) / SPIN_FRAME_MS);
+  const frameMs = reduceFlashes ? REDUCED_SPIN_FRAME_MS : SPIN_FRAME_MS;
+  const k = Math.ceil((LAND_AT_MS - ms) / frameMs);
   const face = Math.floor(k / 6) % 2 === 0 ? landedSide : otherSide(landedSide);
   const turn = TURN[k % 6] ?? 'face';
   return { visible: true, x: coinX(ms), y: coinY(ms), frame: turn === 'face' ? face : turn, landed: false };

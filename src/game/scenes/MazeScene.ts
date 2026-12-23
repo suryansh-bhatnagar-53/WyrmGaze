@@ -27,6 +27,7 @@ import { onAction } from '../input/actions';
 import { createDebugReadout, onDebugKey, showDebugHint, showFrameTime } from '../input/debugKeys';
 import { createMovementInput, type MovementInput } from '../input/movementInput';
 import { createActorView, type ActorView } from '../render/actorView';
+import { flashCamera, shakeCamera } from '../render/cameraEffects';
 import { createLavaView, type LavaView } from '../render/lavaView';
 import type { Rgb } from '../render/light';
 import { MAZE_BLOOM, createLitMaze, type DarkMode, type LitMaze } from '../render/mazeLighting';
@@ -307,7 +308,7 @@ export class MazeScene extends Phaser.Scene {
           break;
         case 'heartLost':
           playSfx(this, SFX.heartLost);
-          this.cameras.main.shake(150, 0.01);
+          shakeCamera(this, 150, 0.01);
           // Back at the entry (unless that was the last heart, or the respawn found only lava).
           if (event.heartsLeft > 0) {
             this.time.delayedCall(RESPAWN_SOUND_DELAY_MS, () => {
@@ -317,17 +318,17 @@ export class MazeScene extends Phaser.Scene {
           break;
         case 'cleared':
           playSfx(this, SFX.mazeClear);
-          this.cameras.main.flash(250, 255, 255, 255);
+          flashCamera(this, 250, 0xffffff);
           this.finish(() => this.clearMaze(this.sim.hero.steps));
           break;
         case 'burned':
           playSfx(this, SFX.deathLava);
-          this.cameras.main.flash(400, 255, 120, 30);
+          flashCamera(this, 400, 0xff781e);
           this.finish(() => this.endRun('burned'));
           break;
         case 'caught':
           // The last heart's sound has just played (heartLost comes first).
-          this.cameras.main.flash(400, 200, 30, 50);
+          flashCamera(this, 400, 0xc81e32);
           this.finish(() => this.endRun('caught'));
           break;
       }
@@ -341,7 +342,7 @@ export class MazeScene extends Phaser.Scene {
     this.assets.music.setRate(PANIC_MUSIC_RATE);
     this.assets.ambience.setLevel(PANIC_AMBIENCE_LEVEL);
     this.lavaLoop = startLoop(this, SFX.lavaFlow);
-    this.cameras.main.shake(300, 0.004);
+    shakeCamera(this, 300, 0.004);
     const grid = this.sim.maze.grid;
     const vents: Point[] = [];
     this.sim.lava.tiles.forEach((isLava, index) => {

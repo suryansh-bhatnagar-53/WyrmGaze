@@ -7,7 +7,9 @@ import { STARTING_HEARTS } from '../../core/tuning';
 import { ATLASES } from '../assets/manifest';
 import { isMuted } from '../audio/mute';
 import { COLORS, GAME_WIDTH, HUD_HEIGHT } from '../display';
-import { HUD_COLUMNS, HUD_ROW_Y } from '../hudLayout';
+import { HUD_COLUMNS, HUD_ROW_Y, hudMuteLabel } from '../hudLayout';
+import { currentBindings } from '../input/actions';
+import { keyHint } from '../input/bindings';
 import { studyReadout } from '../lavaRushTimeline';
 import { createWyrmEyes, type WyrmEyes } from '../render/wyrmEyes';
 import { SceneKey } from '../sceneKeys';
@@ -43,6 +45,7 @@ export class HudScene extends Phaser.Scene {
   private huntersLabel!: Phaser.GameObjects.BitmapText;
   private stepsLabel!: Phaser.GameObjects.BitmapText;
   private timeLabel!: Phaser.GameObjects.BitmapText;
+  private muteLabel!: Phaser.GameObjects.BitmapText;
 
   constructor() {
     super(SceneKey.Hud);
@@ -76,20 +79,7 @@ export class HudScene extends Phaser.Scene {
     this.huntersLabel = addText(this, counts.x, top, '');
     this.stepsLabel = addText(this, counts.x, bottom, '');
     this.timeLabel = addText(this, time.x, top, '');
-    const muteLabel = addText(this, time.x, bottom, '', 'ui', COLORS.dimText);
-
-    // Muting is global (the game's sound manager), so the HUD listens for it.
-    // The event carries the new value; see audio/mute.ts for why we don't
-    // read this.sound.mute here.
-    const showMute = (muted: boolean): void => {
-      muteLabel.setText(muted ? 'M: MUTED' : 'M: SOUND ON');
-    };
-    showMute(isMuted());
-    const onGlobalMute = (_manager: Phaser.Sound.BaseSoundManager, muted: boolean): void => showMute(muted);
-    this.sound.on(Phaser.Sound.Events.GLOBAL_MUTE, onGlobalMute);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.sound.off(Phaser.Sound.Events.GLOBAL_MUTE, onGlobalMute);
-    });
+    this.muteLabel = addText(this, time.x, bottom, '', 'ui', COLORS.dimText);
 
     this.refresh();
   }
@@ -129,6 +119,10 @@ export class HudScene extends Phaser.Scene {
     // In The Gaze the eyes also shut, half open (the warning) and open wide.
     const gaze = this.trial?.kind === 'the-gaze' ? this.trial.rules.phase : null;
     this.eyes.show(drawnPosition(sim.hero).x, sim.maze.grid.width, gaze);
+
+    // The mute state, read from the save (see audio/mute.ts for why not this.sound.mute), with the
+    // mute key as it is now: Options, opened from the pause menu, can change either.
+    setTextIfChanged(this.muteLabel, hudMuteLabel(keyHint(currentBindings(), 'mute'), isMuted()));
   }
 }
 

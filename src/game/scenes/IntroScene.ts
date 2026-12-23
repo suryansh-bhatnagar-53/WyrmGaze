@@ -3,7 +3,8 @@ import { currentMazeId, type RunState } from '../../core/run';
 import { markIntroSeen } from '../../core/save';
 import { playedMaze } from '../content';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../display';
-import { createHeldCheck } from '../input/actions';
+import { createHeldCheck, currentBindings } from '../input/actions';
+import { keyHint } from '../input/bindings';
 import { newRun } from '../runSetup';
 import { SceneKey } from '../sceneKeys';
 import { saves } from '../storage/saveStore';
@@ -51,10 +52,10 @@ export class IntroScene extends Phaser.Scene {
     addText(this, centerX, GAME_HEIGHT / 2 - 10, 'INTRO VIDEO', 'heading', COLORS.crimsonText).setOrigin(0.5);
     addText(this, centerX, GAME_HEIGHT / 2 + 14, '(placeholder: the video arrives in Milestone 5)', 'ui', COLORS.dimText).setOrigin(0.5);
 
-    // "Hold Space to skip" with a bar that fills while Space is held.
+    // "Hold Space to skip" (or the skip key in use) with a bar that fills while it is held.
     const barX = GAME_WIDTH - SKIP_BAR_WIDTH - 12;
     const barY = GAME_HEIGHT - 12;
-    addText(this, barX - 6, barY, 'Hold Space to skip', 'ui', COLORS.dimText).setOrigin(1, 0.5);
+    addText(this, barX - 6, barY, `Hold ${keyHint(currentBindings(), 'skip')} to skip`, 'ui', COLORS.dimText).setOrigin(1, 0.5);
     this.add.rectangle(barX, barY, SKIP_BAR_WIDTH, 4, COLORS.panel).setOrigin(0, 0.5);
     this.skipFill = this.add.rectangle(barX, barY, SKIP_BAR_WIDTH, 4, COLORS.crimson).setOrigin(0, 0.5);
     this.skipFill.scaleX = 0;

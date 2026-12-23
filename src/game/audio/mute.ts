@@ -14,8 +14,8 @@ export function isMuted(): boolean {
 }
 
 /**
- * Lets the M key toggle mute on this scene. Muting is game-wide: AssetScene applies the setting to
- * Phaser's sound manager, which then emits GLOBAL_MUTE with the new value (the HUD listens for it).
+ * Lets the mute key (M unless rebound) toggle mute on this scene. Muting is game-wide: AssetScene
+ * applies the setting to Phaser's sound manager; the HUD reads the setting every frame.
  */
 export function enableMuteKey(scene: Phaser.Scene): void {
   onAction(scene, 'mute', () => saves().updateSettings({ muted: !isMuted() }));

@@ -43,6 +43,11 @@ export const TITLE_MENU_LABELS = {
 /** Under the title menu (Wyrm 6). */
 export const TITLE_HINT = 'Arrows/WASD + Enter, or click';
 
+/** The title's hint with the menu keys in use (input/bindings.ts menuMoveHint: "Arrows/WASD" by default). */
+export function titleHint(moveHint: string): string {
+  return `${moveHint} + Enter, or click`;
+}
+
 /** Shown in the hint's place when Continue is picked after Chapter 1 is finished. */
 export const CHAPTER_2_COMING = 'Chapter 2 is coming.';
 
@@ -51,12 +56,17 @@ export const NEW_GAME_QUESTION = ['Start a new game?', 'This replaces your saved
 export const NEW_GAME_ANSWERS = { keep: 'No, keep it', replace: 'Yes, start again' } as const;
 
 /**
- * The Thanks screen (Exit). The credits a licence or the pack asks for: the fonts' authors and
+ * The credits, on the Thanks screen (Exit) and on the Options' Credits page: who made the game
+ * (Suryansh's line, 2026-12-23), and what a licence or the pack asks for: the fonts' authors and
  * licence (ASSETS.md, "Title screen" and "Fonts"). New Rocker is in the title's wordmark, Cinzel in
  * the wordmark's subtitle and the game's heading and menu fonts.
  */
 export const THANKS_TITLE = 'THANKS FOR PLAYING';
-export const THANKS_LINES = ['WyrmGaze: Rise of the Slayer', 'A student project by SURYABIT GAMES'] as const;
+export const GAME_NAME_LINE = 'WyrmGaze: Rise of the Slayer';
+export const MADE_BY_LINE = 'Made by Suryansh Bhatnagar';
+export const STUDIO_LINE = 'A student project by SURYABIT GAMES';
+/** Under the Thanks screen's title: the game (highlighted), its maker, the studio. */
+export const THANKS_LINES = [GAME_NAME_LINE, MADE_BY_LINE, STUDIO_LINE] as const;
 export const CREDITS_HEADING = 'FONTS';
 export const CREDITS_LINES = [
   'Cinzel, by The Cinzel Project Authors',

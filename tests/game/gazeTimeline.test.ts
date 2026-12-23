@@ -21,7 +21,7 @@ import {
 const TIMING = gazeTiming({ firstWarningMs: 7000, warningMs: 1000, openMs: 2000, cycleMs: 10000 });
 
 /** The edge's strength on every tick from 1 to `ticks`, the gaze's state stepped as the sim would. */
-function edgeOverTime(ticks: number, spotAt: number | null = null): number[] {
+function edgeOverTime(ticks: number, spotAt: number | null = null, reduceFlashes = false): number[] {
   const gaze: TheGaze = createTheGaze(TIMING);
   // No hatchlings: the edge doesn't depend on them (onTick looks for who has bowed).
   const sim = { elapsedTicks: 0, hunters: [] } as unknown as Parameters<NonNullable<TheGaze['onTick']>>[0];
@@ -30,7 +30,7 @@ function edgeOverTime(ticks: number, spotAt: number | null = null): number[] {
     sim.elapsedTicks = t;
     gaze.onTick?.(sim, []);
     if (t === spotAt) gaze.spottedTick = t;
-    alphas.push(gazeEdgeAlpha(gaze, t));
+    alphas.push(gazeEdgeAlpha(gaze, t, reduceFlashes));
   }
   return alphas;
 }
@@ -63,6 +63,14 @@ describe('the red edge', () => {
     for (let i = 1; i < alphas.length; i++) {
       expect(Math.abs((alphas[i] ?? 0) - (alphas[i - 1] ?? 0)), `tick ${i + 1}`).toBeLessThanOrEqual(0.04);
     }
+  });
+
+  it('with Reduce flashes, has no swell when the hero is seen: never above the open edge (D9)', () => {
+    const reduced = edgeOverTime(1300, 500, true);
+    expect(Math.max(...reduced)).toBeCloseTo(OPEN_EDGE_ALPHA);
+    // Otherwise the same edge: it still shows when the eyes are open.
+    const normalNoSighting = edgeOverTime(1300);
+    reduced.forEach((alpha, i) => expect(alpha, `tick ${i + 1}`).toBeCloseTo(normalNoSighting[i] ?? 0));
   });
 
   it('pulses only after a sighting', () => {

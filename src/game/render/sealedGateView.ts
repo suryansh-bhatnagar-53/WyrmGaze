@@ -4,7 +4,9 @@ import type { MazeSim, SimEvent } from '../../core/mazeSim';
 import { currentTile } from '../../core/mover';
 import type { SealedGate } from '../../core/trials/sealedGate';
 import { ATLASES, SFX, TRIAL_FRAMES, UNSEAL_FPS } from '../assets/manifest';
+import { REDUCED_GLOW } from '../comfort';
 import { TILE_SIZE } from '../display';
+import { saves } from '../storage/saveStore';
 import { spriteTint, type Rgb } from './light';
 import type { LitMaze } from './mazeLighting';
 import { SOFT_GLOW_KEY, burstRing, makeSoftGlowTexture } from './trialArt';
@@ -84,7 +86,7 @@ export function createSealedGateView(
           rune?.sprite.body.setVisible(false);
           rune?.sprite.glow.setVisible(false);
           const centre = tileCenter(layout, event.at);
-          burstRing(scene, centre.x, centre.y, 2 * TILE_SIZE, RUNE_COLOR);
+          burstRing(scene, centre.x, centre.y, 2 * TILE_SIZE, RUNE_COLOR, 0, glowStrength());
           play(SFX.runePickup);
         } else if (event.type === 'gateUnsealed') {
           sealed = false;
@@ -123,12 +125,17 @@ export function createSealedGateView(
       }
       if (seal.body.frame.name !== frame) {
         seal.body.setFrame(frame);
-        seal.glow.setFrame(frame);
+        seal.glow.setFrame(frame).setAlpha(glowStrength());
       }
-      sealGlow.setAlpha(0.5 * (1 - index / TRIAL_FRAMES.unseal.length));
+      sealGlow.setAlpha(0.5 * (1 - index / TRIAL_FRAMES.unseal.length) * glowStrength());
       placeLitSprite(seal, exitCentre.x, exitCentre.y, lightOn(exit));
     },
   };
+}
+
+/** The seal breaking and a rune's ring at half strength with Reduce flashes on (D9). */
+function glowStrength(): number {
+  return saves().settings.reduceFlashes ? REDUCED_GLOW : 1;
 }
 
 /** A sprites/trial frame and its glowing pixels (ADD), centred on `at`. */

@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import { ATLASES, AUDIO_LIST_FILE, AUDIO_LIST_KEY, FONTS, LOGO_ATLAS } from '../assets/manifest';
-import { GAME_HEIGHT, GAME_WIDTH } from '../display';
+import { fullScreenAvailable, GAME_HEIGHT, GAME_WIDTH } from '../display';
 import { SceneKey } from '../sceneKeys';
+import { saves } from '../storage/saveStore';
 import { addMissingFonts } from '../ui/fallbackFont';
 import { addText } from '../ui/text';
 
@@ -55,6 +56,9 @@ export class BootScene extends Phaser.Scene {
     // A key and a click in the same frame must not start the logo twice.
     if (this.leaving) return;
     this.leaving = true;
+    // Full screen saved as on: asked for again now, because a browser only allows it after a key
+    // press or a click (Options → Display; Milestone 5, D13).
+    if (saves().settings.fullScreen && fullScreenAvailable(this.game) && !this.scale.isFullscreen) this.scale.startFullscreen();
     // After the key press, so sound decoded in the background can play at once.
     if (!this.scene.isActive(SceneKey.Asset)) this.scene.launch(SceneKey.Asset);
     this.scene.start(SceneKey.Logo);

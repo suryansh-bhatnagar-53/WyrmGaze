@@ -59,7 +59,14 @@ It succeeds if a player finishes a run and immediately wants another.
 - Version-matched docs ship with the package: `node_modules/phaser/skills/<topic>/SKILL.md`
   (scenes, scale-and-responsive, input-keyboard-mouse-touch, v3-to-v4-migration, ...). Check them
   before using an API from memory; much v3 advice is wrong for v4.
-- Scene methods (`start`, `launch`, `pause`, `stop`) are **queued** until the next game step.
+- Scene methods (`start`, `launch`, `pause`, `resume`, `stop`) are **queued** until the next game
+  step, but **keys are handled inside the browser's key event** (each event, not once a frame), and
+  a paused scene ignores keys. So a key pressed between `this.scene.resume()` and the next step was
+  lost. `this.scene.manager.resume(key)` resumes at once (`OptionsScene.close()`).
+- `this.input.keyboard.enabled` is set only once, when the scene first boots: a scene that sets it to
+  false and is started again stays deaf to keys. (`this.input.enabled`, the pointer's, is set to
+  true at every start.)
+- **NineSlice** (`this.add.nineslice`) is WebGL-only: `ui/kit.ts` draws a plain rectangle on Canvas.
 - `init()` runs on every start; the constructor runs once. Reset per-run state in `init()`.
 - Listeners on `this.events`, `this.game.events`, `this.scale`, `this.sound` or another scene's
   events **outlive the scene**: remove them on `Phaser.Scenes.Events.SHUTDOWN`.
@@ -146,7 +153,8 @@ npm run preview      serve dist/ locally
    trial plays exactly as before the hooks (`tests/core/noTrial.test.ts`).
 7. **Input goes through actions** (`move`, `confirm`, `back`, `pause`, `replay`, `mute`, `skip`),
    so touch controls and key rebinding can be added later. In code, `move` is four actions
-   (`moveUp`, `moveDown`, `moveLeft`, `moveRight`): see `src/game/input/actions.ts`.
+   (`moveUp`, `moveDown`, `moveLeft`, `moveRight`): see `src/game/input/actions.ts`. (Key
+   rebinding is built since Milestone 5, phase 4: `src/game/input/bindings.ts`.)
 8. **Small platform adapters** for saving, exiting and unlocking audio, because the game will later
    be wrapped as an Android APK.
 
@@ -172,12 +180,13 @@ public/assets/                the asset pack: GENERATED OUTPUT, never hand-edite
   demos/                      the same four layers for the cards' 15 × 7 demo mazes (240 × 112), from the same
                               script: render_mazes.py src/data/demos public/assets/demos (previews git-ignored)
   audio/                      audio.json + music, ambience, effects (.ogg + .mp3); the title theme (`title`:
-                              music/0_title) and v1.8's logo_sting play since phase 3; ui_slider_tick isn't
-                              loaded until phase 4 uses it
+                              music/0_title) and v1.8's logo_sting play since phase 3, and v1.8's
+                              ui_slider_tick (one per Options slider step) since phase 4
   fonts/                      pack v1.8's bitmap fonts: ui, ui_outline (Wyrm 6), heading, menu (Cinzel Bold), each
                               .png + .xml (what Phaser reads; shipped) + .fnt (BMFont text; not shipped);
                               OFL-Cinzel.txt (shipped with them, never loaded)
-  ui/                         pack v1.8's UI kit (kit.png + .json + _emissive): not used until phase 4, not shipped
+  ui/                         pack v1.8's UI kit (kit.png + .json + _emissive): the Options overlay's panel, slider,
+                              toggles, arrows, key caps and flame cursor since phase 4; loaded in Boot, shipped
   sprites/particles*          pack v1.8's particles: not used until phase 6, not shipped
   ladder/                     the ladder between mazes: shaft strip and bottom piece, hero climb frames (+ glow),
                               torch flames, ladder.json (every number of the scene)
@@ -254,8 +263,18 @@ src/
     environments.json         the 8 caves (audioKey = the cave's key in audio.json; palette = placeholder fallback)
     challenges.json           the 3 MVP challenges and their numbers (params)
   game/                       drawing, sound, input
-    display.ts                480×270, TILE_SIZE, HUD_HEIGHT, PLAY_AREA, placeholder COLORS, keepPixelPerfectZoom()
-    pixelZoom.ts              pixelPerfectZoom(): zoom in whole device pixels (no Phaser, unit-tested)
+    display.ts                480×270, TILE_SIZE, HUD_HEIGHT, PLAY_AREA, placeholder COLORS; keepDisplaySettings() (the
+                              zoom on every resize, Sharp or Fill; the brightness filter on the canvas; leaving full
+                              screen is saved), setFullScreen(), fullScreenAvailable(), currentPixelZoom()
+    pixelZoom.ts              pixelPerfectZoom(): zoom in whole device pixels; fillZoom() (Fill: the largest zoom that
+                              fits, never below Sharp's); brightnessFilter() (the CSS filter); no Phaser, unit-tested
+    optionsRows.ts            the Options pages as data: OPTION_SECTIONS, OPTION_ROWS (sliders, toggles, choices, key
+                              rows, buttons), OPTIONS_LAYOUT, slider steps, choices, the help line, the messages and
+                              the Credits page's lines (no Phaser, unit-tested)
+    comfort.ts                the comfort settings' rules: Reduce flashes' numbers (a 30% wash over 0.5 s, the coin's
+                              3 sigils a second, glows at half), effectsAudible(), soundCuesOn() (no Phaser, tested)
+    typewriter.ts             text speed as data: CHARS_PER_SECOND, charsShown(), typedLines(), typingMs() (no Phaser,
+                              unit-tested)
     sceneKeys.ts              every scene name as a constant
     content.ts                every maze in data/mazes/ (import.meta.glob); mazeById(), mazePool(), caveFor(),
                               allMazes(), allEnemyTypes(), allEnvironments(), mazeAssetInfoFor(), allChallenges(),
@@ -281,7 +300,8 @@ src/
     runReport.ts              the end-screen table, steps vs par: reportRows() (cells), REPORT_COLUMNS (widths in
                               pixels, left/right), because the font isn't monospace (no Phaser, unit-tested)
     hudLayout.ts              where the HUD's labels go (HUD_ROW_Y, HUD_COLUMNS), so the font tests can check
-                              each label fits its slot (no Phaser)
+                              each label fits its slot; hudMuteLabel() ("M: SOUND ON", with the mute key in use); no
+                              Phaser
     ladderTimeline.ts         the ladder between mazes: readLadderSpec() (ladder.json) and the scene's whole
                               timeline as one pure function, ladderMoment() (no Phaser, unit-tested; section 10)
     lavaRushTimeline.ts       Lava Rush on screen, from the sim's clock: beamStrength(), beamAppearsOn(), ventGlow(),
@@ -292,7 +312,8 @@ src/
                               bowFrame() (`bow0` then `bow1` as it bows, `bow0` for a moment as it rises;
                               BOW_DOWN_MS, RISE_MS); no Phaser, unit-tested
     lightsOutTimeline.ts      Lights Out: lightsOutDarkness() (the fade), hunterVisibility(), drakeStepVolume(),
-                              drakeStepPan() (no Phaser, unit-tested)
+                              drakeStepPan(); the visual sound cues: soundCuePlace(), soundCueAlpha() (no Phaser,
+                              unit-tested)
     judgementTimeline.ts      the Judgement screen as data: markerStops(), MOOD_ZONES, moodPosition(),
                               judgementReveal() (when each chip and the outcome show); no Phaser, unit-tested
     coinTossTimeline.ts       the coin toss as data: COIN_CUES (the sounds' order), coinPose() (where the coin is,
@@ -302,8 +323,9 @@ src/
     cardDemos.ts              the cards' looping demos: CARD_DEMOS (maze, seed, drakes, script), startDemo(),
                               demoTick(), demoOver(); the real rules and the autopilot; no Phaser, unit-tested
     screenText.ts             the boot screens' words: the disclaimer (Suryansh's text, pre-broken into lines), the
-                              title menu's labels and hint, the New Game question, "Chapter 2 is coming.", the
-                              Thanks screen and the credits (no Phaser, unit-tested)
+                              title menu's labels and hint (titleHint(): the move keys in use), the New Game
+                              question, "Chapter 2 is coming.", the Thanks screen (with "Made by Suryansh
+                              Bhatnagar") and the credits (no Phaser, unit-tested)
     logoTimeline.ts           the logo as data: logoMoment() (flicker frame and fade at a time), readFrameDurations()
                               (the atlas JSON's meta); no Phaser, unit-tested
     titleScreen.ts            the title's rules: readTitleSpec() (title.json), TITLE_MENU_LAYOUT, eyeFrame() (the
@@ -313,7 +335,12 @@ src/
                               LadderScene draws ladderMoment(); AssetScene (invisible, launched by Boot, runs
                               all game): loading, music, ambience; CardDemoScene (beside a card, like the HUD
                               beside a maze): runs and draws a card's demo in the card's box
-    input/actions.ts          action -> key bindings; onAction(), onActionHold(), createHeldCheck()
+    input/bindings.ts         which keys do what and the rules for changing them (D12): DEFAULT_BINDINGS, FIXED_KEYS
+                              (Enter, Esc), BINDING_ROWS (the Controls page), assignKey() (a key in use swaps),
+                              clearKey(), bindingsFromSave() (a broken save gives the defaults), keyLabel(), keyHint(),
+                              menuMoveHint() (no Phaser, unit-tested)
+    input/actions.ts          looks the bindings up at every key press (currentBindings(), from the save);
+                              isActionKey(), onAction(), onActionHold(), createHeldCheck(), keyNameFor()
     input/movementInput.ts    key events -> one MoveInput per tick (presses + held keys, newest first)
     input/debugKeys.ts        dev-only keys, the dev readout, the frame-time readout and the end-screen line
                               with C to copy (section 8)
@@ -334,6 +361,8 @@ src/
     render/wyrmEyes.ts        createWyrmEyes(): the Wyrm's eyes looking towards the hero, The Gaze's shut / half /
                               wide frames; the HUD's (2×) and The Gaze demo's (1×)
     render/trialArt.ts        what the trials still draw in code (soft glows, rings); TRIAL_OVERLAY_DEPTH
+    render/cameraEffects.ts   shakeCamera() and flashCamera(): every shake and flash goes through them, so Reduce
+                              screen shake (none) and Reduce flashes (a soft 30% wash) apply everywhere
     render/lavaRushView.ts    Lava Rush: the beam over the exit and the vents' glow (drawn in code), the big
                               5-4-3-2-1 digits and their ticks
     render/sealedGateView.ts  Sealed Gate: the rune stones (1 px bob) and the seal over the exit, lit like the actors
@@ -342,13 +371,14 @@ src/
                               bow frames (the eyes: wyrmEyes.ts)
     render/lightsOutView.ts   Lights Out: darkens the lit maze, the drakes' steps; a fallback darkness without
                               the shader
-    audio/mute.ts             M toggles the saved `muted` setting (read from the save: Phaser's getter lags)
+    audio/mute.ts             the mute key (M by default) toggles the saved `muted` setting (read from the save:
+                              Phaser's getter lags)
     audio/mix.ts              the mix's levels (music 0.6, ambience 0.4, effects 0.8, footsteps 0.5) and mixFor():
                               the player's sliders as shares of them, master as the global volume (no Phaser, tested)
     audio/applyAudio.ts       puts the volume settings into effect (master, mute, the two channels); AssetScene calls
                               it at start and after every change to the save
     audio/sfx.ts              playSfx(), playStep(), playLavaSpread(), startLoop(), effectVolume(): effects at their
-                              volume × the effects slider
+                              volume × the effects slider; refreshLoopVolumes(): playing loops follow the slider live
     audio/music.ts            LoopChannel: one looping track at a time with the fade rule (music, ambience); setVolume()
     ui/text.ts                addText() in one of the four bitmap fonts (ui, outline, heading, menu: section 10,
                               "Fonts"), setTextColor() (a tint: white glyphs)
@@ -357,9 +387,14 @@ src/
     ui/fontMetrics.ts         readFontMetrics() (BMFont XML: line height, advances, kerning) and textWidth(), for the
                               tests that check lines fit in the real fonts (pack v1.8); no Phaser
     ui/placeholder.ts         drawPlaceholder(), drawDimLayer()
+    ui/kit.ts                 kitBox() (the UI kit's nine-slice panel and key cap; a plain rectangle on Canvas),
+                              createFlameCursor() (the kit's two-frame flame with its glow)
+    ui/typewriter.ts          typeTexts(): the Wyrm's lines appear at the text speed (Verdict, Judgement, cards, the
+                              Options sample); finish() shows the rest (Enter)
     ui/menu.ts                createTextButton(), createMenu() (keyboard + mouse, with UI sounds; `isActive` lets
-                              two menus share a screen, as on the title); onConfirm(), onBack(): the confirm /
-                              back actions with their sounds
+                              two menus share a screen, as on the title; `enabled` may be a function, read again
+                              when the screen resumes); onConfirm(), onBack(): the confirm / back actions with
+                              their sounds
     ui/card.ts                createCard(): the challenge / Lava Rush card (title, the Wyrm's words, rule line, the
                               demo's box, Replay, Ready); launches CardDemoScene, stops it when the card closes
     ui/reportTable.ts         drawReportTable(): runReport.ts's rows, centred, each cell at its column's x, header
@@ -393,7 +428,12 @@ tests/game/                   unit tests for pure game/ helpers (only files with
                               parser), core/readout.ts and src/data, and fails on a character a font lacks;
                               screenText.test.ts pins the disclaimer and checks the boot screens' lines fit;
                               logoTimeline.test.ts and titleScreen.test.ts the logo's timing, the eye frames, the
-                              blink and the menu's states
+                              blink and the menu's states; bindings.test.ts the key rules (assign, swap, the fixed
+                              keys, saving, labels); optionsRows.test.ts every setting's row, the slider steps and
+                              every label, control, message and help line fitting the page (with the longest key
+                              names Phaser has: phaserKeys.ts reads them from Phaser's KeyCodes.js, not a test);
+                              comfort.test.ts and typewriter.test.ts the comfort and text speed rules; the reduced
+                              coin, red edge and beam in their timelines' tests
 tools/                        maze text -> JSON converter; art/ and audio/: the Python pipeline (from the pack);
                               art/render_open_layouts.py is the repo's own (not the pack's): it renders open layouts
                               with render_mazes.py unchanged, fed the base grid's pits and prop tiles
@@ -413,7 +453,7 @@ private/                      git-ignored: never committed
 | Ladder | the hero climbs down a torch-lit shaft, lands and fades into the maze, with "MAZE n/6" and the cave's name; also the loading screen (section 10, "The ladder"). Enter or Space skips to the fade once the next maze has loaded | Maze |
 | Maze + Hud | a maze; the HUD is a helper scene drawn on top (architecture rule 4). The run (`core/run.ts`) travels in the scene data from screen to screen | Verdict / Judgement / ChapterComplete / GameOver |
 | Pause (overlay) | Resume (3-2-1 countdown) · Options · Quit to title; Esc resumes; hiding the tab pauses | Maze / Options / Title |
-| Options (overlay) | Audio, Display, Gameplay, Accessibility, Data | back to Title or Pause |
+| Options (overlay) | Audio, Display, Gameplay, Accessibility, Controls, Data, Credits, Back (below, "Options as built"); every change saved and in effect at once | back to Title or Pause |
 | Verdict | after mazes 1–4: the Wyrm's words + the real hunter change after the clamp (the Wyrm taunts instead when the cap or floor stops it) | Ladder, then the next Maze |
 | Judgement | after the Forge: five verdict chips (the Forge's revealed last), the mood bar fills, then laugh / "meh" / coin toss; Enter during the reveal shows it all | ChallengeCard / LavaRushCard / CoinToss |
 | CoinToss | the Wyrm's eyes stare while the coin flies up, spins and lands: eye sigil = challenge, flame sigil = Lava Rush; Enter during the toss lands it at once | a card |
@@ -432,9 +472,42 @@ Sealed Gate, the runes held sit under the hearts; in The Gaze, the eyes shut, ha
 in Lava Rush, the timer's place shows "MOVE WHEN READY 0:15" (in the highlight colour) while the
 hero studies the cave, then the countdown.
 
-**Controls:** arrows or WASD move · Enter confirm · Esc pause / back · R replay a demo · M mute
-(in mazes and on the ladder) · hold Space to skip the intro · Enter or Space skips the ladder once
-the next maze has loaded. The mouse works on every menu.
+**Controls** (the defaults; every one can be changed in Options → Controls, and the hints on screen
+name the keys in use): arrows or WASD move · Enter confirm · Esc pause / back · R replay a demo · M
+mute (in mazes and on the ladder) · hold Space to skip the intro · Enter or Space skips the ladder
+once the next maze has loaded. Enter and Esc always stay the first keys of Confirm and Pause / back,
+so nobody can lock themselves out of the menus. The mouse works on every menu.
+
+**Options as built** (Milestone 5, phase 4; `scenes/OptionsScene.ts`, the pages as data in
+`optionsRows.ts`, drawn with pack v1.8's UI kit). Sections down the left with the flame cursor, the
+open section's rows on the right, a help line at the bottom naming the keys in use. Up/Down choose,
+Enter or Right opens a section, Left/Right change a value, Enter switches or acts, Esc goes back
+(from the sections, Esc or Back closes). The mouse: hover selects, a click on a slider sets it.
+- **Audio:** Master, Music, Effects, Ambience (0–100% in 10% steps, a `ui_slider_tick` per step,
+  heard at once, playing loops included) and Mute.
+- **Display:** Full screen (saved on: asked for again at "Press any key", since a browser only
+  allows it from a key press or click), Brightness 70–130% in 5% steps (a CSS filter on the canvas),
+  Scaling Sharp (whole pixels) or Fill (fills the window, never smaller than Sharp, uneven pixels
+  kept sharp).
+- **Gameplay:** Text speed Instant / Fast / Normal / Slow (80 / 40 / 20 characters a second) for the
+  Wyrm's lines (Verdict, Judgement, cards); Enter shows the rest of a line first. The page types a
+  sample at the chosen speed.
+- **Accessibility:** Reduce screen shake (no shake), Reduce flashes (D9: a 30% wash fading over
+  0.5 s instead of a flash, the coin in 7 slower half turns so at most 3 sigils a second, no swell
+  of The Gaze's red edge, the seal's glow, a rune's ring and the beam's rings at half, the beam capped
+  at its settled strength), Visual sound cues Off / On / Auto (D11, Lights Out: a mark at the edge of
+  the torch light pointing to each heard hunter, as bright as its step is loud; Auto shows them when
+  the effects can't be heard). Samples through the same helpers: switching Reduce screen shake
+  shakes the screen (so nothing happens when it goes on), and switching Reduce flashes on shows the
+  soft wash.
+- **Controls:** two keys per row (Move up, down, left, right, Confirm, Pause / back, Replay demo,
+  Mute, Skip); Enter waits for a key, Backspace empties the slot, Esc cancels. A key used by another
+  row swaps over (that row gets the old key), a row's only key can't be taken, Enter and Esc stay
+  put, and F5, F11, F12, Tab, Print Screen, Caps Lock and Backspace can't be bound. Reset keys to
+  defaults.
+- **Data:** Reset progress (asks first; only from the title, and only with progress to reset). The
+  settings and keys stay (D7).
+- **Credits:** the Thanks screen's lines, "Made by Suryansh Bhatnagar" included.
 
 **Music rule:** one track at a time; the old one fades out over ~0.8 s, then the new one fades in
 over ~1 s. Effects can play over music. Built in `audio/music.ts` (Milestone 3B); ambience follows
@@ -1640,7 +1713,7 @@ Rules settled after the original brief, with the date they were decided:
     `applyAudio.ts`; at 100% the old mix exactly), M saved, and `ui/fontMetrics.ts` with a reminder
     test that fails once pack v1.8's fonts arrive. Small calls: a slider change reaches a playing
     lava loop only at the next maze (Options can only change it from the pause menu; phase 4 can make
-    it live); `startLoop` and the ladder's crackle follow the effects slider.
+    it live: it does since Checkpoint C); `startLoop` and the ladder's crackle follow the effects slider.
   - **Checkpoint A, the fonts (phase 2, asset pack v1.8):** every text is a BitmapText in one of the
     pack's four fonts (section 10, "Fonts"); Boot loads them before "Press any key" (its prompt is
     text). The reminder test is gone; the width tests measure the real fonts (`gameFonts.ts`).
@@ -1666,7 +1739,7 @@ Rules settled after the original brief, with the date they were decided:
       lines. HUD rows moved down 1 px (y 5 and 17) to sit centred with the 6 px capitals.
     - **Seen in the browser pass, not changed:** right after closing Options from the title, a key
       pressed within about 0.3 s was lost once (a later press worked). Not caused by the fonts;
-      to look at when phase 4 rebuilds Options.
+      to look at when phase 4 rebuilds Options. (Fixed at Checkpoint C, below.)
   - Checkpoint A was committed as `9ae69ea` (saves) and `ab47c2d` (fonts); Suryansh's hand test passed.
   - **Checkpoint B (phase 3: the logo, the disclaimer, the title and its menu):** built as section 6.
     - **The disclaimer is Suryansh's final text**, in Wyrm 6's characters only ("Options >
@@ -1718,6 +1791,55 @@ Rules settled after the original brief, with the date they were decided:
       recorded chapter 1 finished; Continue then showed "Chapter 2 is coming."; Exit showed the
       credits. No errors in the console. Not checked: the stand-in before the poster arrives (the dev
       server is too fast to see it).
+  - Checkpoint B was committed as `17be227`; Suryansh's hand test passed.
+  - **Checkpoint C (phase 4: Options):** built as section 6, "Options as built". Suryansh added "Made
+    by Suryansh Bhatnagar" to the Thanks screen and the Options credits (under the game's name).
+    - **The lost key after closing Options (Checkpoint A's note) is fixed.** Cause, reproduced in the
+      browser pane by pressing Esc and Down in the same instant: Options closed with
+      `this.scene.resume()` / `this.scene.stop()`, which wait for the next game step, and the still
+      paused title ignored the Down in between (in a throttled tab the gap is long, hence 0.3 s). Now
+      Options stops listening itself and resumes the screen underneath at once
+      (`this.scene.manager.resume()`); the same test moved the selection as it should. The old
+      `addKey` path in `onAction()`, which could swallow a press whose key Phaser still thought
+      held, is gone too (actions now read ANY_KEY_DOWN and skip the browser's repeats).
+    - **Found in the browser pass and fixed:** (1) the first fix also set
+      `this.input.keyboard.enabled = false`, and Phaser sets that only when a scene first boots, so
+      Options opened a second time took no keys at all; (2) an Enter that came before a redraw could
+      be eaten by the Gameplay page's typing sample after leaving that page (the sample now only
+      takes an Enter while its page is the one on screen).
+    - **Keys are looked up at every press** (`input/actions.ts` reads the save's bindings, cached by
+      the saved object), so a change applies everywhere at once; hints name the keys in use (the
+      title, Options, the HUD's mute label, the card's Replay, the intro's skip).
+    - **Testable as data:** the pages, the slider and choice rules, the help line, the messages and
+      the credits live in `optionsRows.ts` (no Phaser), so `optionsRows.test.ts` checks every label,
+      control, message and help line fits in the real font, also with the longest key names a player
+      can bind (read from Phaser's own KeyCodes.js), and that every setting has exactly one row.
+    - **The reduced coin keeps its path and landing:** only the spin's frame length changes (7 half
+      turns instead of 18 in the same 2.6 s), so the coin lands on the same side at the same moment.
+    - **Small calls (open to change):**
+      - Enter and Esc are the fixed first keys of Confirm and Pause / back, which share one row (Esc
+        does both by default). Unbindable: F5, F11, F12, Tab, Print Screen, Caps Lock, Backspace
+        (Backspace empties a slot while a key is chosen; Esc cancels).
+      - Brightness is a CSS filter on the canvas (the letterbox stays black); Fill is never smaller
+        than Sharp; Reduce screen shake means no shake at all.
+      - The reduced coin uses 7 half turns; the reduced beam is capped at half strength; the cue mark
+        sits 60 px from the hero (inside the torch light) and fades 0.6 s after each step.
+      - Samples: switching Reduce screen shake shakes the screen, switching Reduce flashes on shows
+        the wash; the text speed page types one of the Wyrm's lines.
+      - The HUD's mute label names the key in capitals ("M: SOUND ON").
+      - Reset progress is greyed from the pause menu and with no progress; it asks first.
+      - Text speeds 80 / 40 / 20 characters a second (Normal the default).
+      - On Canvas the kit's nine-slices become plain rectangles (NineSlice is WebGL-only).
+    - **Checked in the browser** (the save backed up and put back afterwards): Esc + Down together
+      moved the title's selection; Options opened again after closing took keys; master 80% set the
+      global volume to 0.8; brightness 110% and Fill changed the canvas at once and again after a
+      reload, before "Press any key"; text speed, Reduce screen shake, Reduce flashes and sound cues
+      saved; Move up → I and Move down → K, then K on Move left swapped ("Move down now uses Left");
+      the menus and the title's hint ("I/Left + Enter, or click") followed; Reset keys put every key
+      back; Reset progress with no progress said so; the Credits page showed the "Made by" line. No
+      errors in the console. Not checked in the browser (the hidden pane runs the game at about 1
+      frame a second): anything inside a maze (the wash, no shake, the reduced coin and edge, the
+      sound cues, a loop following the effects slider), full screen, and the pause menu's Options.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -1732,8 +1854,8 @@ Wyrm's and coin-toss sounds load with the common sounds since Milestone 4, and v
 judgement's and the final trials' own art and sounds (below), and v1.7 The Gaze's bow
 (`sprites/hatchling`, `hatchlings_bow`), so nothing in Milestone 4 is a stand-in any more. v1.8
 brought Milestone 5's bitmap fonts (used since phase 2, below), the UI kit, the particles and two
-sounds (`logo_sting`, used by the logo since phase 3, and `ui_slider_tick`); the kit, the particles
-and the slider tick wait for their phases.
+sounds (`logo_sting`, used by the logo since phase 3, and `ui_slider_tick`); the kit and the slider
+tick are used by Options since phase 4, and the particles wait for phase 6.
 
 **Fonts (pack v1.8, Milestone 5 phase 2; `ui/text.ts`, ASSETS.md "Fonts").** Every text is a Phaser
 BitmapText, drawn at its font's own size so a font pixel is a game pixel:
@@ -1912,8 +2034,8 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
   time-out (music is up to 1.7 MB, and nothing waits for a sound: it just doesn't play).
 - `vite.config.ts` turns off Vite's copy of `public/` and copies only the files the game can load
   (`shippedFiles()`; the `shipOnly()` plugin). `assets.test.ts` checks every listed file exists,
-  that no preview, still-logo, eye-glow, UI-kit or particle file (nor `ui_slider_tick`) ships (none
-  is used yet), that the logo, the title's files, the video, the sting and the theme do, and that
+  that no preview, still-logo, eye-glow or particle file ships (none is used yet), that the logo,
+  the title's files, the video, the sting, the theme, the UI kit and `ui_slider_tick` do, and that
   everything `index.html` uses is listed. The fonts ship as PNG + XML with Cinzel's licence (`OFL-Cinzel.txt`); a test checks
   no `.fnt` ships and that each XML names its own PNG at its real size.
 
@@ -1935,21 +2057,23 @@ other 9 challenges and the other 5 enemy abilities.
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
 | 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | Done (2026-12-22): 3A `ba6414e`, 3B `355d7b9`, then the maze-art fix `c822915` and the amphibious eel `c41876b`; tag `v0.3-content` |
 | 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Done (2026-12-23), tag `v0.4-judgement`. Checkpoints `5984fd0` (steps 1–3), `99c495d` (steps 4–8), steps 9–13 `e375d98`, then asset pack v1.6 (real art and sounds) `b97d8f1`, then The Gaze's reverence and Lava Rush's study time (from the playtest) `c4dc431`, then asset pack v1.7 and Lava Rush on every route `b41763c`, then the Forge's openings for extra hunters `7c53687`, then the polish after the hand test (the rising hold, README facts) |
-| 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | In progress (plan approved 2026-12-23; checkpoints A–F). Checkpoint A: saves, settings and the audio mix `9ae69ea`, then the fonts (asset pack v1.8) `ab47c2d`. Checkpoint B: the logo, the disclaimer, the title and its menu |
+| 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | In progress (plan approved 2026-12-23; checkpoints A–F). Checkpoint A: saves, settings and the audio mix `9ae69ea`, then the fonts (asset pack v1.8) `ab47c2d`. Checkpoint B: the logo, the disclaimer, the title and its menu `17be227`. Checkpoint C: Options (every setting, key rebinding, the comfort settings, text speed) |
 
 **Notes for Milestone 5:**
 - **Reduce flashes** (Options → Accessibility): the coin's ~7 shimmers a second should be dimmed or
-  slowed (common guidance is no more than 3 flashes a second).
-  - Slowing the spin would also fix a smaller problem: a spin frame lasts 24 ms, so below about
-    42 fps some frames are never drawn. In a throttled browser tab running at 34 fps, a face was
-    sometimes skipped. At 60 fps every frame shows (`coinTossTimeline.test.ts` checks the order).
+  slowed (common guidance is no more than 3 flashes a second). Built in phase 4: with Reduce flashes
+  on, 7 slower half turns (a sigil every 370 ms; tested: at most 3 in any second).
+  - A smaller problem remains with it off: a spin frame lasts 24 ms, so below about 42 fps some
+    frames are never drawn. In a throttled browser tab running at 34 fps, a face was sometimes
+    skipped. At 60 fps every frame shows (`coinTossTimeline.test.ts` checks the order). The reduced
+    spin's frames last about 62 ms.
 - **Credits** (ASSETS.md): pack v1.5's title wordmark uses New Rocker and Cinzel (SIL Open Font
   License 1.1, licences in `tools/art/fonts/`); credit them on a Credits screen if there is one.
   Since phase 2 the game's own `heading` and `menu` fonts are Cinzel too, and their licence ships
   (`assets/fonts/OFL-Cinzel.txt`); Wyrm 6 is Suryansh's own. Credits (D16: the Thanks screen and
   Options) should name Cinzel and its licence. The Thanks screen's credits are built (phase 3:
   Cinzel, New Rocker, their licence; `CREDITS_LINES` in `screenText.ts`); Options shows the same
-  lines in phase 4.
+  lines since phase 4 (`OPTIONS_CREDITS`), with "Made by Suryansh Bhatnagar" on both.
 
 After the first push, Suryansh must set **Settings → Pages → Source: GitHub Actions** once, or the
 deploy job fails.

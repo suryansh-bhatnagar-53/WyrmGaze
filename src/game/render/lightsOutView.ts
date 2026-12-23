@@ -4,6 +4,7 @@ import type { MazeSim } from '../../core/mazeSim';
 import { drawnPosition } from '../../core/mover';
 import { huntersInEarshot, type LightsOutParams } from '../../core/trials/lightsOut';
 import { DRAKE_STEP_SFX, MAZE_ART_WIDTH, SFX } from '../assets/manifest';
+import { effectsAudible, soundCuesOn } from '../comfort';
 import { TILE_SIZE } from '../display';
 import {
   drakeStepPan,
@@ -11,7 +12,10 @@ import {
   hunterVisibility,
   lightsGoOutOn,
   lightsOutDarkness,
+  soundCueAlpha,
+  soundCuePlace,
 } from '../lightsOutTimeline';
+import { saves } from '../storage/saveStore';
 import type { Rgb } from './light';
 import type { LitMaze } from './mazeLighting';
 import { tileCenter, type MazeLayout } from './mazeView';
@@ -35,6 +39,8 @@ const BLACK_RADIUS_PX = 5.25 * TILE_SIZE;
 /** The overlay is twice the maze's width each way, so it covers the maze wherever the hero is. */
 const DARK_SIZE_PX = 2 * MAZE_ART_WIDTH;
 const EXIT_GLOW = 0xffd88a;
+/** The sound cues' marks: the torch's warm white, so they read as part of its light. */
+const CUE_COLOR = 0xffe2b8;
 
 export function createLightsOutView(
   scene: Phaser.Scene,
@@ -56,6 +62,25 @@ export function createLightsOutView(
     overlay = scene.add.image(0, 0, DARK_KEY).setDisplaySize(DARK_SIZE_PX, DARK_SIZE_PX).setDepth(TRIAL_OVERLAY_DEPTH).setAlpha(0);
   }
 
+  // Visual sound cues: each heard hunter's last step (its loudness and tick), drawn as a mark at the
+  // edge of the torch light while it fades (lightsOutTimeline.ts soundCuePlace, soundCueAlpha).
+  const cues = new Map<string, { readonly volume: number; readonly stepTick: number }>();
+  const cueMarks = scene.add.graphics().setDepth(TRIAL_OVERLAY_DEPTH + 1);
+  function drawSoundCues(sim: MazeSim): void {
+    cueMarks.clear();
+    // Read every frame, so turning the cues on in Options (or muting) shows them at once.
+    const settings = saves().settings;
+    if (!soundCuesOn(settings.soundCues, effectsAudible(settings))) return;
+    const hero = tileCenter(layout, drawnPosition(sim.hero));
+    for (const [hunterId, cue] of cues) {
+      const hunter = sim.hunters.find((candidate) => candidate.id === hunterId);
+      const alpha = soundCueAlpha(cue.volume, sim.elapsedTicks - cue.stepTick);
+      if (!hunter || alpha <= 0) continue;
+      const place = soundCuePlace(hero, tileCenter(layout, drawnPosition(hunter)));
+      if (place) drawChevron(cueMarks, place.x, place.y, place.angle, alpha);
+    }
+  }
+
   return {
     afterTick(sim: MazeSim): void {
       if (lightsGoOutOn(sim.elapsedTicks)) play(SFX.lightsOut);
@@ -73,12 +98,15 @@ export function createLightsOutView(
         if (!stepping.has(heard.hunterId)) continue;
         const hunter = sim.hunters.find((candidate) => candidate.id === heard.hunterId);
         if (!hunter) continue;
+        const volume = drakeStepVolume(heard.steps, params.hearSteps);
         const name = DRAKE_STEP_SFX[Math.floor(Math.random() * DRAKE_STEP_SFX.length)] ?? DRAKE_STEP_SFX[0];
-        play(name, drakeStepVolume(heard.steps, params.hearSteps), drakeStepPan(drawnPosition(hunter).x, heroX));
+        play(name, volume, drakeStepPan(drawnPosition(hunter).x, heroX));
+        cues.set(hunter.id, { volume, stepTick: sim.elapsedTicks });
       }
     },
 
     update(sim: MazeSim): void {
+      drawSoundCues(sim);
       darkness = lightsOutDarkness(sim.elapsedTicks);
       if (shaderDark) {
         litMaze?.setDarkness(darkness);
@@ -103,6 +131,17 @@ export function createLightsOutView(
     // [1, 1, 1] (drawn unlit), so every hunter is drawn and the overlay covers the far ones.
     hunterVisibility: (light: Rgb): number => hunterVisibility(light, darkness),
   };
+}
+
+/** A small chevron (a "›" 3 px deep, 7 px tall) pointing along `angle`, centred on (x, y). */
+function drawChevron(graphics: Phaser.GameObjects.Graphics, x: number, y: number, angle: number, alpha: number): void {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  // The chevron's points before turning: the tip ahead, the two arms behind it.
+  const point = (along: number, across: number): Phaser.Math.Vector2 =>
+    new Phaser.Math.Vector2(Math.round(x + along * cos - across * sin), Math.round(y + along * sin + across * cos));
+  graphics.lineStyle(2, CUE_COLOR, alpha);
+  graphics.strokePoints([point(-1.5, -3.5), point(1.5, 0), point(-1.5, 3.5)], false);
 }
 
 /** Black, with a soft round hole in the middle (the fallback darkness). Made once per game. */

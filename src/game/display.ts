@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
-import { pixelPerfectZoom } from './pixelZoom';
+import { BRIGHTNESS_RANGE } from '../core/save';
+import { brightnessFilter, fillZoom, pixelPerfectZoom } from './pixelZoom';
+import { saves } from './storage/saveStore';
 
 /**
  * The native resolution. Everything is drawn at 480×270 and then scaled up by a
@@ -44,22 +46,57 @@ export const COLORS = {
   crimsonText: '#e0485a',
 } as const;
 
-/** The zoom for the current window (see pixelZoom.ts for why it counts device pixels). */
+/**
+ * The zoom for the current window and the Scaling setting: whole device pixels ("sharp", see
+ * pixelZoom.ts for why it counts device pixels) or the biggest fit ("fill").
+ */
 export function currentPixelZoom(): number {
-  return pixelPerfectZoom(window.innerWidth, window.innerHeight, window.devicePixelRatio, GAME_WIDTH, GAME_HEIGHT);
+  const zoom = saves().settings.scaling === 'fill' ? fillZoom : pixelPerfectZoom;
+  return zoom(window.innerWidth, window.innerHeight, window.devicePixelRatio, GAME_WIDTH, GAME_HEIGHT);
 }
 
 /**
- * Keeps the zoom pixel-perfect as the window changes size. Browser zoom
- * (Ctrl +/-) and moving to another monitor also fire a resize.
+ * Keeps the picture matching the window and the Display settings (Options → Display):
+ * - the zoom, when the window changes size (browser zoom, Ctrl +/-, another monitor and full screen
+ *   all fire a resize) or the Scaling setting changes;
+ * - the brightness, a CSS filter on the canvas, so it covers every scene with either renderer;
+ * - the Full screen setting follows the browser: leaving full screen (Esc) turns it off.
  */
-export function keepPixelPerfectZoom(game: Phaser.Game): void {
-  game.scale.on(Phaser.Scale.Events.RESIZE, () => {
+export function keepDisplaySettings(game: Phaser.Game): void {
+  const fitZoom = (): void => {
     const zoom = currentPixelZoom();
     // setZoom() emits RESIZE itself, so only call it when the zoom must
     // change. Without this check the handler would call itself forever.
-    if (zoom !== game.scale.zoom) {
-      game.scale.setZoom(zoom);
-    }
+    if (zoom !== game.scale.zoom) game.scale.setZoom(zoom);
+  };
+  const showBrightness = (): void => {
+    game.canvas.style.filter = brightnessFilter(saves().settings.brightness, BRIGHTNESS_RANGE);
+  };
+  game.scale.on(Phaser.Scale.Events.RESIZE, fitZoom);
+  game.scale.on(Phaser.Scale.Events.LEAVE_FULLSCREEN, () => {
+    if (saves().settings.fullScreen) saves().updateSettings({ fullScreen: false });
   });
+  saves().onChange((save, before) => {
+    if (save.settings.scaling !== before.settings.scaling) fitZoom();
+    if (save.settings.brightness !== before.settings.brightness) showBrightness();
+  });
+  // The canvas exists once the game has booted.
+  if (game.isBooted) showBrightness();
+  else game.events.once(Phaser.Core.Events.BOOT, showBrightness);
+}
+
+/** Whether this browser lets the game go full screen (some phones and embedded frames don't). */
+export function fullScreenAvailable(game: Phaser.Game): boolean {
+  return game.device.fullscreen.available;
+}
+
+/**
+ * Goes full screen or back, and saves the choice. Must be called from a key press or a click: a
+ * browser only allows full screen then.
+ */
+export function setFullScreen(game: Phaser.Game, on: boolean): void {
+  if (!fullScreenAvailable(game)) return;
+  if (on && !game.scale.isFullscreen) game.scale.startFullscreen();
+  else if (!on && game.scale.isFullscreen) game.scale.stopFullscreen();
+  saves().updateSettings({ fullScreen: on });
 }

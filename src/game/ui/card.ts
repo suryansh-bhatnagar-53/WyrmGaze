@@ -1,11 +1,13 @@
 import Phaser from 'phaser';
 import type { CardText, CardTrial } from '../cardText';
 import { COLORS, GAME_WIDTH, type Rect } from '../display';
-import { onAction } from '../input/actions';
+import { currentBindings, onAction } from '../input/actions';
+import { keyHint } from '../input/bindings';
 import type { CardDemoSceneData } from '../scenes/CardDemoScene';
 import { SceneKey } from '../sceneKeys';
 import { createTextButton, onConfirm } from './menu';
 import { addText } from './text';
+import { typeTexts, type Typing } from './typewriter';
 
 /** What a card shows: the trial (for its demo) and its words (cardText.ts). */
 export interface CardContent {
@@ -46,6 +48,7 @@ export function createCard(scene: Phaser.Scene, first: CardContent, onReady: () 
     .setStrokeStyle(1, COLORS.panelEdge);
 
   let current = first;
+  let typing: Typing | null = null;
   /** Launching a scene that is already running starts it again (Phaser's SceneManager). */
   const playDemo = (sound: boolean): void => {
     const data: CardDemoSceneData = { card: current.trial, box: DEMO_BOX, sound };
@@ -54,7 +57,11 @@ export function createCard(scene: Phaser.Scene, first: CardContent, onReady: () 
   const show = (content: CardContent): void => {
     current = content;
     title.setText(content.text.title);
-    words.setText(content.text.words);
+    // The Wyrm's words are typed at the player's text speed (typeTexts pins the line's left edge,
+    // so centre it again for new words).
+    typing?.finish();
+    words.setOrigin(0.5).setX(centerX).setText(content.text.words);
+    typing = typeTexts(scene, [words]);
     rule.setText(content.text.rule);
     playDemo(true);
   };
@@ -65,12 +72,18 @@ export function createCard(scene: Phaser.Scene, first: CardContent, onReady: () 
   // A local flag so a double press (key + click in one frame) starts the trial once.
   let started = false;
   const ready = (): void => {
+    // Enter while the Wyrm is still speaking shows the rest of its words first.
+    if (typing && !typing.done()) {
+      typing.finish();
+      return;
+    }
     if (started) return;
     started = true;
     onReady();
   };
 
-  createTextButton(scene, centerX - 60, BUTTONS_Y, 'Replay (R)', replay);
+  // The hint names the key in use (Options → Controls can change it).
+  createTextButton(scene, centerX - 60, BUTTONS_Y, `Replay (${keyHint(currentBindings(), 'replay')})`, replay);
   createTextButton(scene, centerX + 60, BUTTONS_Y, 'Ready (Enter)', ready);
   onAction(scene, 'replay', replay);
   onConfirm(scene, ready);

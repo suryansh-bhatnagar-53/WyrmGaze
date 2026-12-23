@@ -15,3 +15,8 @@ export const HUD_COLUMNS = {
   /** The timer ("TIME 1:15", "LAVA!", Lava Rush's "MOVE WHEN READY 0:15") over the mute state. */
   time: { x: 380, width: 96 },
 } as const;
+
+/** The mute state under the timer, naming the mute key as Options → Controls has it ("M: SOUND ON"). */
+export function hudMuteLabel(muteKeyLabel: string, muted: boolean): string {
+  return `${muteKeyLabel.toUpperCase()}: ${muted ? 'MUTED' : 'SOUND ON'}`;
+}

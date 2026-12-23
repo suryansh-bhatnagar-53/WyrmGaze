@@ -7,6 +7,7 @@ import { coinPose, COIN_REST_Y, cuesBetween, eyesBlinkFrame, eyesLook, LAND_AT_M
 import { COLORS, GAME_WIDTH } from '../display';
 import { onDebugKey, showDebugHint } from '../input/debugKeys';
 import { SceneKey } from '../sceneKeys';
+import { saves } from '../storage/saveStore';
 import { createTextButton, onConfirm } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
 import { addText } from '../ui/text';
@@ -125,7 +126,9 @@ export class CoinTossScene extends Phaser.Scene {
   }
 
   private draw(): void {
-    const pose = coinPose(this.elapsedMs, this.run.coin);
+    // Reduce flashes slows the spin to at most 3 sigils a second (read each frame: Options can't open
+    // here, but the rule stays in one place).
+    const pose = coinPose(this.elapsedMs, this.run.coin, saves().settings.reduceFlashes);
     for (const layer of [this.coin, this.coinGlow]) {
       layer.setVisible(pose.visible).setPosition(GAME_WIDTH / 2 + pose.x, pose.y);
       if (layer.frame.name !== pose.frame) layer.setFrame(pose.frame);

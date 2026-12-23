@@ -38,7 +38,10 @@ export const VENT_STUDY_GLOW = 0.3;
 export type LavaRushClock = Pick<LavaRush, 'countdownStartTick'>;
 
 /** The beam's strength, 0 to 1, at this tick. `lavaStartTick` is the sim's (null before the vents open). */
-export function beamStrength(elapsedTicks: number, lavaStartTick: number | null): number {
+export function beamStrength(elapsedTicks: number, lavaStartTick: number | null, reduceFlashes = false): number {
+  // Reduce flashes (D9): the beam never flares above the strength it settles at, so it still shows
+  // the exit just as well.
+  if (reduceFlashes) return Math.min(BEAM_COUNTDOWN_STRENGTH, beamStrength(elapsedTicks, lavaStartTick));
   if (lavaStartTick !== null) {
     return BEAM_COUNTDOWN_STRENGTH * Math.max(0, 1 - (elapsedTicks - lavaStartTick) / BEAM_FADE_TICKS);
   }

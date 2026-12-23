@@ -48,8 +48,11 @@ export function createTextButton(
 export interface MenuItem {
   label: string;
   onSelect: () => void;
-  /** false draws the item greyed out and skips it (e.g. Continue with no save). */
-  enabled?: boolean;
+  /**
+   * false draws the item greyed out and skips it (e.g. Continue with no save). A function is asked
+   * again whenever the menu is drawn, so it can change (Options' Reset progress greys out Continue).
+   */
+  enabled?: boolean | (() => boolean);
 }
 
 /**
@@ -58,7 +61,7 @@ export interface MenuItem {
  * Returns the text objects so a scene can hide them. `font`: `ui`, or `menu` on the title screen.
  * `isActive`: for a screen with two menus (the title's, and its New Game question), the menu
  * ignores keys and the mouse while it returns false. (Its keys can't be removed: Phaser drops them
- * when the scene shuts down.)
+ * when the scene shuts down.) The menu draws itself again when its scene resumes (after Options).
  */
 export function createMenu(
   scene: Phaser.Scene,
@@ -69,31 +72,34 @@ export function createMenu(
   font: TextFont = 'ui',
   isActive: () => boolean = () => true,
 ): Phaser.GameObjects.BitmapText[] {
-  const isEnabled = (index: number): boolean => items[index]?.enabled !== false;
+  const isEnabled = (index: number): boolean => {
+    const enabled = items[index]?.enabled;
+    return typeof enabled === 'function' ? enabled() : enabled !== false;
+  };
 
   // Start on the first item that can be picked.
   let selected = items.findIndex((_, index) => isEnabled(index));
 
   const texts = items.map((item, index) => {
     const text = addText(scene, centerX, topY + index * spacing, item.label, font).setOrigin(0.5);
-    if (isEnabled(index)) {
-      text.setInteractive({ useHandCursor: true });
-      text.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => {
-        if (!isActive()) return;
-        if (selected !== index) playSfx(scene, SFX.uiMove);
-        selected = index;
-        redraw();
-      });
-      text.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => {
-        if (!isActive()) return;
-        playSfx(scene, SFX.uiSelect);
-        item.onSelect();
-      });
-    }
+    text.setInteractive({ useHandCursor: true });
+    text.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => {
+      if (!isActive() || !isEnabled(index)) return;
+      if (selected !== index) playSfx(scene, SFX.uiMove);
+      selected = index;
+      redraw();
+    });
+    text.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => {
+      if (!isActive() || !isEnabled(index)) return;
+      playSfx(scene, SFX.uiSelect);
+      item.onSelect();
+    });
     return text;
   });
 
   function redraw(): void {
+    // An item can be greyed out while it is selected (Continue, after Options' Reset progress): move on.
+    if (!isEnabled(selected)) selected = items.findIndex((_, index) => isEnabled(index));
     texts.forEach((text, index) => {
       const label = items[index]?.label ?? '';
       if (!isEnabled(index)) {
@@ -126,10 +132,14 @@ export function createMenu(
     if (isActive()) step(1);
   });
   onAction(scene, 'confirm', () => {
-    if (!isActive()) return;
+    if (!isActive() || !isEnabled(selected)) return;
     playSfx(scene, SFX.uiSelect);
     items[selected]?.onSelect();
   });
+
+  // Back from Options: an item may have changed (scene events outlive the scene: removed on shutdown).
+  scene.events.on(Phaser.Scenes.Events.RESUME, redraw);
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => scene.events.off(Phaser.Scenes.Events.RESUME, redraw));
 
   redraw();
   return texts;

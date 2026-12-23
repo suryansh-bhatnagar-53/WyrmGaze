@@ -23,8 +23,8 @@ export interface AtlasFile {
 }
 
 /**
- * The atlases. All tiny (about 26 KB together), so BootScene loads them before "Press any key", and
- * every scene can count on them.
+ * The atlases. All tiny (about 12 KB over the wire together, the UI kit about 1.5 KB of it), so
+ * BootScene loads them before "Press any key", and every scene can count on them.
  */
 export const ATLASES = {
   actors: { key: 'actors', image: 'assets/sprites/actors.png', frames: 'assets/sprites/actors.json' },
@@ -48,6 +48,11 @@ export const ATLASES = {
   hatchling: { key: 'hatchling', image: 'assets/sprites/hatchling.png', frames: 'assets/sprites/hatchling.json' },
   /** Only `bow0` has glowing pixels (the eyes are dim in `bow0`, shut in `bow1`). */
   hatchlingGlow: { key: 'hatchling-glow', image: 'assets/sprites/hatchling_emissive.png', frames: 'assets/sprites/hatchling.json' },
+  // Pack v1.8, used since Milestone 5 phase 4 (ASSETS.md, "UI kit"): the Options page's parts.
+  /** `panel` and `key_cap` (nine-slices), slider track/fill/knob, toggles, arrows, the flame cursor. */
+  uiKit: { key: 'ui-kit', image: 'assets/ui/kit.png', frames: 'assets/ui/kit.json' },
+  /** Only `cursor0` / `cursor1` glow. */
+  uiKitGlow: { key: 'ui-kit-glow', image: 'assets/ui/kit_emissive.png', frames: 'assets/ui/kit.json' },
 } as const satisfies Record<string, AtlasFile>;
 
 /**
@@ -291,6 +296,8 @@ export const SFX = {
   uiMove: 'ui_move',
   uiSelect: 'ui_select',
   uiBack: 'ui_back',
+  /** Pack v1.8: one per slider step in Options. */
+  uiSliderTick: 'ui_slider_tick',
   wallBump: 'wall_bump',
   timerTick: 'timer_warning_tick',
   timeUp: 'time_up_wyrm_roar',

@@ -33,9 +33,12 @@ export function makeSoftGlowTexture(scene: Phaser.Scene): void {
   texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
 }
 
-/** A ring that grows from a point and fades (a pickup, the gate opening). */
-export function burstRing(scene: Phaser.Scene, x: number, y: number, radius: number, color: number, delayMs = 0): void {
-  const ring = scene.add.circle(x, y, radius).setStrokeStyle(2, color).setScale(0.1);
+/**
+ * A ring that grows from a point and fades (a pickup, the gate opening). `strength` is its starting
+ * alpha (Reduce flashes halves it: comfort.ts REDUCED_GLOW).
+ */
+export function burstRing(scene: Phaser.Scene, x: number, y: number, radius: number, color: number, delayMs = 0, strength = 1): void {
+  const ring = scene.add.circle(x, y, radius).setStrokeStyle(2, color).setScale(0.1).setAlpha(strength);
   ring.setBlendMode(Phaser.BlendModes.ADD).setDepth(TRIAL_OVERLAY_DEPTH);
   scene.tweens.add({
     targets: ring,

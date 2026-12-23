@@ -15,6 +15,7 @@ import {
   SPIN_FROM_MS,
   type CoinFrame,
 } from '../../src/game/coinTossTimeline';
+import { MAX_FACE_CHANGES_PER_SECOND } from '../../src/game/comfort';
 
 /** Every 4 ms from the start to a second after the blink. */
 const TIMES = Array.from({ length: Math.ceil((BLINK_AT_MS + 1000) / 4) }, (_, i) => i * 4);
@@ -34,6 +35,49 @@ describe('the coin toss: sounds', () => {
     for (let i = 1; i < TIMES.length; i++) played.push(...cuesBetween(TIMES[i - 1] ?? 0, TIMES[i] ?? 0));
     played.unshift(...cuesBetween(-1, 0));
     expect(played).toEqual(COIN_CUES.map((entry) => entry.cue));
+  });
+});
+
+/** The times (ms) a sigil comes into view: a face frame after an edge frame, or as the coin appears. */
+function faceAppearances(result: (typeof RESULTS)[number], reduceFlashes: boolean): number[] {
+  const isFace = (frame: CoinFrame) => frame === 'eye' || frame === 'flame';
+  const times: number[] = [];
+  let wasFace = false;
+  for (let ms = FLIP_AT_MS; ms <= LAND_AT_MS + 1000; ms++) {
+    const face = isFace(coinPose(ms, result, reduceFlashes).frame);
+    if (face && !wasFace) times.push(ms);
+    wasFace = face;
+  }
+  return times;
+}
+
+/** The most appearances inside any one second. */
+function mostInOneSecond(times: readonly number[]): number {
+  return Math.max(...times.map((start) => times.filter((t) => t >= start && t < start + 1000).length));
+}
+
+describe('the coin toss with Reduce flashes (D9)', () => {
+  it.each(RESULTS)('shows a sigil at most MAX_FACE_CHANGES_PER_SECOND times in any second (%s)', (result) => {
+    expect(mostInOneSecond(faceAppearances(result, true))).toBeLessThanOrEqual(MAX_FACE_CHANGES_PER_SECOND);
+  });
+
+  it.each(RESULTS)('still spins and lands on the same side at the same moment, on the same path (%s)', (result) => {
+    expect(faceAppearances(result, true).length).toBeGreaterThan(4);
+    for (let ms = 0; ms <= LAND_AT_MS + 500; ms += 4) {
+      const reduced = coinPose(ms, result, true);
+      const normal = coinPose(ms, result);
+      expect({ x: reduced.x, y: reduced.y, visible: reduced.visible, landed: reduced.landed }).toEqual({
+        x: normal.x,
+        y: normal.y,
+        visible: normal.visible,
+        landed: normal.landed,
+      });
+      if (ms >= LAND_AT_MS) expect(reduced.frame).toBe(normal.frame);
+    }
+  });
+
+  it('is only the reduced setting: the normal spin shimmers about 7 times a second', () => {
+    expect(mostInOneSecond(faceAppearances('challenge', false))).toBeGreaterThanOrEqual(6);
   });
 });
 

@@ -3,8 +3,10 @@ import type { Point } from '../../core/grid';
 import type { MazeSim } from '../../core/mazeSim';
 import type { LavaRush } from '../../core/trials/lavaRush';
 import { SFX } from '../assets/manifest';
+import { REDUCED_GLOW } from '../comfort';
 import { TILE_SIZE, type Rect } from '../display';
 import { beamAppearsOn, beamStrength, countdownDigit, ventGlow } from '../lavaRushTimeline';
+import { saves } from '../storage/saveStore';
 import { addText } from '../ui/text';
 import { tileCenter, type MazeLayout } from './mazeView';
 import { SOFT_GLOW_KEY, TRIAL_OVERLAY_DEPTH, makeSoftGlowTexture } from './trialArt';
@@ -93,8 +95,10 @@ export function createLavaRushView(
   /** The beam appears: the rings go out from the exit. */
   function reveal(): void {
     play(SFX.beamReveal);
+    // Reduce flashes (D9): the rings at half strength.
+    const strength = saves().settings.reduceFlashes ? REDUCED_GLOW : 1;
     for (const delay of RING_DELAYS_MS) {
-      const ring = scene.add.circle(centre.x, centre.y, RING_RADIUS).setStrokeStyle(2, BEAM_COLOR).setScale(0.05);
+      const ring = scene.add.circle(centre.x, centre.y, RING_RADIUS).setStrokeStyle(2, BEAM_COLOR).setScale(0.05).setAlpha(strength);
       ring.setBlendMode(Phaser.BlendModes.ADD).setDepth(TRIAL_OVERLAY_DEPTH);
       scene.tweens.add({
         targets: ring,
@@ -117,7 +121,7 @@ export function createLavaRushView(
     },
 
     update(sim: MazeSim): void {
-      const strength = beamStrength(sim.elapsedTicks, sim.lavaStartTick);
+      const strength = beamStrength(sim.elapsedTicks, sim.lavaStartTick, saves().settings.reduceFlashes);
       shaft.setAlpha(strength);
       glow.setAlpha(strength);
       const vent = ventGlow(rush, sim);

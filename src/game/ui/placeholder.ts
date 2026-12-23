@@ -13,19 +13,19 @@ export interface PlaceholderScreen {
 /**
  * Draws a Milestone 0 placeholder screen: a title, some lines and a hint.
  * Each screen replaces this with its real layout in a later milestone.
+ * Returns the body lines' texts (the Verdict screen types them: ui/typewriter.ts).
  */
-export function drawPlaceholder(scene: Phaser.Scene, screen: PlaceholderScreen): void {
+export function drawPlaceholder(scene: Phaser.Scene, screen: PlaceholderScreen): Phaser.GameObjects.BitmapText[] {
   const centerX = GAME_WIDTH / 2;
 
   addText(scene, centerX, 36, screen.title, 'heading', COLORS.crimsonText).setOrigin(0.5);
 
-  (screen.lines ?? []).forEach((line, index) => {
-    addText(scene, centerX, 72 + index * 14, line).setOrigin(0.5);
-  });
+  const lines = (screen.lines ?? []).map((line, index) => addText(scene, centerX, 72 + index * 14, line).setOrigin(0.5));
 
   if (screen.hint) {
     addText(scene, centerX, GAME_HEIGHT - 12, screen.hint, 'ui', COLORS.dimText).setOrigin(0.5);
   }
+  return lines;
 }
 
 /** A see-through dark layer, so an overlay (Pause, Options) shows the screen under it. */

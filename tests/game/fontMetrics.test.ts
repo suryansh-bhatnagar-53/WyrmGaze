@@ -9,11 +9,13 @@ import type { FinalTrialMode } from '../../src/core/runShape';
 import type { Judgement } from '../../src/core/scoring';
 import { DEMO_ART_WIDTH, FONTS } from '../../src/game/assets/manifest';
 import { allMazes } from '../../src/game/content';
-import { HUD_COLUMNS } from '../../src/game/hudLayout';
+import { HUD_COLUMNS, hudMuteLabel } from '../../src/game/hudLayout';
+import { keyLabel } from '../../src/game/input/bindings';
 import { REPORT_COLUMNS, REPORT_HEADER } from '../../src/game/runReport';
 import { readFontMetrics, textWidth } from '../../src/game/ui/fontMetrics';
 import { coinLine, judgementLine } from '../../src/game/verdictText';
 import { SCREEN_LINE_MAX_PX, fontMetrics, widthIn, type FontName } from './gameFonts';
+import { bindableKeysByWidth } from './phaserKeys';
 
 const SAMPLE = `<?xml version="1.0"?>
 <font>
@@ -98,6 +100,17 @@ describe('every line fits its place, in the real font', () => {
     for (const label of ['TIME 9:59', 'LAVA!', 'MOVE WHEN READY 0:15', 'M: SOUND ON', 'M: MUTED']) {
       expect(widthIn('ui', label), label).toBeLessThanOrEqual(time.width);
     }
+  });
+
+  it('the mute state fits under the timer whatever key mutes (Options → Controls)', () => {
+    for (const key of bindableKeysByWidth().slice(0, 5)) {
+      for (const muted of [false, true]) {
+        const label = hudMuteLabel(keyLabel(key), muted);
+        expect(widthIn('ui', label), label).toBeLessThanOrEqual(HUD_COLUMNS.time.width);
+      }
+    }
+    expect(hudMuteLabel('M', false)).toBe('M: SOUND ON');
+    expect(hudMuteLabel('Page Down', true)).toBe('PAGE DOWN: MUTED');
   });
 
   it("the card demo's study line fits the demo's box (its maze art's width), in the outlined font", () => {

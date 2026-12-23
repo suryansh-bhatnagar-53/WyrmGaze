@@ -1,4 +1,4 @@
-import type Phaser from 'phaser';
+import Phaser from 'phaser';
 import { LAVA_SPREAD_SFX, STEP_VARIANTS, stepSfx } from '../assets/manifest';
 import { saves } from '../storage/saveStore';
 import { EFFECTS_LEVEL, FOOTSTEPS_LEVEL } from './mix';
@@ -40,7 +40,21 @@ export function startLoop(scene: Phaser.Scene, name: string, volume = EFFECTS_LE
   if (!scene.cache.audio.exists(name)) return null;
   const sound = scene.sound.add(name, { loop: true, volume: effectVolume(volume) });
   sound.play();
+  // Remembered while it plays, so the effects slider reaches it at once (refreshLoopVolumes()).
+  playingLoops.set(sound, volume);
+  sound.once(Phaser.Sound.Events.DESTROY, () => playingLoops.delete(sound));
   return sound;
+}
+
+/** Every loop started with startLoop() and not yet destroyed, with its volume at 100%. */
+const playingLoops = new Map<GameSound, number>();
+
+/**
+ * Puts the effects slider into playing loops (the lava flow under the pause menu, the coin's
+ * heartbeat): one-shot effects read it as they start. applyAudio() calls this after every change.
+ */
+export function refreshLoopVolumes(): void {
+  for (const [sound, volume] of playingLoops) sound.setVolume(effectVolume(volume));
 }
 
 /**

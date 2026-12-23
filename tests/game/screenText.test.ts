@@ -10,6 +10,7 @@ import {
   DISCLAIMER_PARAGRAPHS,
   DISCLAIMER_TITLE,
   DISCLAIMER_WARNING_PARAGRAPH,
+  MADE_BY_LINE,
   MADE_WITH_LINE,
   NEW_GAME_ANSWERS,
   NEW_GAME_QUESTION,
@@ -18,8 +19,11 @@ import {
   THANKS_TITLE,
   TITLE_HINT,
   TITLE_MENU_LABELS,
+  titleHint,
 } from '../../src/game/screenText';
+import { DEFAULT_BINDINGS, keyLabel, menuMoveHint } from '../../src/game/input/bindings';
 import { SCREEN_LINE_MAX_PX, widthIn } from './gameFonts';
+import { bindableKeysByWidth } from './phaserKeys';
 
 /** Suryansh's final text (2026-12-23), one string per paragraph, exactly as approved. */
 const APPROVED_DISCLAIMER = [
@@ -56,9 +60,23 @@ describe('the title screen', () => {
       expect(widthIn('outline', line), line).toBeLessThanOrEqual(SCREEN_LINE_MAX_PX);
     }
   });
+
+  it('the hint names the move keys in use: "Arrows/WASD" with the defaults, the two keys otherwise, and fits with the longest', () => {
+    expect(titleHint(menuMoveHint(DEFAULT_BINDINGS))).toBe(TITLE_HINT);
+    const [a = 'UP', b = 'DOWN'] = bindableKeysByWidth('outline');
+    const rebound = { ...DEFAULT_BINDINGS, moveUp: [a], moveDown: [b] };
+    const hint = titleHint(menuMoveHint(rebound));
+    expect(hint).toBe(`${keyLabel(a)}/${keyLabel(b)} + Enter, or click`);
+    expect(widthIn('outline', hint), hint).toBeLessThanOrEqual(SCREEN_LINE_MAX_PX);
+  });
 });
 
 describe('the Thanks screen', () => {
+  it("names the game's maker, in Suryansh's words, under the game's name", () => {
+    expect(MADE_BY_LINE).toBe('Made by Suryansh Bhatnagar');
+    expect(THANKS_LINES).toEqual(['WyrmGaze: Rise of the Slayer', 'Made by Suryansh Bhatnagar', 'A student project by SURYABIT GAMES']);
+  });
+
   it('names the fonts and their licence, as their licences and the pack ask', () => {
     const credits = CREDITS_LINES.join(' ');
     expect(credits).toContain('Cinzel');
