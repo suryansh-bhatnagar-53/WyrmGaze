@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
-import { ATLASES, AUDIO_LIST_FILE, AUDIO_LIST_KEY } from '../assets/manifest';
-import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../display';
+import { ATLASES, AUDIO_LIST_FILE, AUDIO_LIST_KEY, FONTS } from '../assets/manifest';
+import { GAME_HEIGHT, GAME_WIDTH } from '../display';
 import { SceneKey } from '../sceneKeys';
+import { addMissingFonts } from '../ui/fallbackFont';
 import { addText } from '../ui/text';
 
 /**
@@ -10,10 +11,10 @@ import { addText } from '../ui/text';
  * this first key press or click is what lets music play later. Phaser resumes
  * its audio context on that interaction by itself.
  *
- * Before the prompt it loads only the atlases and the audio list (about 11 KB;
- * bootFiles() in the manifest), so the first screen appears fast. The key press
- * then launches AssetScene, which loads everything else in the background,
- * including the ladder between mazes.
+ * Before the prompt it loads only the atlases, the fonts and the audio list (about
+ * 26 KB over the wire; bootFiles() in the manifest), so the first screen appears
+ * fast. The key press then launches AssetScene, which loads everything else in the
+ * background, including the ladder between mazes.
  */
 export class BootScene extends Phaser.Scene {
   private leaving = false;
@@ -31,13 +32,18 @@ export class BootScene extends Phaser.Scene {
   // draws placeholder art and stays silent rather than stopping).
   preload(): void {
     for (const atlas of Object.values(ATLASES)) this.load.atlas(atlas.key, atlas.image, atlas.frames);
+    for (const font of Object.values(FONTS)) this.load.bitmapFont(font.key, font.image, font.data);
     this.load.json(AUDIO_LIST_KEY, AUDIO_LIST_FILE);
   }
 
   create(): void {
-    const prompt = addText(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 'PRESS ANY KEY', 'title')
-      .setOrigin(0.5)
-      .setColor(COLORS.text);
+    // Text in a font that failed to load would stop the game, so it gets a rough stand-in.
+    const missing = addMissingFonts(this);
+    if (import.meta.env.DEV && missing.length > 0) {
+      console.warn(`[WyrmGaze dev] fonts failed to load, drawn with a stand-in: ${missing.join(', ')}`);
+    }
+
+    const prompt = addText(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 'PRESS ANY KEY', 'heading').setOrigin(0.5);
     this.tweens.add({ targets: prompt, alpha: 0.25, duration: 700, yoyo: true, repeat: -1 });
 
     this.input.keyboard?.once(Phaser.Input.Keyboard.Events.ANY_KEY_DOWN, () => this.next());

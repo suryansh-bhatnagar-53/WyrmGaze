@@ -175,8 +175,8 @@ export class LadderScene extends Phaser.Scene {
     const [numberY, nameY] = caption.y;
     const [fadeFrom, fadeTo] = caption.fadeInSeconds;
     const band = this.add.rectangle(0, numberY * scale - BAND_ABOVE_PX, GAME_WIDTH, BAND_HEIGHT_PX, 0x000000).setOrigin(0).setAlpha(0);
-    const number = addText(this, GAME_WIDTH / 2, numberY * scale, `MAZE ${mazeNumber(this.run)}/${MAZES_PER_RUN}`, 'small', CAPTION_NUMBER_COLOR);
-    const name = addText(this, GAME_WIDTH / 2, nameY * scale, mazeById(this.mazeId).name.toUpperCase(), 'body', CAPTION_NAME_COLOR);
+    const number = addText(this, GAME_WIDTH / 2, numberY * scale, `MAZE ${mazeNumber(this.run)}/${MAZES_PER_RUN}`, 'ui', CAPTION_NUMBER_COLOR);
+    const name = addText(this, GAME_WIDTH / 2, nameY * scale, mazeById(this.mazeId).name.toUpperCase(), 'ui', CAPTION_NAME_COLOR);
     number.setOrigin(0.5, 0).setAlpha(0);
     name.setOrigin(0.5, 0).setAlpha(0);
     const fadeIn = { delay: fadeFrom * 1000, duration: (fadeTo - fadeFrom) * 1000 };

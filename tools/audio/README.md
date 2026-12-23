@@ -15,6 +15,7 @@ Original music and sound effects, all synthesised in Python (numpy + scipy). No 
   - `python sfx_wyrm.py` rebuilds the Wyrm's laugh and "meh" and the coin-toss sounds
   - `python title.py` rebuilds the title theme (`music/0_title`)
   - `python sfx_ladder.py` rebuilds the ladder transition sounds
+  - `python sfx_m5.py` rebuilds the Milestone 5 sounds (logo sting, slider tick)
   - `python sfx_trials.py` rebuilds the final-trial sounds (The Gaze, Lights Out, Sealed Gate, Lava Rush's beam)
 - They need numpy, scipy and ffmpeg on the PATH.
 - Melodies in `tracks.py` are written as chord-relative scale degrees (1 = chord root, 3 = third, '.' = hold, '-' = rest).

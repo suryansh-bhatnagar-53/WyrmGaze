@@ -37,7 +37,7 @@ export function onDebugKey(scene: Phaser.Scene, key: DebugKey, handler: () => vo
 export function showDebugHint(scene: Phaser.Scene, y: number, hint: string): void {
   if (!import.meta.env.DEV) return;
 
-  addText(scene, GAME_WIDTH / 2, y, `[DEV] ${hint}`, 'small', DEV_COLOR).setOrigin(0.5);
+  addText(scene, GAME_WIDTH / 2, y, `[DEV] ${hint}`, 'ui', DEV_COLOR).setOrigin(0.5);
 }
 
 /**
@@ -47,10 +47,10 @@ export function showDebugHint(scene: Phaser.Scene, y: number, hint: string): voi
 export function createDebugReadout(scene: Phaser.Scene, x: number, y: number): (text: string) => void {
   if (!import.meta.env.DEV) return () => undefined;
 
-  const label = addText(scene, x, y, '', 'small', DEV_COLOR);
+  const label = addText(scene, x, y, '', 'ui', DEV_COLOR);
   let shown = '';
   return (text: string): void => {
-    // setText re-renders the text texture, so skip it when nothing changed.
+    // setText measures the line again, so skip it when nothing changed.
     if (text === shown) return;
     shown = text;
     label.setText(`[DEV] ${text}`);
@@ -69,7 +69,7 @@ const FRAME_WINDOW_MS = 2000;
 export function showFrameTime(scene: Phaser.Scene, x: number, y: number): void {
   if (!import.meta.env.DEV) return;
 
-  const label = addText(scene, x, y, '', 'small', DEV_COLOR).setOrigin(1, 0);
+  const label = addText(scene, x, y, '', 'ui', DEV_COLOR).setOrigin(1, 0);
   // Null until the first PRE_STEP: this runs in the middle of a step (scene create), so that
   // step's POST_RENDER comes with no start time and must be skipped.
   let stepStart: number | null = null;
@@ -106,11 +106,11 @@ const COPIED_SHOWN_MS = 1000;
 export function showDevLine(scene: Phaser.Scene, y: number, line: string | undefined): void {
   if (!import.meta.env.DEV || line === undefined) return;
 
-  const text = addText(scene, GAME_WIDTH / 2, y, `[DEV] ${line}`, 'small', DEV_COLOR)
+  const text = addText(scene, GAME_WIDTH / 2, y, `[DEV] ${line}`, 'ui', DEV_COLOR)
     .setOrigin(0.5, 0)
-    .setAlign('center')
-    .setWordWrapWidth(GAME_WIDTH - 24);
-  const status = addText(scene, GAME_WIDTH / 2, y + text.height + 2, COPY_HINT, 'small', DEV_COLOR).setOrigin(0.5, 0);
+    .setCenterAlign()
+    .setMaxWidth(GAME_WIDTH - 24);
+  const status = addText(scene, GAME_WIDTH / 2, y + text.height + 2, COPY_HINT, 'ui', DEV_COLOR).setOrigin(0.5, 0);
 
   // The copy finishes later; by then the player may have left the screen.
   let onScreen = true;

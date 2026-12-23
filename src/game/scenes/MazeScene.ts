@@ -103,7 +103,7 @@ export class MazeScene extends Phaser.Scene {
   private litMaze: LitMaze | null = null;
   /** What the final trial draws and plays (render/trialView.ts); null for mazes 1–5. */
   private trialView: TrialView | null = null;
-  private loadingText: Phaser.GameObjects.Text | null = null;
+  private loadingText: Phaser.GameObjects.BitmapText | null = null;
   private lavaLoop: GameSound | null = null;
   private footsteps: { readonly land: string; readonly water: string } | null = null;
   private showReadout: (text: string) => void = () => undefined;
@@ -146,7 +146,7 @@ export class MazeScene extends Phaser.Scene {
     if (this.assets.mazeArtSettled(this.maze.id, this.maze.layout)) {
       this.begin();
     } else {
-      this.loadingText = addText(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 'Loading…', 'body', COLORS.dimText).setOrigin(0.5);
+      this.loadingText = addText(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 'Loading…', 'ui', COLORS.dimText).setOrigin(0.5);
     }
   }
 
@@ -256,9 +256,8 @@ export class MazeScene extends Phaser.Scene {
    * about 2 s (fade in, hold, fade out), over the actors. On the scene's clock, so a pause holds it.
    */
   private showOpenLayoutCue(): void {
-    const cue = addText(this, PLAY_AREA.x + PLAY_AREA.width / 2, PLAY_AREA.y + PLAY_AREA.height / 2, OPEN_LAYOUT_CUE, 'body', COLORS.highlight)
+    const cue = addText(this, PLAY_AREA.x + PLAY_AREA.width / 2, PLAY_AREA.y + PLAY_AREA.height / 2, OPEN_LAYOUT_CUE, 'outline', COLORS.highlight)
       .setOrigin(0.5)
-      .setStroke('#1a0c08', 4)
       .setDepth(TRIAL_OVERLAY_DEPTH)
       .setAlpha(0);
     this.tweens.add({

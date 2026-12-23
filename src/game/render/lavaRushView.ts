@@ -28,9 +28,13 @@ const SHAFT_WIDTH = 20;
 const GLOW_SIZE = 6 * TILE_SIZE;
 const RING_RADIUS = 5 * TILE_SIZE;
 const RING_DELAYS_MS = [0, 200, 400] as const;
-/** Each new digit starts this big, shrinks to its size, then fades so it doesn't hide the maze. */
+/**
+ * The digits are the heading font (Cinzel Bold 16 px, with its dark outline) at 3×: a whole number,
+ * so each font pixel is a 3 × 3 block once the pop settles.
+ */
+const DIGIT_SCALE = 3;
+/** Each new digit starts this much bigger, shrinks to its size, then fades so it doesn't hide the maze. */
 const DIGIT_POP_SCALE = 1.6;
-const DIGIT_SIZE_PX = 48;
 /** The vents' glow: the lava's own orange, about two tiles across. */
 const VENT_GLOW_COLOR = 0xff6a20;
 const VENT_GLOW_SIZE = 2.5 * TILE_SIZE;
@@ -77,9 +81,8 @@ export function createLavaRushView(
     .setAlpha(0);
 
   // The digit sits in the middle of the frame (the play area below the HUD), over everything else.
-  const digit = addText(scene, frame.x + frame.width / 2, frame.y + frame.height / 2, '', 'body', '#ffe6a8')
-    .setFontSize(DIGIT_SIZE_PX)
-    .setStroke('#1a0c08', 6)
+  const digit = addText(scene, frame.x + frame.width / 2, frame.y + frame.height / 2, '', 'heading', '#ffe6a8')
+    .setScale(DIGIT_SCALE)
     .setOrigin(0.5)
     .setDepth(TRIAL_OVERLAY_DEPTH)
     .setVisible(false);
@@ -128,8 +131,8 @@ export function createLavaRushView(
         digit.setVisible(false);
         return;
       }
-      digit.setText(String(next)).setVisible(true).setAlpha(1).setScale(DIGIT_POP_SCALE);
-      scene.tweens.add({ targets: digit, scale: 1, duration: 200, ease: 'Back.Out' });
+      digit.setText(String(next)).setVisible(true).setAlpha(1).setScale(DIGIT_SCALE * DIGIT_POP_SCALE);
+      scene.tweens.add({ targets: digit, scale: DIGIT_SCALE, duration: 200, ease: 'Back.Out' });
       scene.tweens.add({ targets: digit, alpha: 0.2, delay: 450, duration: 450 });
     },
   };

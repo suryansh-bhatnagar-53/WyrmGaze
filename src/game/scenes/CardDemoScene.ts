@@ -62,7 +62,7 @@ export class CardDemoScene extends Phaser.Scene {
   /** The Wyrm's eyes, for The Gaze only. */
   private eyes: WyrmEyes | null = null;
   /** Lava Rush's study line ("MOVE WHEN READY 0:15"), the HUD's in the maze; Lava Rush only. */
-  private studyLine: Phaser.GameObjects.Text | null = null;
+  private studyLine: Phaser.GameObjects.BitmapText | null = null;
   private accumulatorMs = 0;
   private restarting = false;
 
@@ -103,9 +103,8 @@ export class CardDemoScene extends Phaser.Scene {
     this.actorView = createActorView(this, this.run.sim, LAYOUT);
     if (card === 'the-gaze') this.eyes = createWyrmEyes(this, box.width / 2, EYES_Y, EYES_SCALE);
     if (card === 'lavaRush') {
-      this.studyLine = addText(this, box.width / 2, STUDY_LINE_Y, '', 'small', COLORS.highlight)
+      this.studyLine = addText(this, box.width / 2, STUDY_LINE_Y, '', 'outline', COLORS.highlight)
         .setOrigin(0.5)
-        .setStroke('#1a0c08', 2)
         .setDepth(TRIAL_OVERLAY_DEPTH);
     }
     if (this.renderer.type === Phaser.WEBGL) Phaser.Actions.AddEffectBloom(this.cameras.main, MAZE_BLOOM);

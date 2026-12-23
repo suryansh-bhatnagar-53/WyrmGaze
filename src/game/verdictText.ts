@@ -30,7 +30,8 @@ export const TAUNT_NONE_BACK = "I'll call none back. Even one hunter is too many
 
 /**
  * The Verdict screen fits 6 body lines: they start at y 72, 14 px apart, so the 6th sits at 142,
- * above the dev line (160) and the button (220). Each line is 10 px monospace on a 480 px screen.
+ * above the dev line (160) and the button (220). Each line is Wyrm 6 (the `ui` font, 9 px line) on
+ * a 480 px screen; fontMetrics.test.ts measures every line in the real font.
  */
 export const VERDICT_MAX_LINES = 6;
 

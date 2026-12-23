@@ -4,7 +4,7 @@ import { SFX } from '../assets/manifest';
 import { playSfx } from '../audio/sfx';
 import { GAME_WIDTH } from '../display';
 import { showDevLine, type DevLineData } from '../input/debugKeys';
-import { reportLines } from '../runReport';
+import { reportRows } from '../runReport';
 import { SceneKey } from '../sceneKeys';
 import { createTextButton, onConfirm } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
@@ -26,7 +26,7 @@ export class ChapterCompleteScene extends Phaser.Scene {
     assetsOf(this).music.stop();
     playSfx(this, SFX.chapterComplete);
     drawPlaceholder(this, { title: 'CHAPTER 1 COMPLETE', lines: ['Your steps, revealed at last:'] });
-    const tableBottom = drawReportTable(this, 88, reportLines(data.run.results));
+    const tableBottom = drawReportTable(this, 88, reportRows(data.run.results));
 
     let leaving = false;
     const toTitle = (): void => {

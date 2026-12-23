@@ -38,7 +38,7 @@ export class CoinTossScene extends Phaser.Scene {
   private coin!: Phaser.GameObjects.Image;
   /** The coin's sigils (its emissive layer), added on top, as the actors' glow is. */
   private coinGlow!: Phaser.GameObjects.Image;
-  private result!: Phaser.GameObjects.Text;
+  private result!: Phaser.GameObjects.BitmapText;
   private heartbeat: GameSound | null = null;
   private spin: GameSound | null = null;
 
@@ -62,7 +62,7 @@ export class CoinTossScene extends Phaser.Scene {
       .setScale(COIN_SCALE)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setVisible(false);
-    this.result = addText(this, GAME_WIDTH / 2, RESULT_Y, coinLine(this.run.coin), 'body', COLORS.highlight).setOrigin(0.5).setVisible(false);
+    this.result = addText(this, GAME_WIDTH / 2, RESULT_Y, coinLine(this.run.coin), 'ui', COLORS.highlight).setOrigin(0.5).setVisible(false);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.stopLoops());
 
     let leaving = false;

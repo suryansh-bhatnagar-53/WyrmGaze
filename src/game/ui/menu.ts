@@ -3,7 +3,7 @@ import { SFX } from '../assets/manifest';
 import { playSfx } from '../audio/sfx';
 import { COLORS } from '../display';
 import { onAction } from '../input/actions';
-import { addText } from './text';
+import { addText, setTextColor, type TextFont } from './text';
 
 /** Enter (the confirm action) with the menu's select sound. */
 export function onConfirm(scene: Phaser.Scene, handler: () => void): void {
@@ -31,11 +31,11 @@ export function createTextButton(
   y: number,
   label: string,
   onClick: () => void,
-): Phaser.GameObjects.Text {
+): Phaser.GameObjects.BitmapText {
   const button = addText(scene, x, y, label).setOrigin(0.5);
   button.setInteractive({ useHandCursor: true });
-  button.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => button.setColor(COLORS.highlight));
-  button.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => button.setColor(COLORS.text));
+  button.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => setTextColor(button, COLORS.highlight));
+  button.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => setTextColor(button, COLORS.text));
   // Pointer *up*, not down: on touch screens the browser only allows full
   // screen (an Options setting) from pointer up, so every button uses it.
   button.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => {
@@ -55,7 +55,7 @@ export interface MenuItem {
 /**
  * A vertical menu. Up/Down (or W/S) move the cursor, Enter picks, and the
  * mouse can hover and click. Moving and picking play the menu sounds.
- * Returns the text objects so a scene can hide them.
+ * Returns the text objects so a scene can hide them. `font`: `ui`, or `menu` on the title screen.
  */
 export function createMenu(
   scene: Phaser.Scene,
@@ -63,14 +63,15 @@ export function createMenu(
   topY: number,
   items: readonly MenuItem[],
   spacing = 16,
-): Phaser.GameObjects.Text[] {
+  font: TextFont = 'ui',
+): Phaser.GameObjects.BitmapText[] {
   const isEnabled = (index: number): boolean => items[index]?.enabled !== false;
 
   // Start on the first item that can be picked.
   let selected = items.findIndex((_, index) => isEnabled(index));
 
   const texts = items.map((item, index) => {
-    const text = addText(scene, centerX, topY + index * spacing, item.label).setOrigin(0.5);
+    const text = addText(scene, centerX, topY + index * spacing, item.label, font).setOrigin(0.5);
     if (isEnabled(index)) {
       text.setInteractive({ useHandCursor: true });
       text.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => {
@@ -90,11 +91,11 @@ export function createMenu(
     texts.forEach((text, index) => {
       const label = items[index]?.label ?? '';
       if (!isEnabled(index)) {
-        text.setText(label).setColor(COLORS.disabledText);
+        setTextColor(text.setText(label), COLORS.disabledText);
       } else if (index === selected) {
-        text.setText(`> ${label} <`).setColor(COLORS.highlight);
+        setTextColor(text.setText(`> ${label} <`), COLORS.highlight);
       } else {
-        text.setText(label).setColor(COLORS.text);
+        setTextColor(text.setText(label), COLORS.text);
       }
     });
   }

@@ -24,17 +24,25 @@ export class TitleScene extends Phaser.Scene {
     // Back from a run (Quit to title, or the end screens): the cave's music fades out.
     assetsOf(this).music.stop();
 
-    addText(this, centerX, 50, 'WYRMGAZE', 'title', COLORS.crimsonText).setOrigin(0.5);
-    addText(this, centerX, 72, 'Rise of the Slayer', 'body', COLORS.highlight).setOrigin(0.5);
+    addText(this, centerX, 50, 'WYRMGAZE', 'heading', COLORS.crimsonText).setOrigin(0.5);
+    addText(this, centerX, 72, 'Rise of the Slayer', 'ui', COLORS.highlight).setOrigin(0.5);
 
-    createMenu(this, centerX, 130, [
-      { label: 'New Game', onSelect: () => this.newGame() },
-      { label: 'Continue Game', onSelect: () => undefined, enabled: false },
-      { label: 'Options', onSelect: () => this.openOptions() },
-      { label: 'Exit', onSelect: () => this.scene.start(SceneKey.Thanks) },
-    ]);
+    // The title menu is the only one in the menu font (Cinzel), as in the approved title preview.
+    createMenu(
+      this,
+      centerX,
+      130,
+      [
+        { label: 'New Game', onSelect: () => this.newGame() },
+        { label: 'Continue Game', onSelect: () => undefined, enabled: false },
+        { label: 'Options', onSelect: () => this.openOptions() },
+        { label: 'Exit', onSelect: () => this.scene.start(SceneKey.Thanks) },
+      ],
+      16,
+      'menu',
+    );
 
-    addText(this, centerX, GAME_HEIGHT - 12, 'Arrows/WASD + Enter, or click', 'small', COLORS.dimText).setOrigin(0.5);
+    addText(this, centerX, GAME_HEIGHT - 12, 'Arrows/WASD + Enter, or click', 'ui', COLORS.dimText).setOrigin(0.5);
   }
 
   /**

@@ -10,6 +10,9 @@ export function readPublicBytes(path: string): Uint8Array;
 /** zlib-inflates bytes (a PNG's pixel data, for the art tests' PNG reader). */
 export function inflateBytes(bytes: Uint8Array): Uint8Array;
 
+/** How many bytes `bytes` take gzipped (as a web server compresses text files: the first-load guard). */
+export function gzippedSize(bytes: Uint8Array): number;
+
 /** public/<path>, parsed as JSON. Check its shape before trusting it. */
 export function readPublicJson(path: string): unknown;
 

@@ -97,5 +97,9 @@
   "gate_unseal": "Sealed Gate: the last rune taken, with the seal-breaking frames",
   "beam_reveal": "Lava Rush: as the beam lands on the exit",
   "hatchlings_bow": "The Gaze: once per opening, as the hatchlings bow to the open eyes"
+ },
+ "milestone5": {
+  "logo_sting": "with the SURYABIT GAMES logo flicker, once (after \"Press any key\", so audio is unlocked)",
+  "ui_slider_tick": "each step of an Options slider (and the volume rows, so the player hears the new level)"
  }
 }

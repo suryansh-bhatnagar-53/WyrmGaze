@@ -7,10 +7,10 @@
  *   1  Mossy Entrance         50        50   60  +3
  *   2  Mossy Entrance         83        50   60  CAUGHT
  *
- * (Steps, Shortest and Par are right-aligned; the death row has no verdict.)
- *
- * Every line is padded to the same length, so the block can be centred and
- * still line up in a monospace font.
+ * The game's font (Wyrm 6) isn't monospace, so the table can't line up by
+ * padding with spaces: each row is a list of cells, and ui/reportTable.ts draws
+ * every column at its own x, left- or right-aligned (REPORT_COLUMNS). The
+ * column widths are in pixels; the font tests check every real cell fits.
  */
 import type { MazeResult } from '../core/run';
 import type { DeathCause } from '../core/runShape';
@@ -27,30 +27,52 @@ export interface DeathRow {
   readonly cause: DeathCause;
 }
 
-const CAVE_WIDTH = 18;
+/** One row's cells: #, cave, steps, shortest, par, and the verdict (or how the run ended). */
+export type ReportRow = readonly [number: string, cave: string, steps: string, shortest: string, par: string, last: string];
 
-function row(number: string, cave: string, steps: string, shortest: string, par: string, last: string): string {
-  return [
-    number.padEnd(1),
-    cave.slice(0, CAVE_WIDTH).padEnd(CAVE_WIDTH),
-    steps.padStart(5),
-    shortest.padStart(8),
-    par.padStart(3),
-    last.padEnd(7),
-  ].join('  ');
+export interface ReportColumn {
+  /** In game pixels, at the ui font's size. */
+  readonly width: number;
+  readonly align: 'left' | 'right';
 }
 
-export function reportLines(results: readonly MazeResult[], death?: DeathRow): string[] {
-  const lines = [row('#', 'Cave', 'Steps', 'Shortest', 'Par', 'Verdict')];
+/** The six columns, in ReportRow's order; numbers are right-aligned so their digits line up. */
+export const REPORT_COLUMNS: readonly ReportColumn[] = [
+  { width: 8, align: 'right' },
+  { width: 90, align: 'left' },
+  { width: 26, align: 'right' },
+  { width: 40, align: 'right' },
+  { width: 20, align: 'right' },
+  { width: 34, align: 'left' },
+];
+
+/** The space between two columns, in game pixels. */
+export const REPORT_COLUMN_GAP = 10;
+
+export const REPORT_HEADER: ReportRow = ['#', 'Cave', 'Steps', 'Shortest', 'Par', 'Verdict'];
+
+/** The table's rows, the header first. */
+export function reportRows(results: readonly MazeResult[], death?: DeathRow): ReportRow[] {
+  const rows: ReportRow[] = [REPORT_HEADER];
   results.forEach((result, i) => {
     // The final trial gets no verdict.
     const verdict = result.verdict === null ? '(trial)' : formatVerdict(result.verdict);
-    lines.push(row(String(i + 1), result.name, String(result.steps), String(result.shortestPath), String(result.par), verdict));
+    rows.push([String(i + 1), result.name, String(result.steps), String(result.shortestPath), String(result.par), verdict]);
   });
   if (death) {
-    lines.push(
-      row(String(death.mazeNumber), death.name, String(death.steps), String(death.shortestPath), String(death.par), death.cause.toUpperCase()),
-    );
+    rows.push([
+      String(death.mazeNumber),
+      death.name,
+      String(death.steps),
+      String(death.shortestPath),
+      String(death.par),
+      death.cause.toUpperCase(),
+    ]);
   }
-  return lines;
+  return rows;
+}
+
+/** The table's whole width in game pixels: the columns and the gaps between them. */
+export function reportWidth(): number {
+  return REPORT_COLUMNS.reduce((sum, column) => sum + column.width, 0) + REPORT_COLUMN_GAP * (REPORT_COLUMNS.length - 1);
 }

@@ -2,7 +2,15 @@
 // The pack is generated output (tools/art, tools/audio): when one of these fails, the pack or
 // the manifest is wrong, never fix it by hand-editing a PNG, JSON or audio file.
 import { describe, expect, it } from 'vitest';
-import { publicFileExists, readDemoDefs, readMazeDefs, readProjectText, readPublicBytes, readPublicJson } from '../../scripts/publicFiles.js';
+import {
+  gzippedSize,
+  publicFileExists,
+  readDemoDefs,
+  readMazeDefs,
+  readProjectText,
+  readPublicBytes,
+  readPublicJson,
+} from '../../scripts/publicFiles.js';
 import type { MazeDef } from '../../src/core/maze';
 import {
   ATLASES,
@@ -14,6 +22,8 @@ import {
   DEMO_ART_HEIGHT,
   DEMO_ART_WIDTH,
   DRAKE_STEP_SFX,
+  FONTS,
+  FONT_LICENCE_FILE,
   LAVA_SPREAD_SFX,
   MAZE_ART_HEIGHT,
   MAZE_ART_WIDTH,
@@ -108,18 +118,56 @@ describe('the shipped files (what the build copies into dist/)', () => {
 });
 
 describe('the first load (BootScene, before "Press any key")', () => {
-  it('is only the atlases and the sound list: the ladder and every sound load later, in the background', () => {
-    const expected = new Set([...Object.values(ATLASES).flatMap((atlas) => [atlas.image, atlas.frames]), AUDIO_LIST_FILE]);
+  it('is only the atlases, the fonts and the sound list: the ladder and every sound load later, in the background', () => {
+    const expected = new Set([
+      ...Object.values(ATLASES).flatMap((atlas) => [atlas.image, atlas.frames]),
+      ...Object.values(FONTS).flatMap((font) => [font.image, font.data]),
+      AUDIO_LIST_FILE,
+    ]);
     expect(new Set(bootFiles())).toEqual(expected);
     expect(bootFiles().filter((file) => file.startsWith('assets/ladder/') || /\.(ogg|mp3)$/.test(file))).toEqual([]);
   });
 
-  // About 26 KB since pack v1.6 added the trial, coin and rune atlases (about 8 KB) and v1.7 the
-  // hatchling's (about 1 KB). The budget is
-  // 600 KB with the code (section 10 of CLAUDE.md); this keeps big files out of it by mistake.
-  it('stays small: at most 30 KB of files besides the code', () => {
-    const bytes = bootFiles().reduce((sum, file) => sum + readPublicBytes(file).length, 0);
-    expect(bytes).toBeLessThanOrEqual(30_000);
+  /**
+   * Bytes over the wire, as GitHub Pages serves them: a PNG as it is (already compressed), a text
+   * file (JSON, XML) gzipped. The fonts' XML is 48 KB on disk but about 5 KB gzipped.
+   */
+  function wireBytes(file: string): number {
+    const bytes = readPublicBytes(file);
+    return file.endsWith('.png') ? bytes.length : gzippedSize(bytes);
+  }
+
+  // About 26 KB since pack v1.8's fonts (about 14 KB over the wire; the atlases and the sound list
+  // about 12 KB). The budget is 600 KB with the code (section 10 of CLAUDE.md); 45 KB leaves room for
+  // the logo (about 10 KB, phase 3) and keeps big files out by mistake.
+  it('stays small: at most 45 KB over the wire besides the code', () => {
+    const bytes = bootFiles().reduce((sum, file) => sum + wireBytes(file), 0);
+    expect(bytes).toBeLessThanOrEqual(45_000);
+  });
+});
+
+describe('the fonts (pack v1.8, ASSETS.md "Fonts")', () => {
+  it('ship as PNG + BMFont XML (what Phaser reads), never the .fnt text files', () => {
+    for (const font of Object.values(FONTS)) {
+      expect(shipped).toContain(font.image);
+      expect(shipped).toContain(font.data);
+    }
+    expect(shipped.filter((file) => file.endsWith('.fnt'))).toEqual([]);
+  });
+
+  it("ship with Cinzel's licence (the OFL asks for it with any version of the font)", () => {
+    expect(shipped).toContain(FONT_LICENCE_FILE);
+    expect(new TextDecoder().decode(readPublicBytes(FONT_LICENCE_FILE))).toContain('SIL OPEN FONT LICENSE');
+  });
+
+  it('name their own glyph sheet, at the size the XML says', () => {
+    for (const font of Object.values(FONTS)) {
+      const xml = new TextDecoder().decode(readPublicBytes(font.data));
+      const page = /<page id="0" file="([^"]+)"/.exec(xml)?.[1];
+      expect(page, font.data).toBe(font.image.split('/').pop());
+      const scale = /<common\b[^>]*scaleW="(\d+)"[^>]*scaleH="(\d+)"/.exec(xml);
+      expect(pngSize(readPublicBytes(font.image)), font.image).toEqual({ width: Number(scale?.[1]), height: Number(scale?.[2]) });
+    }
   });
 });
 

@@ -66,11 +66,51 @@ export const AUDIO_LIST_FILE = 'assets/audio/audio.json';
 export const AUDIO_LIST_KEY = 'audio-list';
 
 /**
- * What BootScene loads before "Press any key": the atlases and the audio list, each file once (the
- * first-load budget is 600 KB with the code). Everything else loads in the background afterwards.
+ * A bitmap font: its glyph sheet (white glyphs, tinted for colour) and its BMFont XML, the format
+ * Phaser's BitmapText loader reads. (The pack's `.fnt` files hold the same data in BMFont's text
+ * format, which Phaser can't read, so they don't ship.)
+ */
+export interface FontFile {
+  readonly key: string;
+  readonly image: string;
+  readonly data: string;
+}
+
+/**
+ * The game's four fonts (pack v1.8, ASSETS.md "Fonts"). Boot loads them before "Press any key",
+ * whose prompt is already text. About 14 KB over the wire (the PNGs 9 KB, the XML gzipped).
+ */
+export const FONTS = {
+  /** Wyrm 6 (line 9, base 6): all game text. */
+  ui: { key: 'font-ui', image: 'assets/fonts/ui.png', data: 'assets/fonts/ui.xml' },
+  /** Wyrm 6 with a 1 px dark outline (line 11), the same advances: text drawn over the maze. */
+  outline: { key: 'font-ui-outline', image: 'assets/fonts/ui_outline.png', data: 'assets/fonts/ui_outline.xml' },
+  /** Cinzel Bold 16 px with a 1 px dark outline (line 24): screen titles. */
+  heading: { key: 'font-heading', image: 'assets/fonts/heading.png', data: 'assets/fonts/heading.xml' },
+  /** Cinzel Bold 12 px with a 1 px dark outline (line 19): the title menu. */
+  menu: { key: 'font-menu', image: 'assets/fonts/menu.png', data: 'assets/fonts/menu.xml' },
+} as const satisfies Record<string, FontFile>;
+
+/**
+ * Cinzel's licence (SIL Open Font License 1.1). A bitmap font made from Cinzel is a "Modified
+ * Version" under the OFL, so the licence must travel with it: it ships next to the fonts, though the
+ * game never loads it. (Wyrm 6 is original art, © Suryansh Bhatnagar, so it needs none.)
+ */
+export const FONT_LICENCE_FILE = 'assets/fonts/OFL-Cinzel.txt';
+
+/**
+ * What BootScene loads before "Press any key": the atlases, the fonts and the audio list, each file
+ * once (the first-load budget is 600 KB with the code). Everything else loads in the background
+ * afterwards.
  */
 export function bootFiles(): string[] {
-  return [...new Set([...Object.values(ATLASES).flatMap((atlas) => [atlas.image, atlas.frames]), AUDIO_LIST_FILE])];
+  return [
+    ...new Set([
+      ...Object.values(ATLASES).flatMap((atlas) => [atlas.image, atlas.frames]),
+      ...Object.values(FONTS).flatMap((font) => [font.image, font.data]),
+      AUDIO_LIST_FILE,
+    ]),
+  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -335,11 +375,11 @@ export function caveEffects(list: AudioList, info: MazeAssetInfo): SoundFile[] {
 // What the build ships.
 
 /**
- * Every file in public/ the game can load, sorted, each once. The build copies exactly these into
+ * Every file in public/ the game can load, plus the font licence, sorted, each once. The build copies exactly these into
  * dist/ (vite.config.ts); a missing file stops the build there. `demoIds`: the cards' demo mazes.
  */
 export function shippedFiles(mazes: readonly MazeAssetInfo[], list: AudioList, demoIds: readonly string[]): string[] {
-  const files = new Set<string>([...bootFiles(), ...ladderFiles()]);
+  const files = new Set<string>([...bootFiles(), FONT_LICENCE_FILE, ...ladderFiles()]);
   for (const demoId of demoIds) for (const image of demoImages(demoId)) files.add(image.file);
   const sounds = [...commonSounds(list), ...ladderSounds(list)];
   for (const maze of mazes) {

@@ -15,6 +15,7 @@ import {
   verdictScreenLines,
   type VerdictScreen,
 } from '../../src/game/verdictText';
+import { SCREEN_LINE_MAX_PX, widthIn } from './gameFonts';
 
 const VERDICTS: readonly Verdict[] = [3, 2, 1, 0, -1];
 
@@ -146,21 +147,16 @@ describe('no two lines on a Verdict screen contradict each other', () => {
 });
 
 describe('every Verdict screen fits', () => {
-  /**
-   * 10 px monospace: a character is at most 0.6 em wide (Courier New, the widest usual one; Consolas
-   * is 0.55), so 6 px. 74 characters is 444 px, leaving 18 px each side of the 480 px screen.
-   * The browser check measures the real widths.
-   */
-  const MAX_CHARS = 74;
   const caveNames = allMazes().map((maze) => maze.name);
 
-  it(`in ${VERDICT_MAX_LINES} lines and ${MAX_CHARS} characters a line, for every case, cave and count`, () => {
+  // Measured in the real font (Wyrm 6, gameFonts.ts): 444 px leaves 18 px each side of the screen.
+  it(`in ${VERDICT_MAX_LINES} lines of at most ${SCREEN_LINE_MAX_PX} px, for every case, cave and count`, () => {
     for (const verdict of VERDICTS) {
       for (const change of [-1, 0, 1, 2, 3]) {
         for (const nextCaveName of caveNames) {
           const lines = verdictScreenLines({ mazesCleared: 4, verdict, modifierChange: change, nextCaveName, nextHunters: 6 });
           expect(lines.length, `${verdict} ${change}`).toBeLessThanOrEqual(VERDICT_MAX_LINES);
-          for (const line of lines) expect(line.length, line).toBeLessThanOrEqual(MAX_CHARS);
+          for (const line of lines) expect(widthIn('ui', line), line).toBeLessThanOrEqual(SCREEN_LINE_MAX_PX);
         }
       }
     }
@@ -243,9 +239,9 @@ describe('hand test on ?seed=4 (Fungal, Bone, Flooded, Kobold, Forge, Antechambe
 });
 
 describe('the open Forge\'s cue', () => {
-  it("is Suryansh's wording, one line that fits the screen (at 6 px a character, the widest monospace)", () => {
+  it("is Suryansh's wording, one line that fits the screen in the outlined font (drawn over the maze)", () => {
     expect(OPEN_LAYOUT_CUE).toBe('The pits have cooled. New paths are open.');
-    expect(OPEN_LAYOUT_CUE.length * 6).toBeLessThanOrEqual(444);
+    expect(widthIn('outline', OPEN_LAYOUT_CUE)).toBeLessThanOrEqual(SCREEN_LINE_MAX_PX);
   });
 });
 

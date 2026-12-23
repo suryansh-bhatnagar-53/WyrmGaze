@@ -6,7 +6,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inflateSync } from 'node:zlib';
+import { gzipSync, inflateSync } from 'node:zlib';
 
 /** The repo root (this file lives in scripts/). */
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -25,6 +25,11 @@ export function readPublicBytes(path) {
 /** zlib-inflates bytes (a PNG's pixel data, for the art tests' PNG reader, tests/game/pngPixels.ts). */
 export function inflateBytes(bytes) {
   return new Uint8Array(inflateSync(bytes));
+}
+
+/** How many bytes `bytes` take gzipped (as a web server compresses text files: the first-load guard). */
+export function gzippedSize(bytes) {
+  return gzipSync(bytes).length;
 }
 
 /** public/<path>, parsed as JSON. */

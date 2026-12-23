@@ -4,7 +4,7 @@ import { SFX } from '../assets/manifest';
 import { playSfx } from '../audio/sfx';
 import { GAME_WIDTH } from '../display';
 import { showDevLine, type DevLineData } from '../input/debugKeys';
-import { reportLines, type DeathRow } from '../runReport';
+import { reportRows, type DeathRow } from '../runReport';
 import { newRun } from '../runSetup';
 import { SceneKey } from '../sceneKeys';
 import { createMenu, onBack } from '../ui/menu';
@@ -38,7 +38,7 @@ export class GameOverScene extends Phaser.Scene {
       lines: [`${burned ? 'The lava took you.' : 'The hunters caught you.'} Death means a new run of the chapter.`],
       hint: 'Esc: title',
     });
-    const tableBottom = drawReportTable(this, 88, reportLines(data.run.results, data.death));
+    const tableBottom = drawReportTable(this, 88, reportRows(data.run.results, data.death));
 
     // A local flag so a double press (key + click in one frame) acts once.
     let leaving = false;

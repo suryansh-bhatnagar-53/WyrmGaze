@@ -7,10 +7,11 @@ import { STARTING_HEARTS } from '../../core/tuning';
 import { ATLASES } from '../assets/manifest';
 import { isMuted } from '../audio/mute';
 import { COLORS, GAME_WIDTH, HUD_HEIGHT } from '../display';
+import { HUD_COLUMNS, HUD_ROW_Y } from '../hudLayout';
 import { studyReadout } from '../lavaRushTimeline';
 import { createWyrmEyes, type WyrmEyes } from '../render/wyrmEyes';
 import { SceneKey } from '../sceneKeys';
-import { addText } from '../ui/text';
+import { addText, setTextColor } from '../ui/text';
 
 export interface HudSceneData {
   mazeNumber: number;
@@ -39,9 +40,9 @@ export class HudScene extends Phaser.Scene {
   private hearts: Phaser.GameObjects.Image[] = [];
   private runeMarks: Phaser.GameObjects.Image[] = [];
   private eyes!: WyrmEyes;
-  private huntersLabel!: Phaser.GameObjects.Text;
-  private stepsLabel!: Phaser.GameObjects.Text;
-  private timeLabel!: Phaser.GameObjects.Text;
+  private huntersLabel!: Phaser.GameObjects.BitmapText;
+  private stepsLabel!: Phaser.GameObjects.BitmapText;
+  private timeLabel!: Phaser.GameObjects.BitmapText;
 
   constructor() {
     super(SceneKey.Hud);
@@ -64,16 +65,18 @@ export class HudScene extends Phaser.Scene {
       });
     }
 
-    addText(this, 48, 4, `MAZE ${data.mazeNumber}/${MAZES_PER_RUN}`, 'small');
-    addText(this, 48, 16, data.caveName, 'small', COLORS.dimText);
+    const [top, bottom] = HUD_ROW_Y;
+    const { maze, counts, time } = HUD_COLUMNS;
+    addText(this, maze.x, top, `MAZE ${data.mazeNumber}/${MAZES_PER_RUN}`);
+    addText(this, maze.x, bottom, data.caveName, 'ui', COLORS.dimText);
 
     // The Wyrm's eyes, in the middle of the strip.
     this.eyes = createWyrmEyes(this, GAME_WIDTH / 2, 15);
 
-    this.huntersLabel = addText(this, 300, 4, '', 'small');
-    this.stepsLabel = addText(this, 300, 16, '', 'small');
-    this.timeLabel = addText(this, 380, 4, '', 'small');
-    const muteLabel = addText(this, 380, 16, '', 'small', COLORS.dimText);
+    this.huntersLabel = addText(this, counts.x, top, '');
+    this.stepsLabel = addText(this, counts.x, bottom, '');
+    this.timeLabel = addText(this, time.x, top, '');
+    const muteLabel = addText(this, time.x, bottom, '', 'ui', COLORS.dimText);
 
     // Muting is global (the game's sound manager), so the HUD listens for it.
     // The event carries the new value; see audio/mute.ts for why we don't
@@ -109,8 +112,10 @@ export class HudScene extends Phaser.Scene {
     const study = this.trial?.kind === 'lavaRush' ? studyReadout(this.trial.rules, sim.elapsedTicks) : null;
     const timeText = study ?? (sim.lava.started ? 'LAVA!' : `TIME ${formatTime(secondsLeft(sim))}`);
     if (this.timeLabel.text !== timeText) {
-      this.timeLabel.setText(timeText);
-      this.timeLabel.setColor(study !== null ? COLORS.highlight : sim.lava.started ? COLORS.crimsonText : COLORS.text);
+      setTextColor(
+        this.timeLabel.setText(timeText),
+        study !== null ? COLORS.highlight : sim.lava.started ? COLORS.crimsonText : COLORS.text,
+      );
     }
 
     if (this.trial?.kind === 'sealed-gate') {
@@ -127,8 +132,8 @@ export class HudScene extends Phaser.Scene {
   }
 }
 
-/** Phaser redraws a text's texture on every setText, so skip it when nothing changed. */
-function setTextIfChanged(label: Phaser.GameObjects.Text, text: string): void {
+/** setText measures the line again, so skip it when nothing changed (the HUD refreshes every frame). */
+function setTextIfChanged(label: Phaser.GameObjects.BitmapText, text: string): void {
   if (label.text !== text) label.setText(text);
 }
 

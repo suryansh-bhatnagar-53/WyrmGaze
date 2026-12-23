@@ -22,9 +22,9 @@ export class LogoScene extends Phaser.Scene {
   create(): void {
     const centerX = GAME_WIDTH / 2;
     const centerY = GAME_HEIGHT / 2;
-    addText(this, centerX, centerY - 8, 'SURYABIT GAMES', 'title', COLORS.highlight).setOrigin(0.5);
-    addText(this, centerX, centerY + 14, '(logo placeholder)', 'small', COLORS.dimText).setOrigin(0.5);
-    addText(this, centerX, GAME_HEIGHT - 12, 'Enter: skip', 'small', COLORS.dimText).setOrigin(0.5);
+    addText(this, centerX, centerY - 8, 'SURYABIT GAMES', 'heading', COLORS.highlight).setOrigin(0.5);
+    addText(this, centerX, centerY + 14, '(logo placeholder)', 'ui', COLORS.dimText).setOrigin(0.5);
+    addText(this, centerX, GAME_HEIGHT - 12, 'Enter: skip', 'ui', COLORS.dimText).setOrigin(0.5);
 
     this.time.delayedCall(LOGO_DURATION_MS, () => this.next());
     onConfirm(this, () => this.next());

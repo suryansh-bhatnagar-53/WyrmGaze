@@ -35,11 +35,11 @@ export class OptionsScene extends Phaser.Scene {
     const centerX = GAME_WIDTH / 2;
     drawDimLayer(this, 0.95);
 
-    addText(this, centerX, 30, 'OPTIONS', 'title', COLORS.crimsonText).setOrigin(0.5);
+    addText(this, centerX, 30, 'OPTIONS', 'heading', COLORS.crimsonText).setOrigin(0.5);
     SECTIONS.forEach((line, index) => {
       addText(this, centerX, 70 + index * 16, line).setOrigin(0.5);
     });
-    addText(this, centerX, 160, '(placeholders: settings arrive in Milestone 5)', 'small', COLORS.dimText).setOrigin(0.5);
+    addText(this, centerX, 160, '(placeholders: settings arrive in Milestone 5)', 'ui', COLORS.dimText).setOrigin(0.5);
 
     createMenu(this, centerX, 220, [{ label: 'Back (Esc)', onSelect: () => this.close() }]);
     onBack(this, () => this.close());

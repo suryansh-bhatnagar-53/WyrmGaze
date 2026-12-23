@@ -80,7 +80,7 @@ export class JudgementScene extends Phaser.Scene {
       }),
       () => {
         zones[judgement].setFillStyle(ZONE_COLORS[judgement].lit);
-        addText(this, GAME_WIDTH / 2, OUTCOME_Y, judgementLine(judgement), 'body', COLORS.crimsonText).setOrigin(0.5);
+        addText(this, GAME_WIDTH / 2, OUTCOME_Y, judgementLine(judgement), 'ui', COLORS.crimsonText).setOrigin(0.5);
         const sound = OUTCOME_SOUND[judgement];
         if (sound) playSfx(this, sound);
       },
@@ -129,9 +129,9 @@ export class JudgementScene extends Phaser.Scene {
   private chip(index: number, label: string): () => void {
     const x = GAME_WIDTH / 2 + (index - 2) * CHIP_SPACING;
     const parts = [
-      addText(this, x, CHIP_Y - 14, index === 4 ? 'Forge' : `Maze ${index + 1}`, 'small', COLORS.dimText).setOrigin(0.5),
+      addText(this, x, CHIP_Y - 14, index === 4 ? 'Forge' : `Maze ${index + 1}`, 'ui', COLORS.dimText).setOrigin(0.5),
       this.add.rectangle(x, CHIP_Y, 40, 16, COLORS.panel).setStrokeStyle(1, COLORS.panelEdge),
-      addText(this, x, CHIP_Y, label, 'body', COLORS.highlight).setOrigin(0.5),
+      addText(this, x, CHIP_Y, label, 'ui', COLORS.highlight).setOrigin(0.5),
     ];
     parts.forEach((part) => part.setVisible(false));
     return () => parts.forEach((part) => part.setVisible(true));
@@ -145,18 +145,18 @@ export class JudgementScene extends Phaser.Scene {
       const width = (zone.to - zone.from) * BAR_WIDTH;
       const colors = ZONE_COLORS[zone.judgement];
       zones[zone.judgement] = this.add.rectangle(left, BAR_Y, width, 8, colors.dim).setOrigin(0, 0.5);
-      addText(this, left + width / 2, BAR_Y + 10, colors.label, 'small', COLORS.dimText).setOrigin(0.5, 0);
+      addText(this, left + width / 2, BAR_Y + 10, colors.label, 'ui', COLORS.dimText).setOrigin(0.5, 0);
     }
     this.add.rectangle(BAR_LEFT, BAR_Y, BAR_WIDTH, 8).setOrigin(0, 0.5).setStrokeStyle(1, COLORS.panelEdge);
     return zones;
   }
 
   /** The marker: a pointer over the bar with the mood above it, starting at 0. */
-  private drawMarker(): { parts: Phaser.GameObjects.Components.Transform[]; label: Phaser.GameObjects.Text } {
+  private drawMarker(): { parts: Phaser.GameObjects.Components.Transform[]; label: Phaser.GameObjects.BitmapText } {
     const x = barX(0);
     const pointer = this.add.triangle(x, BAR_Y - 8, 0, 0, 8, 0, 4, 5, COLORS.highlightFill).setOrigin(0.5, 0);
     const line = this.add.rectangle(x, BAR_Y, 2, 10, COLORS.highlightFill);
-    const label = addText(this, x, BAR_Y - 18, 'Mood 0', 'small', COLORS.highlight).setOrigin(0.5);
+    const label = addText(this, x, BAR_Y - 18, 'Mood 0', 'ui', COLORS.highlight).setOrigin(0.5);
     return { parts: [pointer, line, label], label };
   }
 }

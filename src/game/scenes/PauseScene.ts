@@ -29,25 +29,25 @@ export class PauseScene extends Phaser.Scene {
     const centerX = GAME_WIDTH / 2;
     drawDimLayer(this);
 
-    const title = addText(this, centerX, 70, 'PAUSED', 'title', COLORS.crimsonText).setOrigin(0.5);
+    const title = addText(this, centerX, 70, 'PAUSED', 'heading', COLORS.crimsonText).setOrigin(0.5);
     const menu = createMenu(this, centerX, 120, [
       { label: 'Resume', onSelect: () => this.startResume([title, ...menu]) },
       { label: 'Options', onSelect: () => this.openOptions() },
       { label: 'Quit to title', onSelect: () => this.quitToTitle() },
     ]);
-    addText(this, centerX, GAME_HEIGHT - 12, 'Esc: resume', 'small', COLORS.dimText).setOrigin(0.5);
+    addText(this, centerX, GAME_HEIGHT - 12, 'Esc: resume', 'ui', COLORS.dimText).setOrigin(0.5);
 
     onBack(this, () => this.startResume([title, ...menu]));
   }
 
   /** Hides the menu, counts 3-2-1, then hands control back to the maze. */
-  private startResume(toHide: Phaser.GameObjects.Text[]): void {
+  private startResume(toHide: Phaser.GameObjects.BitmapText[]): void {
     if (this.countingDown) return;
     this.countingDown = true;
     toHide.forEach((text) => text.setVisible(false));
 
     let remaining = COUNTDOWN_FROM;
-    const countdown = addText(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, String(remaining), 'title', COLORS.highlight).setOrigin(0.5);
+    const countdown = addText(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, String(remaining), 'heading', COLORS.highlight).setOrigin(0.5);
 
     this.time.addEvent({
       delay: COUNTDOWN_STEP_MS,

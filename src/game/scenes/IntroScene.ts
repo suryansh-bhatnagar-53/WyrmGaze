@@ -43,13 +43,13 @@ export class IntroScene extends Phaser.Scene {
     assetsOf(this).prefetchMaze(firstMazeId, playedMaze(firstMazeId, this.run.modifier).maze.layout);
 
     const centerX = GAME_WIDTH / 2;
-    addText(this, centerX, GAME_HEIGHT / 2 - 10, 'INTRO VIDEO', 'title', COLORS.crimsonText).setOrigin(0.5);
-    addText(this, centerX, GAME_HEIGHT / 2 + 14, '(placeholder: the video arrives in Milestone 5)', 'small', COLORS.dimText).setOrigin(0.5);
+    addText(this, centerX, GAME_HEIGHT / 2 - 10, 'INTRO VIDEO', 'heading', COLORS.crimsonText).setOrigin(0.5);
+    addText(this, centerX, GAME_HEIGHT / 2 + 14, '(placeholder: the video arrives in Milestone 5)', 'ui', COLORS.dimText).setOrigin(0.5);
 
     // "Hold Space to skip" with a bar that fills while Space is held.
     const barX = GAME_WIDTH - SKIP_BAR_WIDTH - 12;
     const barY = GAME_HEIGHT - 12;
-    addText(this, barX - 6, barY, 'Hold Space to skip', 'small', COLORS.dimText).setOrigin(1, 0.5);
+    addText(this, barX - 6, barY, 'Hold Space to skip', 'ui', COLORS.dimText).setOrigin(1, 0.5);
     this.add.rectangle(barX, barY, SKIP_BAR_WIDTH, 4, COLORS.panel).setOrigin(0, 0.5);
     this.skipFill = this.add.rectangle(barX, barY, SKIP_BAR_WIDTH, 4, COLORS.crimson).setOrigin(0, 0.5);
     this.skipFill.scaleX = 0;

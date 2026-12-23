@@ -17,14 +17,14 @@ export interface PlaceholderScreen {
 export function drawPlaceholder(scene: Phaser.Scene, screen: PlaceholderScreen): void {
   const centerX = GAME_WIDTH / 2;
 
-  addText(scene, centerX, 36, screen.title, 'title', COLORS.crimsonText).setOrigin(0.5);
+  addText(scene, centerX, 36, screen.title, 'heading', COLORS.crimsonText).setOrigin(0.5);
 
   (screen.lines ?? []).forEach((line, index) => {
     addText(scene, centerX, 72 + index * 14, line).setOrigin(0.5);
   });
 
   if (screen.hint) {
-    addText(scene, centerX, GAME_HEIGHT - 12, screen.hint, 'small', COLORS.dimText).setOrigin(0.5);
+    addText(scene, centerX, GAME_HEIGHT - 12, screen.hint, 'ui', COLORS.dimText).setOrigin(0.5);
   }
 }
 

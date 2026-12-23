@@ -1,4 +1,6 @@
-# WyrmGaze asset pack v1.7 (Milestones 3B, 4, 5 and the ladder transition)
+# WyrmGaze asset pack v1.8 (Milestones 3B, 4, 5 and the ladder transition)
+
+**Changes in v1.8 (Milestone 5):** bitmap fonts (`public/assets/fonts/`), the UI kit (`ui/kit`), particle sprites (`sprites/particles`) with a per-cave table, and two sounds (`logo_sting`, `ui_slider_tick`). New scripts: `tools/art/fonts_ui.py`, `tools/art/ui_kit.py`, `tools/audio/sfx_m5.py`. **One change from Claude Code's request:** the `ui` fonts are "Wyrm 6", an original pixel font, not Pixelify Sans (see Fonts). Everything else is unchanged. The intro video follows in v1.9.
 
 **Changes in v1.7:** The Gaze's reverence: `sprites/hatchling` (`bow0`, `bow1`: a hatchling bowing to the open eyes) and the sound `hatchlings_bow`. `trial_art.py` and `sfx_trials.py` make them. Everything from v1.6 is unchanged.
 
@@ -33,11 +35,14 @@ The scripts in `tools/` are code and fall under the repo's MIT licence.
 | `public/assets/tiles/lava.png` + `.json` | frames `lava0` … `lava7`, seamless | 16×16 each, play at ~8 fps |
 | `public/assets/logo/suryabit_logo.png` | SURYABIT GAMES boot logo (still) | 480×270 |
 | `public/assets/logo/suryabit_logo_flicker.png` + `.json` | 4-frame torch flicker of the same logo | 480×270 each; durations in `meta.frameDurationsMs` |
-| `public/assets/audio/…` + `audio.json` | the title theme, 8 music tracks, 8 ambience loops, 68 effects, each as `.ogg` and `.mp3` | see Audio |
+| `public/assets/audio/…` + `audio.json` | the title theme, 8 music tracks, 8 ambience loops, 70 effects, each as `.ogg` and `.mp3` | see Audio |
+| `public/assets/fonts/` | bitmap fonts `ui`, `ui_outline`, `heading`, `menu`: each `.png` + `.fnt` (BMFont text) + `.xml` (BMFont XML, what Phaser's loader reads); `OFL-Cinzel.txt` | see Fonts |
+| `public/assets/ui/kit.png` + `.json` + `_emissive.png` | the Options/menu kit: `panel`, sliders, toggles, arrows, `cursor0/1`, `key_cap` | see UI kit |
+| `public/assets/sprites/particles.png` + `.json` + `_emissive.png` | 24 particle frames in 8×8 cells | see Particles |
 | `public/assets/ladder/` | the ladder transition: shaft strip, shaft bottom, hero climb frames, torch flames, `ladder.json` | see Ladder transition |
 | `public/assets/title/` | the title screen: `title_bg_loop.mp4`, `title_bg_poster.png`, `title_wordmark.png`, `title_eyes.png` + `.json`, `title.json` | see Title screen |
 | `public/assets/mazes/` | **not in the pack yet.** Generate it from the real maze files (next section). | 4 PNG layers per maze |
-| `tools/art/` | `render_mazes.py`, `export_sprites.py`, `trial_art.py`, `title_bg.py`, `ladder.py`, `logo8.py` and the modules they use | Python 3.10+ |
+| `tools/art/` | `render_mazes.py`, `export_sprites.py`, `trial_art.py`, `title_bg.py`, `ladder.py`, `fonts_ui.py`, `ui_kit.py`, `logo8.py` and the modules they use | Python 3.10+ |
 | `tools/audio/` | the scripts that synthesised all the audio, plus `audio_notes.json` (human notes on every file) | |
 | `tools/art/fonts/` | New Rocker (the wordmark), Cinzel Bold (the subtitle), Pixelify Sans (preview only), each with its licence | SIL Open Font License 1.1 |
 | `tools/requirements.txt` | `numpy`, `scipy`, `pillow` (`title_bg.py` also needs `ffmpeg` on the PATH for the video) | |
@@ -109,7 +114,7 @@ How much of this is built in 3B, and how much waits for Milestone 5 polish, is C
   - `wyrm_meh` (1.9 s): when it's bored, before the Lava Rush card
   - coin toss: start `heartbeat_loop` when the coin toss screen opens; `coin_flip` as the coin leaves; `coin_spin_loop` while it spins; `coin_land` when it lands, then stop the heartbeat
 - `loops` lists what loops: music, `title`, ambience, `lava_flow_loop`, `coin_spin_loop`, `heartbeat_loop`.
-- `sfx.<name>` for all 68 effects: alerts per enemy, the lava sequence, `enemy_burn` (a hunter caught by the lava), run events, verdict stingers, UI, footsteps.
+- `sfx.<name>` for all 70 effects: alerts per enemy, the lava sequence, `enemy_burn` (a hunter caught by the lava), run events, verdict stingers, UI, footsteps.
 - Footsteps: `step_<surface>_<1-3>` (pick a variant at random). `footsteps.byCave` maps cave → surface, and water tiles use `water`.
 - **Rules from the plan:**
   - one music track at a time: the old one fades out over 0.8 s, then the new one fades in over 1 s
@@ -172,9 +177,67 @@ Approved by Suryansh on 22 Dec (version 2, without the Slayer). The Wyrm's head 
   - `hatchlings_bow` (0.65 s): The Gaze, once per opening, as the hatchlings bow
 - These replace the stand-ins under the same names, so no code change is needed beyond removing the stand-in lines.
 
+## Fonts (Milestone 5)
+
+All four are bitmap fonts: white glyphs on transparent with no smoothing, so tint them for colour (an outline stays dark under a tint). Load with `this.load.bitmapFont(key, '<name>.png', '<name>.xml')`; the `.fnt` files hold the same data in BMFont's text format.
+
+| Font | Face | Line height / base | Use |
+|---|---|---|---|
+| `ui` | **Wyrm 6** (original, drawn pixel by pixel for this game) | 9 / 6 | all game text: Verdict lines, cards, HUD, cues, Options |
+| `ui_outline` | Wyrm 6 with a 1 px `#1a0c08` outline | 11 / 7 | text over the maze (cues, "MOVE WHEN READY") |
+| `heading` | Cinzel Bold 16 px, 1 px dark outline | from the `.fnt` | screen titles |
+| `menu` | Cinzel Bold 12 px, 1 px dark outline | from the `.fnt` | the title menu, as in the approved preview |
+
+- **Wyrm 6:** cap height 6, x-height 4, descenders 2. Most letters are 4 px wide plus 1 px of spacing, M/W/T/V/Y are 5, and the space advances 3. Digits are all 4 px wide, so timers don't jiggle. English text averages 4.3 px a character, so 74 characters take about 320 px. It covers ASCII 32–126 and · – … × — ’ “ ”. 5/S, 0/O, 1/l/I and 2/Z are all distinct.
+- **Why not Pixelify Sans:** at a 9 px line its outlines don't land on whole pixels. Without smoothing, its 5 reads as S and its E as ε. So Pixelify isn't shipped and needs no licence file.
+- `ui_outline` has the same advances as `ui`: its glyphs are 2 px larger, with x/y offsets of −1, so a line measures the same in both.
+- Cinzel is under the SIL Open Font License 1.1: ship `OFL-Cinzel.txt` with it (it is in `public/assets/fonts/`). Wyrm 6 is © Suryansh Bhatnagar with the rest of the art.
+- `python tools/art/fonts_ui.py` rebuilds all four; `fonts_ui.measure(text)` gives a line's width in Wyrm 6.
+
+## UI kit (Milestone 5)
+
+`ui/kit`, in game pixels:
+- `panel` 24×24: nine-slice with 8 px borders. Dark stone (slightly see-through) in a bronze frame lit from the top left, with a crimson gem in each corner.
+- `slider_track` and `slider_fill` 64×3: draw the track full width, then crop the fill to the value. `slider_knob` (5×7) sits centred on the value, 2 px above the track.
+- `toggle_off` / `toggle_on` 13×7.
+- `arrow_left` / `arrow_right` 5×7, for choice rows.
+- `cursor0` / `cursor1` 7×7: a small flame that marks the selected row. Flicker between them at about 8 fps. They are the only frames in the emissive layer.
+- `key_cap` 12×12: nine-slice with 4 px borders, behind a key's name on the Controls page.
+- `ui_slider_tick` (sound): one per slider step.
+
+## Particles (Milestone 5)
+
+`sprites/particles`, 8×8 cells, one frame each:
+- Claude Code's list: `ember0..3` (cooling as they rise), `spark0..2` (streaks; rotate to the direction of travel), `dust0..1`, `smoke0..3` (a puff growing and fading).
+- Added so every cave keeps its concept-art particles: `firefly0..1`, `spore0..2`, `drip0..2` (falling, landing, ripple), `sparkle0..1`, `glint0..1`.
+- Everything except dust and smoke is in the emissive layer. **Dust is lit:** draw it only where the light at its position is above 0.45, with alpha following the light, as the concept art does.
+
+The numbers keep each cave's steady count close to the concept art's (`make_particles` in `tools/art/envs.py`). Cap them lower if the frame budget needs it.
+
+| Cave | Particles | Spawn where | Per second | Motion | Life | Max |
+|---|---|---|---|---|---|---|
+| Mossy Entrance | dust | anywhere on the floor | 40 | drift 2–4 px/s | 6 s | 240 |
+| | fireflies (`firefly0` on, `firefly1` dim, blinking about 1 Hz) | floor | 2 | wander 6–10 px/s | 7 s | 14 |
+| Fungal Grotto | spores (`spore0–2` at random) | anywhere | 18 | rise 3–6 px/s, sway ±3 px | 6 s | 110 |
+| Bone Hollow, Kobold Mines | dust | anywhere on the floor | 40 | drift 2–4 px/s | 6 s | 240 |
+| Crystal Veins | sparkle (`sparkle0` → `sparkle1`) | wall tiles next to floor | 35 | still | 0.8 s | 30 |
+| Flooded Tunnels | drips (`drip0` falling 70 px/s, then `drip1` → `drip2` where it lands) | under wall tops | 6 | fall | 0.6 s | 8 |
+| | ripples (`drip1` → `drip2`) | water tiles | 8 | still | 0.5 s | 8 |
+| Obsidian Forge | embers (`ember0` → `ember3` over the life) | 60% over lava pits, 40% anywhere | 50 | rise 10–25 px/s, sway | 3 s | 170 |
+| | smoke (`smoke0` → `smoke3`) | over lava pits | 3 | rise 6 px/s | 3 s | 12 |
+| Wyrm's Antechamber | glints (`glint0` / `glint1` twinkling) | anywhere | 30 | still | 2 s | 60 |
+| Any cave, while lava flows | sparks (`spark0` → `spark2`) | lava front tiles | 0.3 per tile | up 20–40 px/s, gravity 60 px/s² | 0.6 s | 80 |
+| | embers | lava tiles | 1 per tile | rise 10–25 px/s | 3 s | 120 |
+| | smoke | lava tiles | 1 per 8 tiles | rise 6 px/s | 3 s | 30 |
+| A hunter burns | 6 sparks and 1 smoke puff, once | its tile | | burst | 0.6 s / 3 s | |
+
+## The logo sting
+
+`logo_sting` (1.6 s): a match is struck, the torch catches with a soft whoomp and crackles, over a low D-minor swell (the title theme's key). Play it once with the SURYABIT GAMES torch flicker.
+
 ## Not in this pack yet
 
 - Preview PNGs are for people only: git-ignore them and never ship them.
-- The intro (Milestone 5).
+- The intro video (Milestone 5): coming in v1.9 as `intro.mp4`, the `intro` track, `intro_poster.png` and `intro_cues.json`.
 - Walk and idle animation frames. Sprites have 1 frame for now; bob them 1 px while they move. Extra frames are a Should-have.
 - Eva, Lynx and Fang (Chapter 2): the source is in `tools/art/chapter2_bosses.py`, and it isn't used by Chapter 1.

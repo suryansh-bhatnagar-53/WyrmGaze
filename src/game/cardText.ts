@@ -18,10 +18,10 @@ export type CardTrial = ChallengeId | 'lavaRush';
 export type PickedBy = 'mood' | 'coin';
 
 /**
- * The longest line a card may show. The placeholder font is monospace: 70 characters at 6 px
- * each (Courier New, the widest fallback) is 420 px of the 480 px screen.
+ * The widest line a card may show, in game pixels: 420 of the 480 px screen. The tests measure every
+ * line in the real fonts (the title in the heading font, the words and rule in Wyrm 6).
  */
-export const CARD_LINE_MAX = 70;
+export const CARD_LINE_MAX_PX = 420;
 
 export interface CardText {
   /** The trial's name, as the card's title. */

@@ -36,8 +36,8 @@ const BUTTONS_Y = 206;
  */
 export function createCard(scene: Phaser.Scene, first: CardContent, onReady: () => void): Card {
   const centerX = GAME_WIDTH / 2;
-  const title = addText(scene, centerX, TITLE_Y, '', 'title', COLORS.crimsonText).setOrigin(0.5);
-  const words = addText(scene, centerX, WORDS_Y, '', 'body', COLORS.highlight).setOrigin(0.5);
+  const title = addText(scene, centerX, TITLE_Y, '', 'heading', COLORS.crimsonText).setOrigin(0.5);
+  const words = addText(scene, centerX, WORDS_Y, '', 'ui', COLORS.highlight).setOrigin(0.5);
   const rule = addText(scene, centerX, RULE_Y, '').setOrigin(0.5);
   // The demo's frame, and a dark panel behind it while its first frame is on its way.
   scene.add

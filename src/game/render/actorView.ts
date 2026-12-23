@@ -66,12 +66,12 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
   const glows = sim.hunters.map(() => makeGlow(scene, spriteKey));
   const heroGlow = makeGlow(scene, 'hero');
 
-  const hunters = new Map<string, ActorSprite & { readonly mark: Phaser.GameObjects.Text }>();
+  const hunters = new Map<string, ActorSprite & { readonly mark: Phaser.GameObjects.BitmapText }>();
   sim.hunters.forEach((hunter, i) => {
     const body = bodies[i];
     const glow = glows[i];
     if (!body || !glow) return;
-    const mark = addText(scene, 0, 0, '', 'body', COLORS.highlight).setOrigin(0.5, 1);
+    const mark = addText(scene, 0, 0, '', 'outline', COLORS.highlight).setOrigin(0.5, 1);
     hunters.set(hunter.id, { body, glow, shadow: shadows[i] ?? null, facingLeft: false, mark });
   });
   const hero: ActorSprite = { body: heroBody, glow: heroGlow, shadow: heroShadow, facingLeft: false };
@@ -108,7 +108,7 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
   }
 
   /** Draws `alpha` of a hunter (Lights Out): hidden altogether at 0. */
-  function fade(sprite: ActorSprite & { readonly mark: Phaser.GameObjects.Text }, alpha: number): void {
+  function fade(sprite: ActorSprite & { readonly mark: Phaser.GameObjects.BitmapText }, alpha: number): void {
     for (const part of [sprite.body, sprite.glow, sprite.shadow, sprite.mark]) {
       if (!part) continue;
       part.setAlpha(alpha);
