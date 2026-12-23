@@ -159,7 +159,12 @@ export class MazeScene extends Phaser.Scene {
     // The trial first: Lights Out darkens the maze before the actors read its light.
     this.trialView?.update(this.sim);
     const litMaze = this.litMaze;
-    this.actorView.update(this.sim, litMaze ? (at) => litMaze.lightAt(at) : UNLIT, this.trialView?.hunterVisibility);
+    this.actorView.update(
+      this.sim,
+      litMaze ? (at) => litMaze.lightAt(at) : UNLIT,
+      this.trialView?.hunterVisibility,
+      this.trialView?.hunterPose,
+    );
     litMaze?.setTorch(this.actorView.torch());
     litMaze?.update();
     this.lavaView.update(this.time.now);
@@ -309,7 +314,9 @@ export class MazeScene extends Phaser.Scene {
 
   /**
    * Sounds that follow the rules' state rather than an event: a footstep for each step counted
-   * (water tiles splash), and a tick each second for the timer's last ten.
+   * (water tiles splash), and a tick each second for the timer's last ten. (In Lava Rush the
+   * countdown view ticks its own 5-4-3-2-1, in the maze and in the card's demo alike: there the
+   * timer stands at 5 s while the hero studies, so it never ticks over into "5".)
    */
   private playStateSounds(): void {
     const hero = this.sim.hero;
@@ -321,9 +328,8 @@ export class MazeScene extends Phaser.Scene {
     this.lastSteps = hero.steps;
 
     const shown = secondsLeft(this.sim);
-    if (shown !== this.lastSecondsShown && shown >= 1 && shown <= TICKING_FROM_SECONDS && !this.sim.lava.started) {
-      playSfx(this, SFX.timerTick);
-    }
+    const ticking = shown >= 1 && shown <= TICKING_FROM_SECONDS && !this.sim.lava.started && this.trial?.kind !== 'lavaRush';
+    if (shown !== this.lastSecondsShown && ticking) playSfx(this, SFX.timerTick);
     this.lastSecondsShown = shown;
   }
 

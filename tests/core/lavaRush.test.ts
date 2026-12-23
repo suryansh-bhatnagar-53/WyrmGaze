@@ -1,7 +1,8 @@
 /**
- * Lava Rush on the real Wyrm's Antechamber: the burn, the countdown, the ring time, and the
- * tuning Suryansh asked for (D6): a hero who starts walking when the countdown starts, along a
- * shortest route, has about 10% of the walk to spare.
+ * Lava Rush on the real Wyrm's Antechamber: the burn, the study time, the countdown its first step
+ * (or the study's end) starts, the ring time, and the tuning Suryansh asked for (D6): a hero who
+ * starts walking when the countdown starts, along a shortest route, has about 10% of the walk to
+ * spare. (A hero who walks from its first step starts the countdown with it, so it has that spare.)
  */
 import { describe, expect, it } from 'vitest';
 import challenges from '../../src/data/challenges.json';
@@ -19,9 +20,11 @@ import { finalTrial } from '../../src/core/trials/finalTrial';
 import {
   createLavaRush,
   LAVA_RUSH_BURN_TICK,
-  LAVA_RUSH_COUNTDOWN_TICK,
+  LAVA_RUSH_COUNTDOWN_TICKS,
   LAVA_RUSH_SPREAD_TICKS,
-  LAVA_RUSH_TIMER_TICKS,
+  LAVA_RUSH_STUDY_END_TICK,
+  LAVA_RUSH_STUDY_TICK,
+  type LavaRush,
 } from '../../src/core/trials/lavaRush';
 import { LAVA_SPREAD_TICKS } from '../../src/core/lava';
 import { DRAKE_HATCHLING, followRoute } from './testMazes';
@@ -30,8 +33,25 @@ const ANTECHAMBER = loadMaze(wyrmsAntechamber);
 const CHALLENGES = (challenges as unknown[]).map(checkChallengeDef);
 const NO_INPUT: MoveInput = { pressed: [], held: [] };
 
+function lavaRush(hunters = 6, seed = 1): { sim: MazeSim; rush: LavaRush } {
+  const rush = createLavaRush();
+  return { sim: createMazeSim(ANTECHAMBER, DRAKE_HATCHLING, seed, hunters, rush), rush };
+}
+
 function lavaRushSim(hunters = 6, seed = 1): MazeSim {
-  return createMazeSim(ANTECHAMBER, DRAKE_HATCHLING, seed, hunters, createLavaRush());
+  return lavaRush(hunters, seed).sim;
+}
+
+/** The tick the vents open on, for a hero whose one step (then standing) starts on `firstStepTick` (null: no step). */
+function ventsOpenAfterStepAt(firstStepTick: number | null): { ventsAt: number; rush: LavaRush } {
+  const { sim, rush } = lavaRush();
+  const route = ROUTES[0] ?? [];
+  while (!sim.lava.started) {
+    // This tick will be sim.elapsedTicks + 1: press the route's first key on the tick asked for.
+    const firstKey = followRoute(route, sim.hero.to).held;
+    tick(sim, sim.elapsedTicks + 1 === firstStepTick ? { pressed: firstKey, held: [] } : NO_INPUT);
+  }
+  return { ventsAt: sim.elapsedTicks, rush };
 }
 
 /** Every shortest route from S to X: each step goes one tile further from S and stays on a shortest route. */
@@ -101,28 +121,64 @@ describe('Lava Rush', () => {
     expect(sim.hunters.every((hunter) => !hunter.alive)).toBe(true);
   });
 
-  it('counts down 5-4-3-2-1 from 1 s, then opens the vents at 6 s and spreads a ring every 500 ms', () => {
-    const sim = lavaRushSim();
-    expect(secondsLeft(sim)).toBe(6);
+  it('studies for 15 s after the 1 s intro with the lava clock standing still, then counts down 5-4-3-2-1 and opens the vents', () => {
+    // No step at all: the study's end (1 s + 15 s) starts the countdown, and the vents open 5 s later.
+    const { sim, rush } = lavaRush();
+    expect(secondsLeft(sim)).toBe(5);
     const shownAt = new Map<number, number>();
     const lavaEvents: { tick: number; event: SimEvent }[] = [];
-    while (sim.elapsedTicks < LAVA_RUSH_TIMER_TICKS + 2 * LAVA_RUSH_SPREAD_TICKS) {
+    let timerStoodStill = true;
+    while (sim.elapsedTicks < LAVA_RUSH_STUDY_END_TICK + LAVA_RUSH_COUNTDOWN_TICKS + 2 * LAVA_RUSH_SPREAD_TICKS) {
       for (const event of tick(sim, NO_INPUT)) {
         if (event.type === 'lavaStarted' || event.type === 'lavaSpread') lavaEvents.push({ tick: sim.elapsedTicks, event });
       }
+      if (rush.countdownStartTick === null && sim.ticksLeft !== LAVA_RUSH_COUNTDOWN_TICKS) timerStoodStill = false;
+      if (rush.countdownStartTick === null) continue;
       const shown = secondsLeft(sim);
       if (!shownAt.has(shown)) shownAt.set(shown, sim.elapsedTicks);
     }
-    // Each number first shows a whole second after the one before it; 5 shows as the intro ends.
-    expect(LAVA_RUSH_COUNTDOWN_TICK).toBe(60);
-    expect([5, 4, 3, 2, 1].map((n) => shownAt.get(n))).toEqual([60, 120, 180, 240, 300]);
-    expect(LAVA_RUSH_TIMER_TICKS).toBe(360);
+    expect([LAVA_RUSH_STUDY_TICK, LAVA_RUSH_STUDY_END_TICK, LAVA_RUSH_COUNTDOWN_TICKS]).toEqual([60, 960, 300]);
+    expect(timerStoodStill).toBe(true);
+    expect(rush.firstStepTick).toBeNull();
+    expect(rush.countdownStartTick).toBe(960);
+    // Each number first shows a whole second after the one before it; 5 as the countdown starts.
+    expect([5, 4, 3, 2, 1].map((n) => shownAt.get(n))).toEqual([960, 1020, 1080, 1140, 1200]);
     expect(LAVA_RUSH_SPREAD_TICKS).toBe(30);
     expect(lavaEvents.map(({ tick: at, event }) => `${event.type}@${at}`)).toEqual([
-      'lavaStarted@360',
-      'lavaSpread@390',
-      'lavaSpread@420',
+      'lavaStarted@1260', // 15 s + 5 s after the study started
+      'lavaSpread@1290',
+      'lavaSpread@1320',
     ]);
+  });
+
+  it.each([1, LAVA_RUSH_BURN_TICK, 59, LAVA_RUSH_STUDY_TICK, 61, 500, LAVA_RUSH_STUDY_END_TICK - 1])(
+    'a first step on tick %i starts the countdown: the vents open 5 s later',
+    (firstStepTick) => {
+      const { ventsAt, rush } = ventsOpenAfterStepAt(firstStepTick);
+      expect(rush.firstStepTick).toBe(firstStepTick);
+      expect(rush.countdownStartTick).toBe(firstStepTick);
+      expect(ventsAt).toBe(firstStepTick + LAVA_RUSH_COUNTDOWN_TICKS);
+    },
+  );
+
+  it('a first step after the study has ended changes nothing: the countdown is already running', () => {
+    expect(ventsOpenAfterStepAt(1000).ventsAt).toBe(LAVA_RUSH_STUDY_END_TICK + LAVA_RUSH_COUNTDOWN_TICKS);
+    expect(ventsOpenAfterStepAt(1000).rush.countdownStartTick).toBe(LAVA_RUSH_STUDY_END_TICK);
+  });
+
+  it("counts the study time on the rules' clock, so pausing the maze (no ticks) freezes it", () => {
+    // A game loop at 60 frames a second, paused for 10 s in the middle of the study: MazeScene
+    // runs no ticks while the Pause overlay is up.
+    const { sim, rush } = lavaRush();
+    const pausedFrames = { from: 301, to: 900 };
+    let frames = 0;
+    while (rush.countdownStartTick === null) {
+      frames += 1;
+      if (frames >= pausedFrames.from && frames <= pausedFrames.to) continue;
+      tick(sim, NO_INPUT);
+    }
+    expect(rush.countdownStartTick).toBe(LAVA_RUSH_STUDY_END_TICK);
+    expect(frames).toBe(LAVA_RUSH_STUDY_END_TICK + 600);
   });
 
   it('leaves the other mazes their own ring time', () => {
@@ -140,22 +196,38 @@ describe('Lava Rush', () => {
 
   it('gives a hero who starts walking at the countdown about 10% of the walk to spare', () => {
     // The walk itself: from the first held key to standing on the exit, with nothing in the way.
-    // 58 steps of 140 ms: 486 ticks, 8.1 s (measured).
-    const walkTicks = walkAfter(0, ROUTES[0] ?? []).ticks;
-    expect(walkTicks).toBe(486);
+    // 58 steps of 140 ms: 486 ticks, 8.1 s (measured). Its first step starts the countdown.
+    const firstWalk = walkAfter(0, ROUTES[0] ?? []);
+    expect(firstWalk).toEqual({ status: 'cleared', ticks: 486 });
+    const walkTicks = firstWalk.ticks;
 
-    // Starting at the countdown, the latest start that still wins.
+    // The spare is measured from the countdown's start, so the countdown must start before the
+    // hero moves: it stands through the whole study time, and the study's end starts it. Then
+    // the latest start that still wins.
     let spareTicks = -1;
-    while (clearsAfter(LAVA_RUSH_COUNTDOWN_TICK + spareTicks + 1)) spareTicks += 1;
-    const spare = spareTicks / walkTicks;    expect(spare).toBeGreaterThanOrEqual(0.09);
+    while (clearsAfter(LAVA_RUSH_STUDY_END_TICK + spareTicks + 1)) spareTicks += 1;
+    const spare = spareTicks / walkTicks;
+    expect(spare).toBeGreaterThanOrEqual(0.09);
     expect(spare).toBeLessThan(0.11);
 
     // The same, said as Suryansh's rule: 9% late still clears, 11% late burns.
-    expect(clearsAfter(LAVA_RUSH_COUNTDOWN_TICK + Math.round(0.09 * walkTicks))).toBe(true);
+    expect(clearsAfter(LAVA_RUSH_STUDY_END_TICK + Math.round(0.09 * walkTicks))).toBe(true);
     for (const route of ROUTES) {
-      expect(walkAfter(LAVA_RUSH_COUNTDOWN_TICK + Math.round(0.11 * walkTicks), route).status).toBe('burned');
+      expect(walkAfter(LAVA_RUSH_STUDY_END_TICK + Math.round(0.11 * walkTicks), route).status).toBe('burned');
     }
     // About 100 walks: some 2 s alone, but far longer while the whole suite runs in parallel.
+  }, 30_000);
+
+  it('lets a hero who walks the better shortest route from its first step clear, whenever it sets off', () => {
+    const [better, other] = ROUTES as [Point[], Point[]];
+    for (const waitTicks of [0, 59, LAVA_RUSH_STUDY_TICK, 500, LAVA_RUSH_STUDY_END_TICK - 1]) {
+      expect(walkAfter(waitTicks, better).status, `set off after ${waitTicks} ticks`).toBe('cleared');
+    }
+    // The tuning is measured on the better route (up column 27, through the top corridor). The
+    // other, along row 5 past the vents at (17, 4) and (25, 4), burns even from the first step,
+    // as it did from the countdown's start before the study time.
+    expect([better[37], other[37]]).toEqual([{ x: 27, y: 6 }, { x: 26, y: 7 }]); // where they split
+    expect(walkAfter(0, other).status).toBe('burned');
   }, 30_000);
 
   it('plays only on maze 6, and each trial brings its own rules', () => {

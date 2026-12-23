@@ -65,7 +65,8 @@ export type SimEvent =
   | { readonly type: 'gazeWarning' }
   | { readonly type: 'gazeOpen' }
   | { readonly type: 'gazeShut' }
-  | { readonly type: 'gazeSpotted'; readonly recruited: readonly string[] };
+  | { readonly type: 'gazeSpotted'; readonly recruited: readonly string[] }
+  | { readonly type: 'huntersBowed'; readonly hunterIds: readonly string[] };
 
 /** The route a clear is judged against: the maze's own, unless the trial changes it (Sealed Gate). */
 export interface Scoring {

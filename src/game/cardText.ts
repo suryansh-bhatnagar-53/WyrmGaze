@@ -40,11 +40,11 @@ const TITLES: Record<CardTrial, string> = {
 };
 
 const RULE_LINES: Record<CardTrial, string> = {
-  'the-gaze': 'When the eyes open, stand still. Move, and every hunter comes.',
+  'the-gaze': 'When the eyes open, the hatchlings bow. Move, and they all come.',
   'lights-out': 'The torches die. Find the glowing exit; listen for the hunters.',
   'sealed-gate': 'The exit is sealed. Take both runes to break it, then get out.',
   // The number comes from the rules, so the card can't promise a different countdown.
-  lavaRush: `The hunters burn. In ${LAVA_RUSH_COUNTDOWN_MS / 1000} seconds every vent opens: reach the exit first.`,
+  lavaRush: `Study the cave. Your first step starts the ${LAVA_RUSH_COUNTDOWN_MS / 1000}-second countdown.`,
 };
 
 /**

@@ -29,14 +29,14 @@ describe('card text', () => {
 
   it('names each trial and gives its approved rule line', () => {
     expect(TRIALS.map((trial) => cardText(trial, 'mood').title)).toEqual(['THE GAZE', 'LIGHTS OUT', 'SEALED GATE', 'LAVA RUSH']);
-    expect(cardText('the-gaze', 'coin').rule).toBe('When the eyes open, stand still. Move, and every hunter comes.');
+    expect(cardText('the-gaze', 'coin').rule).toBe('When the eyes open, the hatchlings bow. Move, and they all come.');
     expect(cardText('lights-out', 'coin').rule).toBe('The torches die. Find the glowing exit; listen for the hunters.');
     expect(cardText('sealed-gate', 'coin').rule).toBe('The exit is sealed. Take both runes to break it, then get out.');
-    expect(cardText('lavaRush', 'coin').rule).toBe('The hunters burn. In 5 seconds every vent opens: reach the exit first.');
+    expect(cardText('lavaRush', 'coin').rule).toBe('Study the cave. Your first step starts the 5-second countdown.');
   });
 
   it("promises the rules' own countdown on the Lava Rush card", () => {
-    expect(cardText('lavaRush', 'mood').rule).toContain(`In ${LAVA_RUSH_COUNTDOWN_MS / 1000} seconds`);
+    expect(cardText('lavaRush', 'mood').rule).toContain(`the ${LAVA_RUSH_COUNTDOWN_MS / 1000}-second countdown`);
   });
 
   it('counts impressed and bored as the mood, and the middle as the coin', () => {

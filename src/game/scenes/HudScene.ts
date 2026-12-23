@@ -7,6 +7,7 @@ import { STARTING_HEARTS } from '../../core/tuning';
 import { ATLASES } from '../assets/manifest';
 import { isMuted } from '../audio/mute';
 import { COLORS, GAME_WIDTH, HUD_HEIGHT } from '../display';
+import { studyReadout } from '../lavaRushTimeline';
 import { createWyrmEyes, type WyrmEyes } from '../render/wyrmEyes';
 import { SceneKey } from '../sceneKeys';
 import { addText } from '../ui/text';
@@ -104,10 +105,12 @@ export class HudScene extends Phaser.Scene {
     const alive = sim.hunters.filter((hunter) => hunter.alive).length;
     setTextIfChanged(this.huntersLabel, `HUNTERS ${alive}`);
     setTextIfChanged(this.stepsLabel, `STEPS ${sim.hero.steps}`);
-    const timeText = sim.lava.started ? 'LAVA!' : `TIME ${formatTime(secondsLeft(sim))}`;
+    // Lava Rush's study time: "MOVE WHEN READY 0:15" until the first step starts the countdown.
+    const study = this.trial?.kind === 'lavaRush' ? studyReadout(this.trial.rules, sim.elapsedTicks) : null;
+    const timeText = study ?? (sim.lava.started ? 'LAVA!' : `TIME ${formatTime(secondsLeft(sim))}`);
     if (this.timeLabel.text !== timeText) {
       this.timeLabel.setText(timeText);
-      this.timeLabel.setColor(sim.lava.started ? COLORS.crimsonText : COLORS.text);
+      this.timeLabel.setColor(study !== null ? COLORS.highlight : sim.lava.started ? COLORS.crimsonText : COLORS.text);
     }
 
     if (this.trial?.kind === 'sealed-gate') {

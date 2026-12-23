@@ -4,7 +4,7 @@ import { isOpenTile } from '../../src/core/maze';
 import type { SimEvent } from '../../src/core/mazeSim';
 import { currentTile, drawnPosition, isMoving } from '../../src/core/mover';
 import { gazeTimingOf } from '../../src/core/trials/finalTrial';
-import { LAVA_RUSH_BURN_TICK, LAVA_RUSH_TIMER_TICKS } from '../../src/core/trials/lavaRush';
+import { LAVA_RUSH_BURN_TICK, LAVA_RUSH_COUNTDOWN_TICKS } from '../../src/core/trials/lavaRush';
 import { huntersInEarshot } from '../../src/core/trials/lightsOut';
 import type { GazeTiming } from '../../src/core/trials/theGaze';
 import { msToTicks } from '../../src/core/tuning';
@@ -100,39 +100,66 @@ describe('card demos: each shows its rule', () => {
     expect(demo.firstWarningTicks).toBeLessThan(real.firstWarningTicks);
   });
 
-  it('The Gaze: the hero stands still through the first opening, then moves in the second and every drake comes', () => {
+  it('The Gaze: the drakes bow mid-chase while the hero stands; it moves in the second opening and they rise and come', () => {
     const run = startDemo('the-gaze', demoMazeById(CARD_DEMOS['the-gaze'].mazeId), drake, challengeById);
     if (run.trial.kind !== 'the-gaze') throw new Error('not The Gaze');
     const gaze = run.trial.rules;
     const { firstWarningTicks, warningTicks, cycleTicks } = gaze.timing;
     const secondOpening = firstWarningTicks + cycleTicks + warningTicks;
+    const distances = (): number[] =>
+      run.sim.hunters.map((hunter) => distanceAt(run.sim.maze.grid, run.sim.heroDistance, currentTile(hunter)));
 
-    const stepsAt: number[] = [];
+    let opening = 0;
+    let chasingAsEyesOpened = false;
+    /** How things stood on the last tick of the first opening. */
+    let endOfFirstOpening = { bowedAndStill: false, heroStill: false };
+    const bowedIn = new Set<number>();
+    let bowedBeforeTheMistake = false;
     let spotted: Extract<SimEvent, { type: 'gazeSpotted' }> | null = null;
     let distancesWhenSeen: number[] = [];
     let stepStartedWhileOpen = 0;
     while (!demoOver(run)) {
       const before = run.sim.hero.steps;
       const phaseBefore = gaze.phase;
-      for (const event of demoTick(run)) {
-        if (event.type !== 'gazeSpotted') continue;
-        spotted = event;
-        distancesWhenSeen = run.sim.hunters.map((hunter) => distanceAt(run.sim.maze.grid, run.sim.heroDistance, currentTile(hunter)));
+      const events = demoTick(run);
+      if (phaseBefore !== 'open' && gaze.phase === 'open') {
+        opening += 1;
+        if (opening === 1) chasingAsEyesOpened = run.sim.hunters.every((hunter) => hunter.state === 'chase');
+      }
+      for (const event of events) {
+        if (event.type === 'huntersBowed') {
+          bowedIn.add(opening);
+          if (opening === 2 && gaze.spottedTick === null) bowedBeforeTheMistake = true;
+        }
+        if (event.type === 'gazeSpotted') {
+          spotted = event;
+          distancesWhenSeen = distances();
+        }
+      }
+      if (opening === 1 && gaze.phase === 'open') {
+        endOfFirstOpening = {
+          bowedAndStill: run.sim.hunters.every((hunter) => hunter.held && !isMoving(hunter)),
+          heroStill: !isMoving(run.sim.hero),
+        };
       }
       if (run.sim.hero.steps > before && phaseBefore === 'open') stepStartedWhileOpen += 1;
-      stepsAt.push(run.sim.hero.steps);
     }
 
-    // It walked while the eyes were shut, before the first warning.
-    expect(stepsAt[firstWarningTicks - 1]).toBeGreaterThan(0);
+    // The drakes were chasing the hero as the eyes first opened, and by the end of that opening
+    // both had bowed and stood still while the hero stood still too.
+    expect(chasingAsEyesOpened).toBe(true);
+    expect(endOfFirstOpening).toEqual({ bowedAndStill: true, heroStill: true });
+    // They bowed again as the second opening came, before the hero's mistake.
+    expect([...bowedIn].sort()).toEqual([1, 2]);
+    expect(bowedBeforeTheMistake).toBe(true);
     // Seen once, by its one step in an opening: the second, after standing still for a moment.
     expect(spotted).not.toBeNull();
     expect(stepStartedWhileOpen).toBe(1);
     expect(gaze.spottedTick).toBeGreaterThanOrEqual(secondOpening + DEMO_GAZE_MISTAKE_TICKS);
-    // Every drake joined the chase, and came closer (without reaching the hero: no catch above).
+    // Both drakes rose and came closer, the eyes still open (without reaching the hero: no catch above).
     expect(spotted?.recruited).toHaveLength(run.sim.hunters.length);
-    const distancesAtEnd = run.sim.hunters.map((hunter) => distanceAt(run.sim.maze.grid, run.sim.heroDistance, currentTile(hunter)));
-    distancesAtEnd.forEach((distance, i) => {
+    expect(run.sim.hunters.every((hunter) => hunter.state === 'chase' && !hunter.held)).toBe(true);
+    distances().forEach((distance, i) => {
       expect(distance).not.toBe(UNREACHABLE);
       expect(distance).toBeLessThanOrEqual((distancesWhenSeen[i] ?? 0) - 3);
     });
@@ -191,14 +218,24 @@ describe('card demos: each shows its rule', () => {
     expect(recorded.run.sim.scoring.shortestPath).toBeGreaterThan(recorded.run.sim.maze.shortestPath);
   });
 
-  it('Lava Rush: the drakes burn, the vents open while the hero is still walking, and it gets out ahead of the lava', () => {
-    const recorded = playDemo('lavaRush');
+  it('Lava Rush: the drakes burn, the hero studies, its first step starts the countdown, the vents open while it is still walking, and it gets out ahead of the lava', () => {
+    let stepsWhileStudying = 0;
+    const recorded = playDemo('lavaRush', (run) => {
+      if (run.trial.kind === 'lavaRush' && run.trial.rules.countdownStartTick === null) stepsWhileStudying = run.sim.hero.steps;
+    });
+    if (recorded.run.trial.kind !== 'lavaRush') throw new Error('not Lava Rush');
+    const rush = recorded.run.trial.rules;
     const burned = ticksOf(recorded, 'hunterBurned');
     expect(burned).toHaveLength(recorded.run.sim.hunters.length);
     expect(new Set(burned)).toEqual(new Set([LAVA_RUSH_BURN_TICK]));
-    expect(ticksOf(recorded, 'lavaStarted')).toEqual([LAVA_RUSH_TIMER_TICKS]);
+    // It stood through 2 s of the study time; its first step started the countdown.
+    expect(stepsWhileStudying).toBe(0);
+    expect(rush.firstStepTick).toBe(CARD_DEMOS.lavaRush.startTick + 1);
+    expect(rush.countdownStartTick).toBe(rush.firstStepTick);
+    const ventsAt = (rush.countdownStartTick ?? 0) + LAVA_RUSH_COUNTDOWN_TICKS;
+    expect(ticksOf(recorded, 'lavaStarted')).toEqual([ventsAt]);
     const cleared = ticksOf(recorded, 'cleared');
-    expect(cleared[0]).toBeGreaterThan(LAVA_RUSH_TIMER_TICKS + 30);
+    expect(cleared[0]).toBeGreaterThan(ventsAt + 30);
     // The lava came close behind: within 4 steps.
     expect(recorded.run.sim.closestLava).not.toBeNull();
     expect(recorded.run.sim.closestLava ?? Infinity).toBeLessThanOrEqual(4);

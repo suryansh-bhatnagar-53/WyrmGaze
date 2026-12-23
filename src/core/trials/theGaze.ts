@@ -1,18 +1,24 @@
 /**
- * The Gaze: red light, green light with the Wyrm's eyes.
+ * The Gaze: red light, green light with the Wyrm's eyes, and the hatchlings' reverence.
  *
  * Suryansh's D5: a fixed cycle (challenges.json): shut for 7 s, then a 1 s warning, then the eyes
  * are open for 2 s, and again every 10 s (warnings at 7 s, 17 s, 27 s …).
  *
+ * Reverence (Suryansh, after the Milestone 4 playtest): the hatchlings worship the Wyrm, their
+ * living ancestor. While the eyes are shut or warning they behave as always. While they are open,
+ * every hatchling finishes the step it is on, then bows where it stands, even mid-chase: held still
+ * (enemy.ts `held`), its clocks stopped, blind to the hero and deaf to shouts. When the eyes shut
+ * it carries on exactly as it was.
+ *
  * "Moving" means starting a step. onPlayerStep runs as the hero moves (step 1 of the tick), before
  * onTick updates the eyes (step 2), so a step already under way when the eyes open is safe, and a
- * step started in the tick they open is too. A step started while they are open is seen: every
- * hunter a shout could recruit joins the chase, wherever it is (enemy.ts recruitAll()), once per
- * opening.
+ * step started in the tick they open is too. A step started while they are open is disrespect:
+ * every hatchling not cooling down after a catch rises and chases at once (enemy.ts
+ * riseAndChase()), and stays up until the eyes shut. Once per opening.
  */
-import { recruitAll } from '../enemy';
+import { riseAndChase, type Hunter } from '../enemy';
 import type { MazeSim, SimEvent } from '../mazeSim';
-import { currentTile } from '../mover';
+import { currentTile, isMoving } from '../mover';
 import type { TrialRules } from '../trial';
 import { msToTicks } from '../tuning';
 
@@ -41,6 +47,10 @@ export interface TheGaze extends TrialRules {
   spottedThisOpening: boolean;
   /** The tick the hero was last seen, or null. */
   spottedTick: number | null;
+  /** The hatchlings that rose in this opening (the hero moved): they chase until the eyes shut. */
+  readonly risen: Set<string>;
+  /** The tick each hatchling came to rest bowed in this opening, by id (the game shows the bow from it). */
+  readonly bowedAt: Map<string, number>;
 }
 
 /** Turns challenges.json's milliseconds into ticks, and refuses a cycle the phases don't fit in. */
@@ -73,27 +83,51 @@ const PHASE_EVENTS: Record<GazePhase, SimEvent> = {
 };
 
 export function createTheGaze(timing: GazeTiming): TheGaze {
+  /** Bowing now: the eyes are open and it hasn't risen in this opening. */
+  const bows = (hunter: Hunter): boolean => gaze.phase === 'open' && hunter.alive && !gaze.risen.has(hunter.id);
+
   const gaze: TheGaze = {
     timing,
     phase: 'shut',
     phaseStartTick: 0,
     spottedThisOpening: false,
     spottedTick: null,
+    risen: new Set(),
+    bowedAt: new Map(),
 
     onPlayerStep(sim: MazeSim, events: SimEvent[]): void {
       if (gaze.phase !== 'open' || gaze.spottedThisOpening) return;
       gaze.spottedThisOpening = true;
       gaze.spottedTick = sim.elapsedTicks;
-      events.push({ type: 'gazeSpotted', recruited: recruitAll(sim.hunters, currentTile(sim.hero)) });
+      const risen = riseAndChase(sim.hunters, currentTile(sim.hero));
+      for (const id of risen) {
+        gaze.risen.add(id);
+        gaze.bowedAt.delete(id);
+      }
+      events.push({ type: 'gazeSpotted', recruited: risen });
     },
 
     onTick(sim: MazeSim, events: SimEvent[]): void {
       const next = gazePhaseAt(sim.elapsedTicks, timing);
-      if (next === gaze.phase) return;
-      gaze.phase = next;
-      gaze.phaseStartTick = sim.elapsedTicks;
-      if (next === 'open') gaze.spottedThisOpening = false;
-      events.push(PHASE_EVENTS[next]);
+      if (next !== gaze.phase) {
+        gaze.phase = next;
+        gaze.phaseStartTick = sim.elapsedTicks;
+        // A new opening: nobody has risen or bowed in it yet. Out of one: they all stand up.
+        gaze.risen.clear();
+        gaze.bowedAt.clear();
+        if (next === 'open') gaze.spottedThisOpening = false;
+        events.push(PHASE_EVENTS[next]);
+      }
+      // Who has come to rest bowed since the last tick (a hatchling arriving at the end of its
+      // step in step 4 is seen here a tick later, 1/60 s: too short to matter).
+      const bowedNow = sim.hunters.filter((hunter) => bows(hunter) && !isMoving(hunter) && !gaze.bowedAt.has(hunter.id));
+      for (const hunter of bowedNow) gaze.bowedAt.set(hunter.id, sim.elapsedTicks);
+      if (bowedNow.length > 0) events.push({ type: 'huntersBowed', hunterIds: bowedNow.map((hunter) => hunter.id) });
+    },
+
+    // Before each hatchling decides (step 4): bowing while the eyes are open, unless it has risen.
+    onEnemyDecide(_sim: MazeSim, hunter: Hunter): void {
+      hunter.held = bows(hunter);
     },
   };
   return gaze;

@@ -3,14 +3,15 @@ import type { MazeSim, SimEvent } from '../../core/mazeSim';
 import type { TheGaze } from '../../core/trials/theGaze';
 import { SFX } from '../assets/manifest';
 import type { Rect } from '../display';
-import { gazeEdgeAlpha } from '../gazeTimeline';
+import { bowFrame, gazeEdgeAlpha } from '../gazeTimeline';
 import { TRIAL_OVERLAY_DEPTH } from './trialArt';
 import type { PlayEffect, TrialView } from './trialView';
 
 /**
  * The Gaze on screen, in the maze: a red edge round the play area (`frame`) while the eyes are
- * open, that swells once when the hero is seen (gazeTimeline.ts says how strong), and the two
- * sounds. The eyes themselves are in the HUD (HudScene), or above a card's demo.
+ * open, that swells once when the hero is seen (gazeTimeline.ts says how strong), the hatchlings'
+ * bow (drawn by actorView.ts from hunterPose), and the three sounds. The eyes themselves are in the
+ * HUD (HudScene), or above a card's demo.
  */
 
 const EDGE_KEY = 'gaze-edge';
@@ -24,18 +25,27 @@ export function createGazeView(scene: Phaser.Scene, gaze: TheGaze, frame: Rect, 
     .setDisplaySize(frame.width, frame.height)
     .setDepth(TRIAL_OVERLAY_DEPTH)
     .setAlpha(0);
+  // hatchlings_bow plays once per opening, as the first hatchling bows (they stop a step apart).
+  let bowHeard = false;
 
   return {
     afterTick(_sim: MazeSim, events: readonly SimEvent[]): void {
       for (const event of events) {
         if (event.type === 'gazeWarning') play(SFX.gazeWarning);
         if (event.type === 'gazeSpotted') play(SFX.gazeSpotted);
+        if (event.type === 'gazeOpen') bowHeard = false;
+        if (event.type === 'huntersBowed' && !bowHeard) {
+          play(SFX.hatchlingsBow);
+          bowHeard = true;
+        }
       }
     },
 
     update(sim: MazeSim): void {
       edge.setAlpha(gazeEdgeAlpha(gaze, sim.elapsedTicks));
     },
+
+    hunterPose: (hunterId: string, sim: MazeSim) => bowFrame(gaze, hunterId, sim.elapsedTicks),
   };
 }
 

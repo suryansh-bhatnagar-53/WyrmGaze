@@ -75,14 +75,20 @@ export const LAVA_FLEE_RADIUS = 4;
 
 /** Every hunter burns this long after the maze appears, so the player sees them first. */
 export const LAVA_RUSH_BURN_MS = 300;
-/** The burn and the beam over the exit play for this long; then the countdown starts. */
+/** The burn and the beam over the exit play for this long; then the study time starts. */
 export const LAVA_RUSH_INTRO_MS = 1000;
+/**
+ * The study time (Suryansh, after the Milestone 4 playtest): the hero may look over the cave this
+ * long while the lava clock stands still. Its first step, or the end of this, starts the countdown.
+ */
+export const LAVA_RUSH_STUDY_MS = 15_000;
 /** The 5-4-3-2-1 countdown. The vents open at its end. The hero may move all along. */
 export const LAVA_RUSH_COUNTDOWN_MS = 5000;
 /**
  * Lava Rush's ring time (other mazes: LAVA_SPREAD_MS). Tuned so that a hero who starts walking
- * when the countdown starts, along the better of the Antechamber's two shortest routes, has about
- * 10% of the walk to spare (tests/core/lavaRush.test.ts measures it). At 400 ms the spare was 7%.
+ * when the countdown starts (as one walking from its first step does), along the better of the
+ * Antechamber's two shortest routes, has about 10% of the walk to spare
+ * (tests/core/lavaRush.test.ts measures it). At 400 ms the spare was 7%.
  */
 export const LAVA_RUSH_SPREAD_MS = 500;
 

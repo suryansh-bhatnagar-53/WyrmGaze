@@ -10,14 +10,13 @@
 import { challengeParam, type ChallengeDef } from '../challenge';
 import { mazeNumber, type RunState } from '../run';
 import { FINAL_TRIAL_MAZE_NUMBER, type ChallengeId } from '../runShape';
-import type { TrialRules } from '../trial';
-import { createLavaRush } from './lavaRush';
+import { createLavaRush, type LavaRush } from './lavaRush';
 import { createLightsOut, type LightsOut, type LightsOutParams } from './lightsOut';
 import { createSealedGate, type SealedGate, type SealedGateParams } from './sealedGate';
 import { createTheGaze, gazeTiming, type GazeTiming, type TheGaze } from './theGaze';
 
 export type FinalTrial =
-  | { readonly kind: 'lavaRush'; readonly rules: TrialRules }
+  | { readonly kind: 'lavaRush'; readonly rules: LavaRush }
   | { readonly kind: 'the-gaze'; readonly rules: TheGaze }
   | { readonly kind: 'lights-out'; readonly rules: LightsOut }
   | { readonly kind: 'sealed-gate'; readonly rules: SealedGate };

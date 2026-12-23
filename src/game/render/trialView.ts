@@ -3,6 +3,7 @@ import type { MazeSim, SimEvent } from '../../core/mazeSim';
 import type { FinalTrial } from '../../core/trials/finalTrial';
 import { playSfx } from '../audio/sfx';
 import type { Rect } from '../display';
+import type { BowFrame } from '../gazeTimeline';
 import { createGazeView } from './gazeView';
 import { createLavaRushView } from './lavaRushView';
 import type { Rgb } from './light';
@@ -26,6 +27,8 @@ export interface TrialView {
    * it; without it every hunter is drawn.
    */
   readonly hunterVisibility?: (light: Rgb) => number;
+  /** A hunter's bow (The Gaze's reverence), or null for its usual sprite. Only The Gaze has it. */
+  readonly hunterPose?: (hunterId: string, sim: MazeSim) => BowFrame | null;
 }
 
 /** Where a trial is shown: in a maze, or in a card's demo (game/scenes/CardDemoScene.ts). */
@@ -56,7 +59,7 @@ export function createTrialView(
   };
   switch (trial.kind) {
     case 'lavaRush':
-      return createLavaRushView(scene, layout, sim.maze.exit, options.frame, play);
+      return createLavaRushView(scene, trial.rules, layout, sim.maze.exit, sim.maze.vents, options.frame, play);
     case 'sealed-gate':
       return createSealedGateView(scene, trial.rules, layout, sim.maze.exit, litMaze, play);
     case 'the-gaze':

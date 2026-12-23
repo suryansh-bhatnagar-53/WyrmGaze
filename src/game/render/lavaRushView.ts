@@ -1,20 +1,22 @@
 import Phaser from 'phaser';
 import type { Point } from '../../core/grid';
 import type { MazeSim } from '../../core/mazeSim';
+import type { LavaRush } from '../../core/trials/lavaRush';
 import { SFX } from '../assets/manifest';
 import { TILE_SIZE, type Rect } from '../display';
-import { beamAppearsOn, beamStrength, countdownDigit } from '../lavaRushTimeline';
+import { beamAppearsOn, beamStrength, countdownDigit, ventGlow } from '../lavaRushTimeline';
 import { addText } from '../ui/text';
 import { tileCenter, type MazeLayout } from './mazeView';
-import { TRIAL_OVERLAY_DEPTH } from './trialArt';
+import { SOFT_GLOW_KEY, TRIAL_OVERLAY_DEPTH, makeSoftGlowTexture } from './trialArt';
 import type { PlayEffect, TrialView } from './trialView';
 
 /**
- * Lava Rush on screen: the beam of light over the exit and the big 5-4-3-2-1 countdown.
- * When each shows comes from lavaRushTimeline.ts (the rules' clock); this file only draws.
- * The beam is drawn in code (no art in the pack): a shaft of light falling onto the exit,
- * a soft glow around it, and three rings when it appears, all added on top (ADD blend),
- * so the camera's bloom makes them shine.
+ * Lava Rush on screen: the beam of light over the exit, the vents' glow, and the big 5-4-3-2-1
+ * countdown with its ticks. When each shows comes from lavaRushTimeline.ts (the rules' clock);
+ * this file only draws. The beam and the glow are drawn in code (no art in the pack): a shaft of
+ * light falling onto the exit, a soft glow around it, three rings when it appears, and a soft
+ * orange glow on each vent, all added on top (ADD blend), so the camera's bloom makes them shine.
+ * (The study readout, "MOVE WHEN READY 0:15", is the HUD's, or the card demo's.)
  */
 
 const SHAFT_KEY = 'lava-rush-shaft';
@@ -29,9 +31,32 @@ const RING_DELAYS_MS = [0, 200, 400] as const;
 /** Each new digit starts this big, shrinks to its size, then fades so it doesn't hide the maze. */
 const DIGIT_POP_SCALE = 1.6;
 const DIGIT_SIZE_PX = 48;
+/** The vents' glow: the lava's own orange, about two tiles across. */
+const VENT_GLOW_COLOR = 0xff6a20;
+const VENT_GLOW_SIZE = 2.5 * TILE_SIZE;
 
-export function createLavaRushView(scene: Phaser.Scene, layout: MazeLayout, exit: Point, frame: Rect, play: PlayEffect): TrialView {
+export function createLavaRushView(
+  scene: Phaser.Scene,
+  rush: LavaRush,
+  layout: MazeLayout,
+  exit: Point,
+  vents: readonly Point[],
+  frame: Rect,
+  play: PlayEffect,
+): TrialView {
   makeBeamTextures(scene);
+  makeSoftGlowTexture(scene);
+  // Made before the actors (createTrialView), at the usual depth: they walk over the glow.
+  const ventGlows = vents.map((vent) => {
+    const at = tileCenter(layout, vent);
+    return scene.add
+      .image(at.x, at.y, SOFT_GLOW_KEY)
+      .setDisplaySize(VENT_GLOW_SIZE, VENT_GLOW_SIZE)
+      .setTint(VENT_GLOW_COLOR)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0);
+  });
+
   const centre = tileCenter(layout, exit);
   // The shaft falls from the top of the maze onto the exit tile (it would only be hidden under
   // the HUD above that).
@@ -58,7 +83,9 @@ export function createLavaRushView(scene: Phaser.Scene, layout: MazeLayout, exit
     .setOrigin(0.5)
     .setDepth(TRIAL_OVERLAY_DEPTH)
     .setVisible(false);
+  /** The digit on screen (update(), once a frame) and the last one ticked (afterTick(), once a tick). */
   let shownDigit: number | null = null;
+  let tickedDigit: number | null = null;
 
   /** The beam appears: the rings go out from the exit. */
   function reveal(): void {
@@ -80,14 +107,20 @@ export function createLavaRushView(scene: Phaser.Scene, layout: MazeLayout, exit
   return {
     afterTick(sim: MazeSim): void {
       if (beamAppearsOn(sim.elapsedTicks)) reveal();
+      // The countdown's tick, once per digit (5 as it starts, then each second), on the rules' clock.
+      const next = countdownDigit(rush, sim);
+      if (next !== null && next !== tickedDigit) play(SFX.timerTick);
+      tickedDigit = next;
     },
 
     update(sim: MazeSim): void {
       const strength = beamStrength(sim.elapsedTicks, sim.lavaStartTick);
       shaft.setAlpha(strength);
       glow.setAlpha(strength);
+      const vent = ventGlow(rush, sim);
+      for (const ventGlowImage of ventGlows) ventGlowImage.setAlpha(vent);
 
-      const next = countdownDigit(sim);
+      const next = countdownDigit(rush, sim);
       if (next === shownDigit) return;
       shownDigit = next;
       scene.tweens.killTweensOf(digit);

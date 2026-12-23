@@ -11,6 +11,10 @@
  *   hero: cooldown (4 s, wandering away from the entry), then wander.
  *   While cooling down, a hunter can't detect the hero or be recruited.
  *
+ *   A final trial may hold a hunter still (`held`: The Gaze's hatchlings bow while the eyes are
+ *   open). A held hunter finishes the step it is on, then stands; nothing else about it runs, so
+ *   when it is let go it carries on exactly where it was.
+ *
  * Every distance here is in BFS steps, never a straight line, so walls block
  * sight and sound follows the corridors.
  *
@@ -107,6 +111,13 @@ export interface Hunter extends Mover {
    * Set after a catch (with the 'cooldown' state) and when a chase runs out of stamina.
    */
   cooldownTicks: number;
+  /**
+   * Held still by the final trial (The Gaze: bowing to the Wyrm while its eyes are open). It
+   * finishes the step it is on, then stands. Its clocks (shout, chase, lost, cooldown) don't run,
+   * it doesn't look for the hero, and a shout can't recruit it. Set each tick by the trial's
+   * onEnemyDecide hook; always false in mazes 1–5.
+   */
+  held: boolean;
 }
 
 /** What a hunter needs to know about the world this tick. Built by mazeSim.ts. */
@@ -152,6 +163,7 @@ export function createHunter(id: string, at: Point): Hunter {
     lostTicks: 0,
     lastSeen: null,
     cooldownTicks: 0,
+    held: false,
   };
 }
 
@@ -189,6 +201,10 @@ function baseSpeed(hunter: Hunter, type: EnemyType): number {
  */
 export function updateHunter(hunter: Hunter, world: HunterWorld): boolean {
   if (!hunter.alive) return false;
+  if (hunter.held) {
+    finishStep(hunter, world);
+    return false;
+  }
 
   if (hunter.cooldownTicks > 0) {
     hunter.cooldownTicks -= 1;
@@ -215,12 +231,17 @@ export function updateHunter(hunter: Hunter, world: HunterWorld): boolean {
     else if (hunter.chaseTicks >= MAX_CHASE_TICKS) giveUp(hunter, STAMINA_COOLDOWN_TICKS, world);
   }
 
-  const leaving = hunter.from;
-  const onLand = tileAt(world.maze.grid, currentTile(hunter)) !== 'water';
-  if (advance(hunter, hunterSpeed(hunter, world.type, onLand))) hunter.previous = leaving;
+  finishStep(hunter, world);
   if (isMoving(hunter)) return false;
 
   return decide(hunter, world);
+}
+
+/** Moves along the current step at the hunter's speed (nothing happens if it is standing). */
+function finishStep(hunter: Hunter, world: HunterWorld): void {
+  const leaving = hunter.from;
+  const onLand = tileAt(world.maze.grid, currentTile(hunter)) !== 'water';
+  if (advance(hunter, hunterSpeed(hunter, world.type, onLand))) hunter.previous = leaving;
 }
 
 /** Standing on a tile: choose what to do next. Returns true if it starts shouting. */
@@ -417,22 +438,28 @@ export function recruitAround(shouter: Hunter, hunters: readonly Hunter[], world
 }
 
 /**
- * The Gaze spots the hero: every hunter that a shout could recruit joins the chase, wherever it
- * is (the Wyrm's alarm reaches the whole maze). Returns the ids of the hunters that joined.
- * Like any recruit, a far-off hunter that can't close in gives up after 2 s and searches the
- * tile the hero was seen on.
+ * The Gaze sees the hero move while the hatchlings bow: every living hunter not in its cooldown
+ * after a catch rises (no longer held) and chases at once, wherever it is. A hunter already chasing
+ * carries on with its own chase; any other starts one, as a shout's recruit would, and a stamina
+ * cooldown ends there (Suryansh, 2026-12-23: only the cooldown after a catch keeps one down).
+ * Under the normal chase rules from then on: a far-off hunter that can't close in gives up after
+ * 2 s and searches the tile the hero was seen on. Returns the ids of the hunters that rose.
  */
-export function recruitAll(hunters: readonly Hunter[], heroTile: Point): string[] {
-  const recruited: string[] = [];
+export function riseAndChase(hunters: readonly Hunter[], heroTile: Point): string[] {
+  const risen: string[] = [];
   for (const hunter of hunters) {
-    if (!canBeRecruited(hunter)) continue;
-    startChase(hunter, heroTile);
-    recruited.push(hunter.id);
+    if (!hunter.alive || hunter.state === 'cooldown') continue;
+    hunter.held = false;
+    if (hunter.state !== 'chase') {
+      startChase(hunter, heroTile);
+      hunter.cooldownTicks = 0;
+    }
+    risen.push(hunter.id);
   }
-  return recruited;
+  return risen;
 }
 
-/** Alive, wandering or searching, and not cooling down. */
+/** Alive, wandering or searching, not cooling down, and not held still by the trial. */
 function canBeRecruited(hunter: Hunter): boolean {
-  return hunter.alive && (hunter.state === 'wander' || hunter.state === 'search') && hunter.cooldownTicks === 0;
+  return hunter.alive && (hunter.state === 'wander' || hunter.state === 'search') && hunter.cooldownTicks === 0 && !hunter.held;
 }

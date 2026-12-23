@@ -38,12 +38,12 @@ describe('the trial validator', () => {
     expect(problemsOf(ANTECHAMBER)).toEqual([]);
   });
 
-  it('Lava Rush: fires when the lava cuts off a hero who starts with the countdown', () => {
+  it('Lava Rush: fires when the lava cuts off a hero who walks from its first step', () => {
     // A vent by S: the lava chases him from behind and never catches up. A vent next to X:
-    // it reaches the corridor at 6.5 s, when he is still 7 tiles away.
+    // it reaches the corridor 5.5 s after his first step, when he is still 7 tiles away.
     expect(about(problemsOf(corridor(3)), 'Lava Rush')).toEqual([]);
     expect(about(problemsOf(corridor(47)), 'Lava Rush')).toEqual([
-      'Lava Rush: a hero who starts along the shortest route when the countdown starts ends burned, not cleared',
+      'Lava Rush: a hero who walks the shortest route from its first step ends burned, not cleared',
     ]);
   });
 

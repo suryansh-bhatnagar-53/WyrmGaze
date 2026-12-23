@@ -7,9 +7,9 @@
  * at the most hunters the Wyrm can send, as in every maze. content.test.ts runs this on the
  * final maze; trialValidator.test.ts breaks each rule on purpose, to prove it fires.
  *
- * - **Lava Rush:** a hero who starts walking when the countdown starts clears (D6's measure; the
- *   10% spare itself is tuned and tested in lavaRush.test.ts). Its hunters all burn, so the
- *   fairness rule has no hunters to allow for.
+ * - **Lava Rush:** a hero who walks the shortest route from its first step (which starts the
+ *   countdown) clears (D6's measure; the 10% spare itself is tuned and tested in lavaRush.test.ts).
+ *   Its hunters all burn, so the fairness rule has no hunters to allow for.
  * - **Sealed Gate:** at least one rune pair meets the placement rules and the detour band, or the
  *   maze couldn't start. Whichever pair is picked, the timer follows the 2.4 rule on that pair's
  *   own par, so it passes the fairness rule by construction (sealedGate.test.ts checks every pair).
@@ -28,7 +28,7 @@ import { createMazeSim, tick, type MazeSim, type SimEvent } from '../mazeSim';
 import type { ChallengeId } from '../runShape';
 import { TICKS_PER_SECOND } from '../tuning';
 import { gazeTimingOf, lightsOutParamsOf, sealedGateParamsOf } from './finalTrial';
-import { createLavaRush, LAVA_RUSH_COUNTDOWN_TICK } from './lavaRush';
+import { createLavaRush, LAVA_RUSH_STUDY_TICK } from './lavaRush';
 import { runePairs } from './sealedGate';
 import { createTheGaze } from './theGaze';
 
@@ -48,9 +48,11 @@ export function finalTrialProblems(maze: Maze, enemyType: EnemyType, challengeBy
 
 function lavaRushProblems(maze: Maze, enemyType: EnemyType): string[] {
   const sim = createMazeSim(maze, enemyType, SEED, 0, createLavaRush());
-  walkShortestRoute(sim, (now) => now.elapsedTicks >= LAVA_RUSH_COUNTDOWN_TICK);
+  // It sets off as the study time starts; its first step starts the countdown. (Setting off later
+  // changes nothing: the countdown starts with the first step whenever it comes.)
+  walkShortestRoute(sim, (now) => now.elapsedTicks >= LAVA_RUSH_STUDY_TICK);
   if (sim.status === 'cleared') return [];
-  return [`Lava Rush: a hero who starts along the shortest route when the countdown starts ends ${sim.status}, not cleared`];
+  return [`Lava Rush: a hero who walks the shortest route from its first step ends ${sim.status}, not cleared`];
 }
 
 function sealedGateProblems(maze: Maze, def: ChallengeDef): string[] {

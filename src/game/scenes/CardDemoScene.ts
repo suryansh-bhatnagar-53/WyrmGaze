@@ -9,15 +9,18 @@ import { playLavaSpread, playSfx } from '../audio/sfx';
 import { CARD_DEMOS, demoOver, demoTick, startDemo, type DemoRun } from '../cardDemos';
 import type { CardTrial } from '../cardText';
 import { caveFor, challengeById, demoMazeById } from '../content';
-import type { Rect } from '../display';
+import { COLORS, type Rect } from '../display';
+import { studyReadout } from '../lavaRushTimeline';
 import { createActorView, type ActorView } from '../render/actorView';
 import { createLavaView, type LavaView } from '../render/lavaView';
 import type { Rgb } from '../render/light';
 import { MAZE_BLOOM, createLitMaze, type DarkMode, type LitMaze } from '../render/mazeLighting';
 import { drawPlaceholderMaze, type MazeLayout } from '../render/mazeView';
+import { TRIAL_OVERLAY_DEPTH } from '../render/trialArt';
 import { createTrialView, type TrialView } from '../render/trialView';
 import { createWyrmEyes, type WyrmEyes } from '../render/wyrmEyes';
 import { SceneKey } from '../sceneKeys';
+import { addText } from '../ui/text';
 import { assetsOf } from './AssetScene';
 
 export interface CardDemoSceneData {
@@ -35,6 +38,8 @@ const LAYOUT: MazeLayout = { left: 0, top: 0 };
 /** The Gaze's eyes sit on the demo maze's top wall row, at 1× (42 × 8), the HUD's at half size. */
 const EYES_Y = 8;
 const EYES_SCALE = 1;
+/** Lava Rush's study line sits on the same row (there is no HUD in a demo). */
+const STUDY_LINE_Y = 8;
 /** Full light: sprites over the placeholder blocks, or with the Canvas renderer. */
 const UNLIT = (): Rgb => [1, 1, 1];
 
@@ -56,6 +61,8 @@ export class CardDemoScene extends Phaser.Scene {
   private litMaze: LitMaze | null = null;
   /** The Wyrm's eyes, for The Gaze only. */
   private eyes: WyrmEyes | null = null;
+  /** Lava Rush's study line ("MOVE WHEN READY 0:15"), the HUD's in the maze; Lava Rush only. */
+  private studyLine: Phaser.GameObjects.Text | null = null;
   private accumulatorMs = 0;
   private restarting = false;
 
@@ -67,6 +74,7 @@ export class CardDemoScene extends Phaser.Scene {
     this.settings = data;
     this.litMaze = null;
     this.eyes = null;
+    this.studyLine = null;
     this.accumulatorMs = 0;
     this.restarting = false;
   }
@@ -94,6 +102,12 @@ export class CardDemoScene extends Phaser.Scene {
     });
     this.actorView = createActorView(this, this.run.sim, LAYOUT);
     if (card === 'the-gaze') this.eyes = createWyrmEyes(this, box.width / 2, EYES_Y, EYES_SCALE);
+    if (card === 'lavaRush') {
+      this.studyLine = addText(this, box.width / 2, STUDY_LINE_Y, '', 'small', COLORS.highlight)
+        .setOrigin(0.5)
+        .setStroke('#1a0c08', 2)
+        .setDepth(TRIAL_OVERLAY_DEPTH);
+    }
     if (this.renderer.type === Phaser.WEBGL) Phaser.Actions.AddEffectBloom(this.cameras.main, MAZE_BLOOM);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.litMaze?.destroy());
@@ -121,12 +135,22 @@ export class CardDemoScene extends Phaser.Scene {
     // As in MazeScene: the trial first (Lights Out darkens the maze before the actors read its light).
     this.trialView.update(run.sim);
     const litMaze = this.litMaze;
-    this.actorView.update(run.sim, litMaze ? (at) => litMaze.lightAt(at) : UNLIT, this.trialView.hunterVisibility);
+    this.actorView.update(
+      run.sim,
+      litMaze ? (at) => litMaze.lightAt(at) : UNLIT,
+      this.trialView.hunterVisibility,
+      this.trialView.hunterPose,
+    );
     litMaze?.setTorch(this.actorView.torch());
     litMaze?.update();
     this.lavaView.update(this.time.now);
     if (this.eyes && run.trial.kind === 'the-gaze') {
       this.eyes.show(drawnPosition(run.sim.hero).x, run.sim.maze.grid.width, run.trial.rules.phase);
+    }
+    if (this.studyLine && run.trial.kind === 'lavaRush') {
+      const line = studyReadout(run.trial.rules, run.sim.elapsedTicks);
+      this.studyLine.setVisible(line !== null);
+      if (line !== null && this.studyLine.text !== line) this.studyLine.setText(line);
     }
   }
 

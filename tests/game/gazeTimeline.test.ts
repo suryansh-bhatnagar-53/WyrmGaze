@@ -8,9 +8,11 @@ import { msToTicks } from '../../src/core/tuning';
 import { CARD_DEMOS, startDemo } from '../../src/game/cardDemos';
 import { allEnemyTypes, challengeById, demoMazeById } from '../../src/game/content';
 import {
+  BOW_DOWN_MS,
   GAZE_WARNING_SOUND_MS,
   OPEN_EDGE_ALPHA,
   SPOTTED_EDGE_ALPHA,
+  bowFrame,
   gazeEdgeAlpha,
   gazeEyeFrame,
   spottedPulse,
@@ -21,7 +23,8 @@ const TIMING = gazeTiming({ firstWarningMs: 7000, warningMs: 1000, openMs: 2000,
 /** The edge's strength on every tick from 1 to `ticks`, the gaze's state stepped as the sim would. */
 function edgeOverTime(ticks: number, spotAt: number | null = null): number[] {
   const gaze: TheGaze = createTheGaze(TIMING);
-  const sim = { elapsedTicks: 0 } as Parameters<NonNullable<TheGaze['onTick']>>[0];
+  // No hatchlings: the edge doesn't depend on them (onTick looks for who has bowed).
+  const sim = { elapsedTicks: 0, hunters: [] } as unknown as Parameters<NonNullable<TheGaze['onTick']>>[0];
   const alphas: number[] = [];
   for (let t = 1; t <= ticks; t++) {
     sim.elapsedTicks = t;
@@ -77,6 +80,22 @@ describe("the HUD eyes' frame", () => {
     expect(gazeEyeFrame('warning', '-2')).toBe('half');
     expect(gazeEyeFrame('open', '-2')).toBe('wide-2');
     expect(gazeEyeFrame('open', '+0')).toBe('wide+0');
+  });
+});
+
+describe("a hatchling's bow", () => {
+  it('is bow0 (the head going down) for 150 ms from the tick it came to rest, then bow1 (bowed)', () => {
+    const gaze = { bowedAt: new Map([['a', 500]]) };
+    expect(BOW_DOWN_MS).toBe(150);
+    expect(bowFrame(gaze, 'a', 500)).toBe('bow0');
+    expect(bowFrame(gaze, 'a', 500 + msToTicks(BOW_DOWN_MS) - 1)).toBe('bow0');
+    expect(bowFrame(gaze, 'a', 500 + msToTicks(BOW_DOWN_MS))).toBe('bow1');
+    expect(bowFrame(gaze, 'a', 599)).toBe('bow1');
+  });
+
+  it("is none for a hatchling that hasn't come to rest bowed (still stepping, risen, or the eyes not open)", () => {
+    expect(bowFrame({ bowedAt: new Map([['a', 500]]) }, 'b', 520)).toBeNull();
+    expect(bowFrame({ bowedAt: new Map() }, 'a', 520)).toBeNull();
   });
 });
 

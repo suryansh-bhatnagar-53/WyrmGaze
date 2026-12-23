@@ -5,6 +5,7 @@ import type { MazeSim } from '../../core/mazeSim';
 import { currentTile, drawnPosition, isMoving, type Mover } from '../../core/mover';
 import { ATLASES } from '../assets/manifest';
 import { COLORS, TILE_SIZE } from '../display';
+import type { BowFrame } from '../gazeTimeline';
 import { addText } from '../ui/text';
 import { spriteTint, torchPosition, type Rgb } from './light';
 import { tileCenter, type MazeLayout } from './mazeView';
@@ -13,6 +14,15 @@ import { tileCenter, type MazeLayout } from './mazeView';
 const HUNTER_MARKS: Record<HunterState, string> = { wander: '', shout: '!', chase: '!', search: '?', cooldown: 'z' };
 /** Any hunter that can't detect the hero right now (after a catch, or out of stamina) shows this. */
 const COOLDOWN_MARK = 'z';
+
+/**
+ * The stand-in bow, until asset pack v1.7 brings sprites/hatchling (bow0, bow1): the usual frame
+ * tipped forward round the middle of its feet (head first), and a little squashed.
+ */
+const STAND_IN_BOW: Readonly<Record<BowFrame, { angle: number; squash: number }>> = {
+  bow0: { angle: 20, squash: 0.92 },
+  bow1: { angle: 40, squash: 0.82 },
+};
 
 /** The soft shadow under an actor's feet (the art pipeline's): an ellipse 6 × 2.2 px round (7.5, 14), 45% dark. */
 const SHADOW_KEY = 'actor-shadow';
@@ -30,9 +40,15 @@ export interface ActorView {
   /**
    * Moves every sprite to where the rules say it is, and lights it with `lightAt` (maze pixels in,
    * light out). Call once per frame. `hunterVisibility` (Lights Out) says how much of a hunter
-   * standing in a light is drawn, 0 to 1: its body, glow, shadow and mark together.
+   * standing in a light is drawn, 0 to 1: its body, glow, shadow and mark together. `hunterPose`
+   * (The Gaze) says which hunters are bowing.
    */
-  update(sim: MazeSim, lightAt: (at: Point) => Rgb, hunterVisibility?: (light: Rgb) => number): void;
+  update(
+    sim: MazeSim,
+    lightAt: (at: Point) => Rgb,
+    hunterVisibility?: (light: Rgb) => number,
+    hunterPose?: (hunterId: string, sim: MazeSim) => BowFrame | null,
+  ): void;
   /** Where the hero's torch is, in maze pixels (after the last update). */
   torch(): Point;
   /** The noise ring when a hunter shouts. */
@@ -109,8 +125,33 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
     }
   }
 
+  /**
+   * Draws a bowing hunter (the stand-in, STAND_IN_BOW), or puts it back to its usual sprite (null).
+   * Called after place(), which has put the sprite's top-left corner where it stands.
+   */
+  function standInBow(sprite: ActorSprite, pose: BowFrame | null): void {
+    for (const part of [sprite.body, sprite.glow]) {
+      if (pose === null) {
+        if (part.angle !== 0) part.setOrigin(0).setAngle(0).setScale(1);
+        continue;
+      }
+      const { angle, squash } = STAND_IN_BOW[pose];
+      // Turn round the middle of its feet; the head is on the side it faces.
+      part
+        .setOrigin(0.5, 1)
+        .setPosition(part.x + TILE_SIZE / 2, part.y + TILE_SIZE)
+        .setAngle(sprite.facingLeft ? -angle : angle)
+        .setScale(1, squash);
+    }
+  }
+
   return {
-    update(current: MazeSim, lightAt: (at: Point) => Rgb, hunterVisibility?: (light: Rgb) => number): void {
+    update(
+      current: MazeSim,
+      lightAt: (at: Point) => Rgb,
+      hunterVisibility?: (light: Rgb) => number,
+      hunterPose?: (hunterId: string, sim: MazeSim) => BowFrame | null,
+    ): void {
       const heroMover = current.hero;
       // The hero turns as soon as a key says so (even into a wall); up and down keep the last side.
       if (heroMover.facing === 'left') hero.facingLeft = true;
@@ -127,9 +168,12 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
         if (hunter.to.x > hunter.from.x) sprite.facingLeft = false;
         const swimming = tileAt(current.maze.grid, currentTile(hunter)) === 'water';
         const { light } = place(sprite, hunter, hunter.alive, !swimming, lightAt);
-        sprite.mark.setVisible(hunter.alive);
+        const pose = hunter.alive ? (hunterPose?.(hunter.id, current) ?? null) : null;
+        // A bowing hunter shows no mark: whatever it was doing waits until it rises.
+        sprite.mark.setVisible(hunter.alive && pose === null);
         if (!hunter.alive) continue;
         sprite.mark.setPosition(sprite.body.x + TILE_SIZE / 2, sprite.body.y);
+        standInBow(sprite, pose);
         const mark = hunter.cooldownTicks > 0 ? COOLDOWN_MARK : HUNTER_MARKS[hunter.state];
         if (sprite.mark.text !== mark) sprite.mark.setText(mark);
         if (hunterVisibility) fade(sprite, hunterVisibility(light));
