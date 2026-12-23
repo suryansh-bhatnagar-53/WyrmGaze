@@ -26,9 +26,10 @@ export default defineConfig({
   build: {
     // Phaser alone is about 1.5 MB minified (about 420 kB gzipped), so Vite's
     // default 500 kB warning would fire on every build. The limit sits just
-    // above Phaser + our code, so real growth still warns. First load (everything
-    // before "Press any key") is budgeted at 600 KB compressed (Milestone 3B).
-    chunkSizeWarningLimit: 1700,
+    // above Phaser + our code, so real growth still warns (raised from 1700 for the
+    // intro, Milestone 5 phase 5: 1,703 kB). First load (everything before
+    // "Press any key") is budgeted at 600 KB compressed (Milestone 3B).
+    chunkSizeWarningLimit: 1750,
     // public/ holds more than the game loads (preview PNGs, the logo for Milestone 5),
     // so it is not copied whole: shipOnly() copies the manifest's files instead.
     copyPublicDir: false,

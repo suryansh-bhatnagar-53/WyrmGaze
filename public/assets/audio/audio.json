@@ -129,5 +129,6 @@
   "sfx.coin_spin_loop",
   "sfx.heartbeat_loop",
   "sfx.torch_crackle_loop"
- ]
+ ],
+ "intro": "music/intro"
 }

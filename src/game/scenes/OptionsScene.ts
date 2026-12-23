@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { hasProgress, resetProgress, type Settings } from '../../core/save';
+import { hasProgress, resetProgress, type Settings, type TextSpeed } from '../../core/save';
 import { ATLASES, SFX } from '../assets/manifest';
 import { playSfx } from '../audio/sfx';
 import { COLORS, GAME_WIDTH, fullScreenAvailable, setFullScreen } from '../display';
@@ -75,7 +75,12 @@ export class OptionsScene extends Phaser.Scene {
   /** The page needs drawing again (drawn in update(), never inside an input handler: see markDirty). */
   private dirty = true;
   private closing = false;
-  private typing: Typing | null = null;
+  /**
+   * The Gameplay page's text speed sample. Not part of `page`: it stays (and keeps typing) through
+   * the page's redraws (a hover redraws it), and starts again only when the page opens or the speed
+   * changes.
+   */
+  private sample: { readonly text: Phaser.GameObjects.BitmapText; readonly speed: TextSpeed; readonly typing: Typing } | null = null;
   private sectionTexts: Phaser.GameObjects.BitmapText[] = [];
   /** Everything on the right-hand page, made again on every change. */
   private page: Phaser.GameObjects.GameObject[] = [];
@@ -97,7 +102,7 @@ export class OptionsScene extends Phaser.Scene {
     this.messageTimer = null;
     this.dirty = true;
     this.closing = false;
-    this.typing = null;
+    this.sample = null;
     this.sectionTexts = [];
     this.page = [];
   }
@@ -116,6 +121,9 @@ export class OptionsScene extends Phaser.Scene {
         if (this.waiting || (this.focus === 'sections' && this.section === index)) return;
         this.focus = 'sections';
         this.selectSection(index);
+        // From the rows to the open section's own label the section stays the same, but the focus
+        // (and the cursor) moved: selectSection() alone wouldn't redraw.
+        this.markDirty();
       });
       text.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => {
         if (this.waiting) return;
@@ -190,10 +198,11 @@ export class OptionsScene extends Phaser.Scene {
 
   /** Enter (or a click): open a section, or use the selected row. */
   private activate(): void {
-    // The text speed sample: Enter shows the rest, as on the Wyrm's screens. Only while the page on
-    // screen is the sample's: when a redraw is due (dirty), the sample belongs to the page being left.
-    if (!this.dirty && this.typing && !this.typing.done()) {
-      this.typing.finish();
+    // The text speed sample: Enter shows the rest, as on the Wyrm's screens. Only while the Gameplay
+    // page is the one selected: after a move to another section, not yet redrawn, the sample still on
+    // screen belongs to the page being left.
+    if (this.sample && !this.sample.typing.done() && OPTION_SECTIONS[this.section]?.id === 'gameplay') {
+      this.sample.typing.finish();
       return;
     }
     if (this.focus === 'sections') {
@@ -428,9 +437,6 @@ export class OptionsScene extends Phaser.Scene {
 
   private drawPage(): void {
     this.dirty = false;
-    // Stop the sample's typing before its text goes (it would go on writing to a destroyed text).
-    this.typing?.finish();
-    this.typing = null;
     for (const object of this.page) object.destroy();
     this.page = [];
 
@@ -447,16 +453,26 @@ export class OptionsScene extends Phaser.Scene {
     (notes ?? []).forEach((line, index) => {
       this.page.push(addText(this, L.labelX, notesY + index * TEXT_PITCH, line, 'ui', COLORS.dimText).setOrigin(0, 0.5));
     });
-    if (section?.id === 'gameplay') {
-      const sample = addText(this, L.labelX, notesY + (notes?.length ?? 0) * TEXT_PITCH + 6, TEXT_SPEED_SAMPLE, 'ui', COLORS.highlight).setOrigin(0, 0.5);
-      this.page.push(sample);
-      this.typing = typeTexts(this, [sample], saves().settings.textSpeed);
+    const speed = saves().settings.textSpeed;
+    if (section?.id !== 'gameplay') this.removeSample();
+    else if (this.sample?.speed !== speed) {
+      this.removeSample();
+      const text = addText(this, L.labelX, notesY + (notes?.length ?? 0) * TEXT_PITCH + 6, TEXT_SPEED_SAMPLE, 'ui', COLORS.highlight).setOrigin(0, 0.5);
+      this.sample = { text, speed, typing: typeTexts(this, [text], speed) };
     }
 
     if (this.focus === 'sections') this.cursor.moveTo(L.sectionX - 7, rowY(this.section));
     else this.cursor.moveTo(L.labelX - 7, rowY(this.row));
     this.cursor.setVisible(!(section?.id === 'credits' && this.focus === 'rows'));
     this.drawHelp();
+  }
+
+  /** Takes the text speed sample away (its typing stopped first: it would go on writing to a destroyed text). */
+  private removeSample(): void {
+    if (!this.sample) return;
+    this.sample.typing.finish();
+    this.sample.text.destroy();
+    this.sample = null;
   }
 
   private drawRow(row: OptionRow, index: number): void {

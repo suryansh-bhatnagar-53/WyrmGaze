@@ -1,4 +1,4 @@
-import type Phaser from 'phaser';
+import Phaser from 'phaser';
 import type { GameSound } from './sfx';
 
 /** The music rule: the old track fades out over 0.8 s, then the new one fades in over 1 s. */
@@ -80,6 +80,41 @@ export class LoopChannel {
   /** The tracks this channel still needs (so AssetScene doesn't release them). */
   keysInUse(): string[] {
     return [this.current?.key, this.fadingOut?.key, this.wanted ?? undefined].filter((key) => key !== undefined);
+  }
+
+  /** Nothing plays, fades out or waits to start. */
+  isQuiet(): boolean {
+    return !this.current && !this.fadingOut && this.wanted === null;
+  }
+
+  /**
+   * Plays a track once (no loop), from `atS` seconds in, at once and at full volume: no fade-in,
+   * because the intro's soundtrack must start on the video's frame. Only on a quiet channel (the music
+   * rule still holds: the old track has faded out); returns whether it started. stop() fades it out
+   * like any track; at its end it is let go by itself.
+   */
+  playOnce(key: string, atS = 0): boolean {
+    if (!this.isQuiet() || !this.scene.cache.audio.exists(key)) return false;
+    this.paused = false;
+    const sound = this.scene.sound.add(key, { loop: false, volume: this.volume * this.level, rate: this.rate });
+    sound.play({ seek: atS });
+    this.current = { key, sound };
+    sound.once(Phaser.Sound.Events.COMPLETE, () => {
+      if (this.current?.sound !== sound) return;
+      this.current = null;
+      destroySound(sound);
+    });
+    return true;
+  }
+
+  /** How far into the track playing now, in seconds (it stays put while paused); null when none plays. */
+  position(): number | null {
+    return this.current ? this.current.sound.seek : null;
+  }
+
+  /** Moves the track playing (or paused) now to `seconds` in. */
+  seek(seconds: number): void {
+    this.current?.sound.setSeek(seconds);
   }
 
   /** Called every frame by AssetScene: starts the wanted track once it can. */

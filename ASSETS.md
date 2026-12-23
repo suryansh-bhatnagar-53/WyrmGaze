@@ -1,4 +1,8 @@
-# WyrmGaze asset pack v1.8 (Milestones 3B, 4, 5 and the ladder transition)
+# WyrmGaze asset pack v1.9.1 (Milestones 3B, 4, 5 and the ladder transition)
+
+**Changes in v1.9.1:** only `intro/intro.mp4`. Its closing title card now uses the approved title-screen wordmark (New Rocker, gold to crimson) with a Cinzel "CHAPTER 1: HUMBLE BEGINNINGS", instead of the old blocky lettering. Same length, frames and cues as v1.9.
+
+**Changes in v1.9 (Milestone 5):** the intro, as a video: `public/assets/intro/` (`intro.mp4`, `intro_poster.png`, `intro_cues.json`) and its sound as `audio.json → intro` (`music/intro.ogg` / `.mp3`). See "The intro". Everything from v1.8 is unchanged.
 
 **Changes in v1.8 (Milestone 5):** bitmap fonts (`public/assets/fonts/`), the UI kit (`ui/kit`), particle sprites (`sprites/particles`) with a per-cave table, and two sounds (`logo_sting`, `ui_slider_tick`). New scripts: `tools/art/fonts_ui.py`, `tools/art/ui_kit.py`, `tools/audio/sfx_m5.py`. **One change from Claude Code's request:** the `ui` fonts are "Wyrm 6", an original pixel font, not Pixelify Sans (see Fonts). Everything else is unchanged. The intro video follows in v1.9.
 
@@ -39,6 +43,7 @@ The scripts in `tools/` are code and fall under the repo's MIT licence.
 | `public/assets/fonts/` | bitmap fonts `ui`, `ui_outline`, `heading`, `menu`: each `.png` + `.fnt` (BMFont text) + `.xml` (BMFont XML, what Phaser's loader reads); `OFL-Cinzel.txt` | see Fonts |
 | `public/assets/ui/kit.png` + `.json` + `_emissive.png` | the Options/menu kit: `panel`, sliders, toggles, arrows, `cursor0/1`, `key_cap` | see UI kit |
 | `public/assets/sprites/particles.png` + `.json` + `_emissive.png` | 24 particle frames in 8×8 cells | see Particles |
+| `public/assets/intro/` | the intro: `intro.mp4` (muted), `intro_poster.png`, `intro_cues.json`; its sound is `audio.json → intro` | see The intro |
 | `public/assets/ladder/` | the ladder transition: shaft strip, shaft bottom, hero climb frames, torch flames, `ladder.json` | see Ladder transition |
 | `public/assets/title/` | the title screen: `title_bg_loop.mp4`, `title_bg_poster.png`, `title_wordmark.png`, `title_eyes.png` + `.json`, `title.json` | see Title screen |
 | `public/assets/mazes/` | **not in the pack yet.** Generate it from the real maze files (next section). | 4 PNG layers per maze |
@@ -108,7 +113,7 @@ How much of this is built in 3B, and how much waits for Milestone 5 polish, is C
 `audio.json` holds paths **without an extension**: load `<path>.ogg` and `<path>.mp3` and let the browser pick.
 
 - `music.<cave>` and `ambience.<cave>` for each cave key: `mossy`, `fungal`, `bones`, `crystal`, `flooded`, `mines`, `forge`, `ante`. Both loop.
-- `title`: the title theme, "Rise of the Slayer" (1:43, loops; D minor like the caves). For the title screen in Milestone 5.
+- `intro`: the intro's whole soundtrack (184.9 s, no loop), played with `intro/intro.mp4`. `title`: the title theme, "Rise of the Slayer" (1:43, loops; D minor like the caves). For the title screen in Milestone 5.
 - **The Wyrm's judgement (Milestone 4):**
   - `wyrm_laugh` (2.6 s): when the Wyrm is impressed, and again when a challenge card is revealed
   - `wyrm_meh` (1.9 s): when it's bored, before the Lava Rush card
@@ -235,9 +240,25 @@ The numbers keep each cave's steady count close to the concept art's (`make_part
 
 `logo_sting` (1.6 s): a match is struck, the torch catches with a soft whoomp and crackles, over a low D-minor swell (the title theme's key). Play it once with the SURYABIT GAMES torch flicker.
 
+## The intro (Milestone 5)
+
+The approved top-down intro (3:05, 9 maps), exactly as approved on 19 Dec, with three things taken out so the game controls them:
+1. **No sound in the video.** The whole soundtrack (music, voices, effects) is `audio.json → intro` (`music/intro.ogg` / `.mp3`, 184.9 s). Start it on the same frame as the video, on the music channel, so the volume settings apply. It doesn't loop.
+2. **No screen shakes or flashes.** They are listed in `intro_cues.json` with their times. Play them through the Reduce shake / Reduce flashes helpers:
+   - `shake`: `px` is the amplitude in game pixels (strength = px / 4)
+   - `flash`: `strength` is the colour's peak opacity
+   - `decay: true` means it fades out linearly over `dur`; otherwise it holds
+   - there are 8 cues: the brawl and "ENOUGH!" in the throne room, the council's vision, the ground cracking and giving way on the mountain, and the landing in the dungeon
+3. **No baked "hold Space to skip" hint:** the game shows its own.
+
+Details:
+- `intro.mp4`: 960×540, 30 fps (5,548 frames, 184.93 s), H.264, index at the start so it streams. It is 8.7 MB, about 0.37 Mbit/s. It ends on the title-screen wordmark. It's drawn at 480×270 and doubled, so show it at scale 0.5 with pixel-sharp filtering, like the title loop.
+- The dialogue boxes, portraits and text are part of the picture, so text speed doesn't apply to the intro.
+- `intro_poster.png` (960×540): the city 1.5 s in, to show behind "Loading…". The video itself starts from black and fades in over 1 s, so fade the poster out before starting it.
+- The source scripts (Python, by Claude chat) are kept outside the repo, in `WyrmGaze_intro_source.zip`.
+
 ## Not in this pack yet
 
 - Preview PNGs are for people only: git-ignore them and never ship them.
-- The intro video (Milestone 5): coming in v1.9 as `intro.mp4`, the `intro` track, `intro_poster.png` and `intro_cues.json`.
 - Walk and idle animation frames. Sprites have 1 frame for now; bob them 1 px while they move. Extra frames are a Should-have.
 - Eva, Lynx and Fang (Chapter 2): the source is in `tools/art/chapter2_bosses.py`, and it isn't used by Chapter 1.

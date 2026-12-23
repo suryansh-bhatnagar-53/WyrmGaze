@@ -107,6 +107,22 @@ It succeeds if a player finishes a run and immediately wants another.
   `setTint` colours it, WebGL only (on the Canvas renderer text stays white). No stroke: use a font
   with the outline drawn in. `setMaxWidth()` wraps, `setCenterAlign()` centres the lines.
   `RetroFont.Parse(scene, config)` makes a font from a sheet of fixed cells (our stand-in font).
+- **Video** (`this.add.video(x, y)`, then `loadURL(url, noAudio)`): `noAudio` also sets `autoplay`.
+  Remove it before `play()`, or `play()` finds the video already playing and never asks for frames
+  (the video plays with no texture). `VIDEO_PLAY` fires on the first frame drawn, not when `play()`
+  is called; `VIDEO_COMPLETE` on the element's `ended`. A Video pauses and resumes with the game (a
+  hidden tab) by itself. `resume()` calls `play()` on a video that never played, so only resume one
+  that did. Destroying it stops it and lets go of the element and its `src`.
+- **Camera shake:** `camera.shake(duration, intensity, force, onUpdate)`; the intensity is a share of
+  the camera's width and height (a `Vector2` sets each). `onUpdate` runs every frame *before* the
+  offset is worked out, so setting `camera.shakeEffect.intensity` there makes a shake fade. Without
+  `force`, a new shake is ignored while one runs. `camera.flash` always starts at full strength, so a
+  flash of a given strength is our own rectangle (`render/cameraEffects.ts`).
+- **Web Audio sounds:** `sound.seek` gives the position in seconds (while paused, where it paused);
+  setting it restarts the sound from there. `pause()` keeps the position, `resume()` starts from it.
+  The sound manager suspends all sound while the window has no focus (`pauseOnBlur`, on by
+  default), but a Video keeps playing then (only a hidden tab pauses it), so the intro pauses its
+  video on the game's `BLUR` itself.
 
 ## 3. Commands
 
@@ -167,9 +183,9 @@ anything from `game/`, and may not use `Math.random`, `Date.now`, `window`, `doc
 ```
 .github/workflows/deploy.yml  CI: npm ci -> typecheck -> lint -> test -> build -> deploy to Pages
 docs/screenshots/             images for the README
-ASSETS.md                     the asset pack's own notes (pack v1.8): what each file is, the lighting formula,
+ASSETS.md                     the asset pack's own notes (pack v1.9.1): what each file is, the lighting formula,
                               the ladder transition, the title screen, the final trials' art and sounds, the
-                              fonts, the UI kit, the particles (with a per-cave table) and the logo sting
+                              fonts, the UI kit, the particles (with a per-cave table), the logo sting and the intro
 public/assets/                the asset pack: GENERATED OUTPUT, never hand-edited (section 10)
   sprites/ hud/ tiles/        atlases (png + Phaser JSON hash): actors (+ emissive), Wyrm's eyes (with The Gaze's
                               frames), hearts, lava; since v1.6 sprites/trial (+ emissive), sprites/coin (+ emissive),
@@ -180,8 +196,9 @@ public/assets/                the asset pack: GENERATED OUTPUT, never hand-edite
   demos/                      the same four layers for the cards' 15 × 7 demo mazes (240 × 112), from the same
                               script: render_mazes.py src/data/demos public/assets/demos (previews git-ignored)
   audio/                      audio.json + music, ambience, effects (.ogg + .mp3); the title theme (`title`:
-                              music/0_title) and v1.8's logo_sting play since phase 3, and v1.8's
-                              ui_slider_tick (one per Options slider step) since phase 4
+                              music/0_title) and v1.8's logo_sting play since phase 3, v1.8's
+                              ui_slider_tick (one per Options slider step) since phase 4, and v1.9's intro
+                              soundtrack (`intro`: music/intro, 184.9 s, no loop) since phase 5
   fonts/                      pack v1.8's bitmap fonts: ui, ui_outline (Wyrm 6), heading, menu (Cinzel Bold), each
                               .png + .xml (what Phaser reads; shipped) + .fnt (BMFont text; not shipped);
                               OFL-Cinzel.txt (shipped with them, never loaded)
@@ -195,6 +212,9 @@ public/assets/                the asset pack: GENERATED OUTPUT, never hand-edite
   title/                      the title screen (pack v1.5: background loop video, poster, wordmark, eyes, title.json):
                               loaded after "Press any key" and shipped, never in the first load (tests check); the
                               video streams
+  intro/                      the intro (pack v1.9.1): intro.mp4 (3:05, 960×540, muted, index at the start: it
+                              streams), intro_poster.png (960×540), intro_cues.json (its 8 shakes and flashes);
+                              loaded when New Game is chosen and shipped, never in the first load (tests check)
 scripts/publicFiles.js        Node helpers for vite.config.ts and the tests: read public/ files, readMazeDefs(),
                               readDemoDefs(), inflateBytes() (for the tests' PNG reader), gzippedSize() (the
                               first-load guard counts text files gzipped), listProjectFiles() (the glyph test's
@@ -272,7 +292,9 @@ src/
                               rows, buttons), OPTIONS_LAYOUT, slider steps, choices, the help line, the messages and
                               the Credits page's lines (no Phaser, unit-tested)
     comfort.ts                the comfort settings' rules: Reduce flashes' numbers (a 30% wash over 0.5 s, the coin's
-                              3 sigils a second, glows at half), effectsAudible(), soundCuesOn() (no Phaser, tested)
+                              3 sigils a second, glows at half), reducedFlash() (any flash: at most 30%, always
+                              fading, over at least 0.5 s) and flashAlpha(), effectsAudible(), soundCuesOn() (no
+                              Phaser, tested)
     typewriter.ts             text speed as data: CHARS_PER_SECOND, charsShown(), typedLines(), typingMs() (no Phaser,
                               unit-tested)
     sceneKeys.ts              every scene name as a constant
@@ -285,7 +307,8 @@ src/
                               Gate's sprites), FONTS and FONT_LICENCE_FILE, LOGO_ATLAS, bootFiles() (the first
                               load: atlases, fonts, the logo, the sound list), the title's files (TITLE_SPEC,
                               TITLE_IMAGES, TITLE_EYES, TITLE_VIDEO_FILE), logoSting(), titleMusic() (the
-                              `title` track in audio.json), maze and demo layers, mazeArtId() (a
+                              `title` track in audio.json), the intro's files (INTRO_POSTER, INTRO_CUES,
+                              INTRO_VIDEO_FILE, introMusic(): the `intro` track), maze and demo layers, mazeArtId() (a
                               layout's art: "<id>-open" for the open Forge), the ladder's files and sounds, SFX
                               names, audio.json reader, shippedFiles() (what goes in dist/, both Forge layouts).
                               Type-only imports, because vite.config.ts and Node tests import it too (no Phaser)
@@ -325,14 +348,20 @@ src/
     screenText.ts             the boot screens' words: the disclaimer (Suryansh's text, pre-broken into lines), the
                               title menu's labels and hint (titleHint(): the move keys in use), the New Game
                               question, "Chapter 2 is coming.", the Thanks screen (with "Made by Suryansh
-                              Bhatnagar") and the credits (no Phaser, unit-tested)
+                              Bhatnagar"), the credits, and the intro's "Loading…" and skip hint (introSkipHint():
+                              the skip key in use); no Phaser, unit-tested
+    introTimeline.ts          the intro as data (phase 5): readIntroCues() (intro_cues.json), cuesDue() (the cues to
+                              start this frame, by the video's clock), soundtrackFix() (the soundtrack waits for a
+                              video that fell behind, jumps to one that went ahead; 0.2 s margin), introCanStart(),
+                              skipHintAlpha(), SKIP_BAR, SKIP_HOLD_MS; no Phaser, unit-tested
     logoTimeline.ts           the logo as data: logoMoment() (flicker frame and fade at a time), readFrameDurations()
                               (the atlas JSON's meta); no Phaser, unit-tested
     titleScreen.ts            the title's rules: readTitleSpec() (title.json), TITLE_MENU_LAYOUT, eyeFrame() (the
                               eyes follow the cursor), blinkOverlay(), nextBlinkDelayMs(), continueChoice() (none /
                               new run / Chapter 2 is coming), newGameAsksFirst(); no Phaser, unit-tested
     scenes/                   one file per screen (19 scenes with CardDemo, section 6); MazeScene runs the fixed step;
-                              LadderScene draws ladderMoment(); AssetScene (invisible, launched by Boot, runs
+                              LadderScene draws ladderMoment(); IntroScene plays the intro video with its soundtrack
+                              and cues (introTimeline.ts); AssetScene (invisible, launched by Boot, runs
                               all game): loading, music, ambience; CardDemoScene (beside a card, like the HUD
                               beside a maze): runs and draws a card's demo in the card's box
     input/bindings.ts         which keys do what and the rules for changing them (D12): DEFAULT_BINDINGS, FIXED_KEYS
@@ -361,8 +390,10 @@ src/
     render/wyrmEyes.ts        createWyrmEyes(): the Wyrm's eyes looking towards the hero, The Gaze's shut / half /
                               wide frames; the HUD's (2×) and The Gaze demo's (1×)
     render/trialArt.ts        what the trials still draw in code (soft glows, rings); TRIAL_OVERLAY_DEPTH
-    render/cameraEffects.ts   shakeCamera() and flashCamera(): every shake and flash goes through them, so Reduce
-                              screen shake (none) and Reduce flashes (a soft 30% wash) apply everywhere
+    render/cameraEffects.ts   shakeCamera() and flashCamera(), and for the intro's cues shakeCameraPixels() (up to n
+                              game pixels, holding or fading) and flashScreen() (a given strength, holding or
+                              fading): every shake and flash goes through them, so Reduce screen shake (none) and
+                              Reduce flashes (comfort.ts's reducedFlash()) apply everywhere
     render/lavaRushView.ts    Lava Rush: the beam over the exit and the vents' glow (drawn in code), the big
                               5-4-3-2-1 digits and their ticks
     render/sealedGateView.ts  Sealed Gate: the rune stones (1 px bob) and the seal over the exit, lit like the actors
@@ -379,7 +410,9 @@ src/
                               it at start and after every change to the save
     audio/sfx.ts              playSfx(), playStep(), playLavaSpread(), startLoop(), effectVolume(): effects at their
                               volume × the effects slider; refreshLoopVolumes(): playing loops follow the slider live
-    audio/music.ts            LoopChannel: one looping track at a time with the fade rule (music, ambience); setVolume()
+    audio/music.ts            LoopChannel: one looping track at a time with the fade rule (music, ambience); setVolume();
+                              playOnce() (the intro's soundtrack: once, at once, from a given time, on a quiet
+                              channel), position(), seek(), isQuiet()
     ui/text.ts                addText() in one of the four bitmap fonts (ui, outline, heading, menu: section 10,
                               "Fonts"), setTextColor() (a tint: white glyphs)
     ui/fallbackFont.ts        addMissingFonts(): a rough monospace stand-in, drawn at run time, for a font whose
@@ -432,6 +465,9 @@ tests/game/                   unit tests for pure game/ helpers (only files with
                               keys, saving, labels); optionsRows.test.ts every setting's row, the slider steps and
                               every label, control, message and help line fitting the page (with the longest key
                               names Phaser has: phaserKeys.ts reads them from Phaser's KeyCodes.js, not a test);
+                              introTimeline.test.ts the intro's cues, the soundtrack's sync (through a 2 s stall),
+                              the start and the skip hint; assets.test.ts also checks the intro ships, its MP4
+                              streams (index before the pictures) and its cues file;
                               comfort.test.ts and typewriter.test.ts the comfort and text speed rules; the reduced
                               coin, red edge and beam in their timelines' tests
 tools/                        maze text -> JSON converter; art/ and audio/: the Python pipeline (from the pack);
@@ -449,7 +485,7 @@ private/                      git-ignored: never committed
 | Logo | the SURYABIT GAMES logo: its torch flickers to `logo_sting` (fade in 0.12–0.3 s, fade out 1.9–2.2 s; `logoTimeline.ts`). It waits up to 1 s on black for the sting, then plays without it. Enter skips | Disclaimer (Enter on a later visit: straight to Title) |
 | Disclaimer | Suryansh's text (`screenText.ts`), the photosensitivity lines highlighted; Enter or the button (after 0.5 s). Leaving it writes the save for the first time, which makes every later launch a "later visit" | Title |
 | Title | the poster at once (a dark screen with the wordmark until it arrives), the looping video fading in over it once it can play through (the poster stays if it fails), the Wyrm's eyes following the mouse and blinking every 4–9 s, the title theme. New Game (asks first when there is progress: "No, keep it" is the default) · Continue (greyed with no save; in Chapter 1 a new run down the ladder; after it, "Chapter 2 is coming." in the hint's place) · Options · Exit | Intro / Ladder / Options overlay / Thanks |
-| Intro | intro video; hold Space ~1 s to skip; records `introSeen` | Maze 1 of a new run (no ladder: the intro ends with the hero falling into it) |
+| Intro | the poster with "Loading…" while the video buffers and the soundtrack loads (the title theme fades out meanwhile); then the poster fades and the video plays at half size, sharp, its soundtrack on the music channel from its first frame, its 8 shakes and flashes through the comfort helpers (section 10, "The intro"). Hold Space 1 s to skip (a bar fills, top right; the hint shows while loading, for 4 s after the start and after any key). A failed video, or 30 s of "Loading…", goes straight to maze 1. Records `introSeen` | Maze 1 of a new run (no ladder: the intro ends with the hero falling into it) |
 | Ladder | the hero climbs down a torch-lit shaft, lands and fades into the maze, with "MAZE n/6" and the cave's name; also the loading screen (section 10, "The ladder"). Enter or Space skips to the fade once the next maze has loaded | Maze |
 | Maze + Hud | a maze; the HUD is a helper scene drawn on top (architecture rule 4). The run (`core/run.ts`) travels in the scene data from screen to screen | Verdict / Judgement / ChapterComplete / GameOver |
 | Pause (overlay) | Resume (3-2-1 countdown) · Options · Quit to title; Esc resumes; hiding the tab pauses | Maze / Options / Title |
@@ -491,7 +527,8 @@ Enter or Right opens a section, Left/Right change a value, Enter switches or act
   kept sharp).
 - **Gameplay:** Text speed Instant / Fast / Normal / Slow (80 / 40 / 20 characters a second) for the
   Wyrm's lines (Verdict, Judgement, cards); Enter shows the rest of a line first. The page types a
-  sample at the chosen speed.
+  sample at the chosen speed; it starts again only when the page opens or the speed changes, not
+  when a row is hovered or the page redrawn.
 - **Accessibility:** Reduce screen shake (no shake), Reduce flashes (D9: a 30% wash fading over
   0.5 s instead of a flash, the coin in 7 slower half turns so at most 3 sigils a second, no swell
   of The Gaze's red edge, the seal's glow, a rune's ring and the beam's rings at half, the beam capped
@@ -512,7 +549,9 @@ Enter or Right opens a section, Left/Right change a value, Enter switches or act
 **Music rule:** one track at a time; the old one fades out over ~0.8 s, then the new one fades in
 over ~1 s. Effects can play over music. Built in `audio/music.ts` (Milestone 3B); ambience follows
 the same rule on its own channel. The Title plays the title theme (since Milestone 5, phase 3; the
-Thanks screen keeps it playing, and the Intro fades it out). Game Over and Chapter Complete fade the
+Thanks screen keeps it playing, and the Intro fades it out). The Intro then plays its soundtrack
+once, on the music channel, starting with the video's first frame (`LoopChannel.playOnce()`, phase
+5), and fades it out at the end or on a skip. Game Over and Chapter Complete fade the
 music out, and so does the ladder as it starts; the next cave's music starts with its maze.
 
 ## 7. Data formats
@@ -1840,6 +1879,62 @@ Rules settled after the original brief, with the date they were decided:
       errors in the console. Not checked in the browser (the hidden pane runs the game at about 1
       frame a second): anything inside a maze (the wash, no shake, the reduced coin and edge, the
       sound cues, a loop following the effects slider), full screen, and the pause menu's Options.
+  - Checkpoint C was committed as `f81d2c9`; Suryansh's hand test passed.
+  - **Checkpoint D (phase 5: the intro, asset pack v1.9.1):** built as section 6 and section 10, "The
+    intro". Pack v1.9.1 includes v1.8 and adds `intro/intro.mp4`, `intro_poster.png`,
+    `intro_cues.json` and the `intro` soundtrack in `audio.json`.
+    - **The video is the clock.** The soundtrack starts on the video's first frame (`VIDEO_PLAY`), at
+      the video's own time, and every frame `soundtrackFix()` compares the two: a soundtrack more than
+      0.2 s ahead (the video stopped to buffer) pauses until the video catches up, then goes on from
+      the video's time; one more than 0.2 s behind jumps to it. The cues go by the video's time too
+      (`cuesDue()`), so a stall delays them with the picture. Why the video leads: a streamed video
+      can stall, a decoded soundtrack can't, so the one that may stop sets the time.
+    - **The cues go through the comfort helpers:** `shakeCameraPixels()` (none with Reduce screen
+      shake) and `flashScreen()` (with Reduce flashes, `reducedFlash()`: at most 30%, always fading,
+      over at least 0.5 s; the intro's flashes are 45%, 35% and 7%). `reducedFlashAlpha()` became
+      `reducedFlash()` and `flashAlpha()`, and `flashCamera()`'s reduced wash uses them too.
+      `comfort.test.ts` reads the real cues file: each reduced flash is at most 30% and never brighter
+      than the flash it replaces.
+    - **The skip hint is the game's own** (the video has none baked in): "Hold Space to skip" (the
+      skip key in use) and a bar that fills over the 1 s hold, top right.
+    - **Found in the browser pass and fixed:** (1) the hint first sat bottom right, inside the video's
+      dialogue boxes; a 16-frame contact sheet showed every box along the bottom and nothing drawn in
+      the top strip, so it moved to the top right; (2) a shake uncovered the game's dark blue
+      background at the picture's edges, so the intro's camera background is black; (3) from
+      Checkpoint C: hovering the open section's label from its rows moved the cursor without a
+      redraw; it now redraws.
+    - **The Gameplay page's typing sample** (Suryansh): it no longer starts again when a row is
+      hovered or the page redrawn, only when the page opens or the text speed changes.
+    - **Vite's chunk-size warning limit went from 1,700 to 1,750 kB** (`vite.config.ts`): the intro's
+      code took the bundle to 1,703 kB (465 kB gzipped). The limit only silences a warning; the
+      first-load budget (600 KB compressed) is the real check, measured again before the tag.
+    - **Small calls (open to change):**
+      - The hint shows while loading, always while the skip key is held, and for 4 s after the video
+        starts or any key is pressed (then fades over 0.4 s).
+      - The drift margin is 0.2 s.
+      - The poster fades in and out over 0.4 s; "Loading…" gives up after 30 s (straight to maze 1,
+        like a failed video); maze 1 comes after a 0.3 s fade to black.
+      - The intro pauses its video while the window has no focus (Phaser silences all sound then, so
+        the soundtrack waits with it).
+      - Maze 1's files start loading when the video starts, not at New Game, so the video gets the
+        connection first.
+      - The soundtrack is released from memory after the intro (65–71 MB once decoded).
+      - A failed soundtrack plays the intro silent; a failed or broken cues file plays it without its
+        shakes and flashes; a failed poster leaves "Loading…" on black.
+    - **Checked in the browser** (the save backed up and put back afterwards): the poster with
+      "Loading…" and the hint; the video muted and without `autoplay`, the title video let go; the
+      soundtrack started 0.036 s in (the video's first frame); drift about 1 ms over 5 s; the video
+      held still for 2 s: the soundtrack waited 0.2 s ahead and went on 0.21 s after the video did,
+      drift back to about 1 ms; the video jumped 1 s ahead: the soundtrack followed within 5 ms (82 ms
+      left, the video's own seek lag, inside the margin); the shakes at 154.7 and 156.6 s moved the
+      picture, none before them; the flash at 163.0 s raised the frame's mean brightness from 4 to
+      about 20 for about 54 ms; at the end the video let go of its file, `introSeen` was true and maze
+      1 lit with no ladder; the hint faded after 4 s and came back on a key; holding Space 1.3 s
+      skipped to maze 1; a missing video went to maze 1 within 3 s with the dev warning; the Gameplay
+      sample kept typing through hover redraws and started again on a speed change. No errors in the
+      console. Not checked in the browser: Reduce screen shake and Reduce flashes in the intro (the
+      helpers are unit-tested), the pause on blur, the 30 s give-up, a failed soundtrack, and the
+      flashes at 55 s and 70 s (the sampling missed them).
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -1847,7 +1942,7 @@ Rules settled after the original brief, with the date they were decided:
 ## 10. Art and audio
 
 Milestones 0–3A used placeholder boxes. Since **Milestone 3B** the game uses Suryansh's asset pack
-(v1.8 since 2026-12-23; `ASSETS.md` describes every file), made by the Python pipeline in `tools/`.
+(v1.9.1 since 2026-12-23; `ASSETS.md` describes every file), made by the Python pipeline in `tools/`.
 v1.3's title theme and v1.5's title screen (`public/assets/title/`, with three OFL fonts in
 `tools/art/fonts/`) are loaded and shipped since Milestone 5, phase 3, with the logo. v1.3's
 Wyrm's and coin-toss sounds load with the common sounds since Milestone 4, and v1.6 brought the
@@ -1855,7 +1950,8 @@ judgement's and the final trials' own art and sounds (below), and v1.7 The Gaze'
 (`sprites/hatchling`, `hatchlings_bow`), so nothing in Milestone 4 is a stand-in any more. v1.8
 brought Milestone 5's bitmap fonts (used since phase 2, below), the UI kit, the particles and two
 sounds (`logo_sting`, used by the logo since phase 3, and `ui_slider_tick`); the kit and the slider
-tick are used by Options since phase 4, and the particles wait for phase 6.
+tick are used by Options since phase 4, and the particles wait for phase 6. v1.9.1 brought the intro
+(its video, poster, cues and soundtrack; used since phase 5, below).
 
 **Fonts (pack v1.8, Milestone 5 phase 2; `ui/text.ts`, ASSETS.md "Fonts").** Every text is a Phaser
 BitmapText, drawn at its font's own size so a font pixel is a game pixel:
@@ -1965,6 +2061,30 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
   straight to the maze (dev builds say so in the console); MazeScene's "Loading…" still covers
   that case and the intro, but no longer shows in normal play.
 
+**The intro** (pack v1.9.1, Milestone 5 phase 5; `IntroScene`, `introTimeline.ts`; ASSETS.md, "The
+intro"):
+- **Files:** `intro/intro.mp4` (3:05, 960×540, muted, its index before the pictures so it streams;
+  8.7 MB), `intro_poster.png` (960×540), `intro_cues.json` (5 shakes, 3 flashes) and the soundtrack,
+  `audio.json`'s top-level `intro` (`music/intro`, 184.9 s, not in `loops`; 2.8 MB as .ogg).
+  `assets.test.ts` checks the MP4's boxes (`ftyp` first, `moov` before `mdat`), the poster's size,
+  the soundtrack's entry and the cues.
+- **Half size, sharp:** the video and the poster are drawn at 480×270 (`setDisplaySize`), so each
+  game pixel is a 2×2 block, and `pixelArt` keeps it sharp.
+- **Loading:** New Game opens the Intro, which asks AssetScene for the poster, the cues and the
+  soundtrack (`loadIntro()`) and streams the video with a Video object (the loader doesn't download
+  videos). It starts when the video can play through, the soundtrack and the cues have loaded or
+  failed, and the title theme has faded out (`introCanStart()`).
+- **Sync:** the video is the clock (decisions log, Checkpoint D): the soundtrack starts on its first
+  frame at its time, waits when it is more than 0.2 s ahead and jumps when it is more than 0.2 s
+  behind (`soundtrackFix()`).
+- **Cues** (`{ t, kind, dur, px?, strength?, color?, decay }`; `readIntroCues()` refuses a broken
+  one with its number): a shake moves the picture up to `px` game pixels for `dur` seconds (its
+  `strength` is px / 4, tested), holding or fading (`decay`); a flash covers the screen in `color` at
+  `strength`, holding or fading. A cue starts in the frame the video's time passes `t`, and not at
+  all if the video jumped past its end (`cuesDue()`).
+- **Leaving:** at the video's end, a skip, a failed video or 30 s of "Loading…", the soundtrack fades
+  out and is let go, the save records `introSeen`, and maze 1 starts after a 0.3 s fade.
+
 **Audio (built in 3B):**
 - **Mix:** music 0.6, ambience 0.4, effects 0.8, footsteps 0.5. `M` mutes everything.
 - **Per cave** (`audioKey`): its music and ambience loop with the fade rule (section 6), and its
@@ -2016,9 +2136,14 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
   then loads, first, the logo's sting, the title screen's files (title.json, poster, wordmark, eyes)
   and the common sounds; then the title theme, the ladder (art, `ladder.json`, its sounds; about 90
   KB of images) and the demos; and each maze's four layers, music, ambience, alert and footsteps:
-  maze 1's during the Intro, the next maze's after the current one's. Other caves' music and
-  ambience, and the title theme, are released from memory when a maze starts (the title loads its
-  theme again). The title video (1.4 MB) never goes through the loader: the title screen streams it.
+  maze 1's once the intro's video starts (or by the ladder), the next maze's after the current
+  one's. Other caves' music and ambience, and the title theme, are released from memory when a maze
+  starts (the title loads its theme again). The title video (1.4 MB) never goes through the loader:
+  the title screen streams it.
+- **The intro loads only when New Game is chosen** (never in the first load; `assets.test.ts`
+  checks): the poster, the cues and the soundtrack through the loader, the video (8.7 MB) streamed by
+  the intro. The soundtrack is released when the intro ends: it is stereo at 44.1 kHz, about 65 MB
+  once decoded (Web Audio keeps 32-bit samples; 71 MB if the browser resamples it to 48 kHz).
 - **A failed file is tried again:** a sound the next time its maze is prefetched, a ladder file the
   next time a ladder is wanted, a maze's art (`assets/mazeArtLedger.ts`) the next time it is
   prefetched or entered, or at once if a maze or the ladder is waiting for it on screen.
@@ -2035,7 +2160,8 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
 - `vite.config.ts` turns off Vite's copy of `public/` and copies only the files the game can load
   (`shippedFiles()`; the `shipOnly()` plugin). `assets.test.ts` checks every listed file exists,
   that no preview, still-logo, eye-glow or particle file ships (none is used yet), that the logo,
-  the title's files, the video, the sting, the theme, the UI kit and `ui_slider_tick` do, and that
+  the title's files, the video, the sting, the theme, the UI kit, `ui_slider_tick`, and the intro's
+  files and soundtrack do, and that
   everything `index.html` uses is listed. The fonts ship as PNG + XML with Cinzel's licence (`OFL-Cinzel.txt`); a test checks
   no `.fnt` ships and that each XML names its own PNG at its real size.
 
@@ -2057,7 +2183,7 @@ other 9 challenges and the other 5 enemy abilities.
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
 | 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | Done (2026-12-22): 3A `ba6414e`, 3B `355d7b9`, then the maze-art fix `c822915` and the amphibious eel `c41876b`; tag `v0.3-content` |
 | 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Done (2026-12-23), tag `v0.4-judgement`. Checkpoints `5984fd0` (steps 1–3), `99c495d` (steps 4–8), steps 9–13 `e375d98`, then asset pack v1.6 (real art and sounds) `b97d8f1`, then The Gaze's reverence and Lava Rush's study time (from the playtest) `c4dc431`, then asset pack v1.7 and Lava Rush on every route `b41763c`, then the Forge's openings for extra hunters `7c53687`, then the polish after the hand test (the rising hold, README facts) |
-| 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | In progress (plan approved 2026-12-23; checkpoints A–F). Checkpoint A: saves, settings and the audio mix `9ae69ea`, then the fonts (asset pack v1.8) `ab47c2d`. Checkpoint B: the logo, the disclaimer, the title and its menu `17be227`. Checkpoint C: Options (every setting, key rebinding, the comfort settings, text speed) |
+| 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | In progress (plan approved 2026-12-23; checkpoints A–F). Checkpoint A: saves, settings and the audio mix `9ae69ea`, then the fonts (asset pack v1.8) `ab47c2d`. Checkpoint B: the logo, the disclaimer, the title and its menu `17be227`. Checkpoint C: Options (every setting, key rebinding, the comfort settings, text speed) `f81d2c9`. Checkpoint D: the intro (asset pack v1.9.1) |
 
 **Notes for Milestone 5:**
 - **Reduce flashes** (Options → Accessibility): the coin's ~7 shimmers a second should be dimmed or
@@ -2074,6 +2200,12 @@ other 9 challenges and the other 5 enemy abilities.
   Options) should name Cinzel and its licence. The Thanks screen's credits are built (phase 3:
   Cinzel, New Rocker, their licence; `CREDITS_LINES` in `screenText.ts`); Options shows the same
   lines since phase 4 (`OPTIONS_CREDITS`), with "Made by Suryansh Bhatnagar" on both.
+- **Phase 7, the brightness filter's cost** (Suryansh, when asking for phase 5): measure the frame time at
+  brightness 70% and 130% against 100% (where the filter is `none`, so the browser does no
+  filtering). The filter is CSS on the canvas, applied by the browser after Phaser has drawn, so the
+  dev readout (CPU time from `PRE_STEP` to `POST_RENDER`) probably can't see it: measure with the
+  browser's performance panel or frame-to-frame times over several seconds, in the worst case (the
+  Forge, 6 imps, lava everywhere), in a visible tab.
 
 After the first push, Suryansh must set **Settings → Pages → Source: GitHub Actions** once, or the
 deploy job fails.

@@ -2,6 +2,9 @@ import Phaser from 'phaser';
 import type { LayoutKind } from '../../core/maze';
 import {
   AUDIO_LIST_KEY,
+  INTRO_CUES,
+  INTRO_MUSIC_KEY,
+  INTRO_POSTER,
   LADDER_ATLASES,
   LADDER_IMAGES,
   LADDER_SPEC,
@@ -15,6 +18,7 @@ import {
   caveMusic,
   commonSounds,
   demoImages,
+  introMusic,
   ladderSounds,
   landSurface,
   logoSting,
@@ -31,6 +35,7 @@ import { applyAudio } from '../audio/applyAudio';
 import { mixFor } from '../audio/mix';
 import { LoopChannel } from '../audio/music';
 import { allDemoMazes, mazeAssetInfoFor } from '../content';
+import type { FileState } from '../introTimeline';
 import { SceneKey } from '../sceneKeys';
 import { saves } from '../storage/saveStore';
 
@@ -48,6 +53,8 @@ import { saves } from '../storage/saveStore';
  *   effects every maze and menu uses;
  * - once those are in (so they don't share the bandwidth): the title theme (1.8 MB), the ladder
  *   between mazes (its art, ladder.json and sounds, about 90 KB of images) and the cards' demo mazes;
+ * - loadIntro(): the intro's poster, cues and soundtrack (2.8 MB), when New Game starts the intro;
+ *   the soundtrack is let go again as soon as the intro is over (about 65 MB decoded);
  * - prefetchMaze(): a maze's four art layers, its music, ambience, alert and footsteps. The run's
  *   order is known when it starts, so IntroScene asks for maze 1, and each maze asks for the next
  *   one while it is played.
@@ -141,6 +148,44 @@ export class AssetScene extends Phaser.Scene {
     if (this.audioList) this.queueSounds([titleMusic(this.audioList)]);
     this.load.start();
     this.music.play(TITLE_MUSIC_KEY);
+  }
+
+  /**
+   * Queues whatever the intro still lacks: the poster, the cues and the soundtrack (2.8 MB). IntroScene
+   * calls it as New Game starts it, so each New Game tries a failed file again. (The video isn't here:
+   * a Video object streams it.)
+   */
+  loadIntro(): void {
+    if (!this.textures.exists(INTRO_POSTER.key) && !this.filesQueued.has(INTRO_POSTER.key)) {
+      this.filesQueued.add(INTRO_POSTER.key);
+      this.load.image(INTRO_POSTER.key, INTRO_POSTER.file);
+    }
+    if (!this.cache.json.exists(INTRO_CUES.key) && !this.filesQueued.has(INTRO_CUES.key)) {
+      this.filesQueued.add(INTRO_CUES.key);
+      this.load.json(INTRO_CUES.key, INTRO_CUES.file);
+    }
+    if (this.audioList) this.queueSounds([introMusic(this.audioList)]);
+    this.load.start();
+  }
+
+  /** Each intro file after loadIntro(): here, on its way, or failed (also with no audio at all). */
+  introFileState(file: 'poster' | 'cues' | 'soundtrack'): FileState {
+    const loaded =
+      file === 'poster' ? this.textures.exists(INTRO_POSTER.key)
+      : file === 'cues' ? this.cache.json.exists(INTRO_CUES.key)
+      : this.cache.audio.exists(INTRO_MUSIC_KEY);
+    if (loaded) return 'ready';
+    const key = file === 'poster' ? INTRO_POSTER.key : file === 'cues' ? INTRO_CUES.key : INTRO_MUSIC_KEY;
+    // A file leaves filesQueued only once it is in its cache, or has failed (AssetScene.create()).
+    return this.filesQueued.has(key) ? 'loading' : 'failed';
+  }
+
+  /**
+   * Lets the decoded soundtrack go (about 65 MB) once the intro is over. A sound still fading out
+   * keeps its own copy, so this is safe at once.
+   */
+  releaseIntro(): void {
+    if (this.cache.audio.exists(INTRO_MUSIC_KEY)) this.cache.audio.remove(INTRO_MUSIC_KEY);
   }
 
   /**
@@ -270,7 +315,8 @@ export class AssetScene extends Phaser.Scene {
 
   /**
    * Removes decoded music and ambience of every cave except these mazes' (and what still plays),
-   * and the title theme (about 35 MB decoded; the title asks for it again).
+   * the title theme (about 35 MB decoded; the title asks for it again) and the intro's soundtrack
+   * (if it finished loading only after the intro was skipped).
    */
   private releaseCaveAudio(keepMazeIds: readonly (string | null)[]): void {
     const list = this.audioList;
@@ -282,7 +328,11 @@ export class AssetScene extends Phaser.Scene {
       keep.add(musicKey(audioKey));
       keep.add(ambienceKey(audioKey));
     }
-    const tracks = [...Object.keys(list.music).flatMap((audioKey) => [musicKey(audioKey), ambienceKey(audioKey)]), TITLE_MUSIC_KEY];
+    const tracks = [
+      ...Object.keys(list.music).flatMap((audioKey) => [musicKey(audioKey), ambienceKey(audioKey)]),
+      TITLE_MUSIC_KEY,
+      INTRO_MUSIC_KEY,
+    ];
     for (const key of tracks) {
       // A sound that is playing keeps its own copy of the data, so this only frees the cache's.
       if (!keep.has(key) && this.cache.audio.exists(key)) this.cache.audio.remove(key);

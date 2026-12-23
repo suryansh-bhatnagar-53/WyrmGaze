@@ -48,6 +48,14 @@ export function titleHint(moveHint: string): string {
   return `${moveHint} + Enter, or click`;
 }
 
+/** The intro's own skip hint (the video has none baked in), with the skip key in use: "Hold Space to skip". */
+export function introSkipHint(skipKey: string): string {
+  return `Hold ${skipKey} to skip`;
+}
+
+/** Over the intro's poster until the video can play through. */
+export const INTRO_LOADING = 'Loading…';
+
 /** Shown in the hint's place when Continue is picked after Chapter 1 is finished. */
 export const CHAPTER_2_COMING = 'Chapter 2 is coming.';
 

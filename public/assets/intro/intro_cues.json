@@ -1,0 +1,69 @@
+{
+ "note": "Shakes and flashes of the intro, in seconds from the start of intro.mp4. They are not in the video: play them through the Reduce shake / Reduce flashes helpers. shake px = amplitude in game pixels (strength = px / 4); flash strength = peak opacity of the colour; decay = it fades out linearly over dur (otherwise it holds).",
+ "events": [
+  {
+   "t": 52.949,
+   "kind": "shake",
+   "dur": 2.2,
+   "px": 1,
+   "strength": 0.25,
+   "decay": false
+  },
+  {
+   "t": 55.249,
+   "kind": "flash",
+   "dur": 0.18,
+   "strength": 0.45,
+   "color": "#ffd9d9",
+   "decay": true
+  },
+  {
+   "t": 55.249,
+   "kind": "shake",
+   "dur": 0.5,
+   "px": 4,
+   "strength": 1.0,
+   "decay": true
+  },
+  {
+   "t": 69.764,
+   "kind": "flash",
+   "dur": 0.15,
+   "strength": 0.35,
+   "color": "#ff9980",
+   "decay": true
+  },
+  {
+   "t": 154.738,
+   "kind": "shake",
+   "dur": 1.9,
+   "px": 1,
+   "strength": 0.25,
+   "decay": false
+  },
+  {
+   "t": 156.638,
+   "kind": "shake",
+   "dur": 1.05,
+   "px": 2,
+   "strength": 0.5,
+   "decay": false
+  },
+  {
+   "t": 163.019,
+   "kind": "flash",
+   "dur": 0.05,
+   "strength": 0.07,
+   "color": "#fff2e6",
+   "decay": false
+  },
+  {
+   "t": 163.019,
+   "kind": "shake",
+   "dur": 0.45,
+   "px": 3,
+   "strength": 0.75,
+   "decay": true
+  }
+ ]
+}

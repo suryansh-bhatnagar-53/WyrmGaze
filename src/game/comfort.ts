@@ -17,10 +17,33 @@ export const MAX_FACE_CHANGES_PER_SECOND = 3;
 /** Reduce flashes: the seal breaking, a rune's ring and the beam's rings at this share of their strength. */
 export const REDUCED_GLOW = 0.5;
 
-/** How strong a reduced flash is `elapsedMs` after it starts: 30%, fading to nothing over 0.5 s. */
-export function reducedFlashAlpha(elapsedMs: number): number {
-  if (elapsedMs < 0 || elapsedMs >= REDUCED_FLASH_MS) return 0;
-  return REDUCED_FLASH_ALPHA * (1 - elapsedMs / REDUCED_FLASH_MS);
+/**
+ * A screen flash: its colour's opacity at the start (`strength`), how long it lasts, and whether it
+ * fades out evenly over that time (`decay`) or holds and then goes.
+ */
+export interface FlashLook {
+  readonly strength: number;
+  readonly durationMs: number;
+  readonly decay: boolean;
+}
+
+/**
+ * What Reduce flashes makes of a flash: never more than 30% of the colour, always fading, and over
+ * at least 0.5 s. A full-strength game flash (a maze clear) becomes the 30% wash over 0.5 s; the
+ * intro's weaker cues keep their own strength but never start or end suddenly.
+ */
+export function reducedFlash(flash: FlashLook): FlashLook {
+  return {
+    strength: Math.min(flash.strength, REDUCED_FLASH_ALPHA),
+    durationMs: Math.max(flash.durationMs, REDUCED_FLASH_MS),
+    decay: true,
+  };
+}
+
+/** How strong a flash is `elapsedMs` after it starts (what cameraEffects.ts draws). */
+export function flashAlpha(flash: FlashLook, elapsedMs: number): number {
+  if (elapsedMs < 0 || elapsedMs >= flash.durationMs) return 0;
+  return flash.decay ? flash.strength * (1 - elapsedMs / flash.durationMs) : flash.strength;
 }
 
 /** Whether the player can hear the effects: not muted, and neither the master nor the effects slider at 0. */

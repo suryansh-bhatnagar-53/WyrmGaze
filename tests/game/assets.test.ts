@@ -24,6 +24,9 @@ import {
   DRAKE_STEP_SFX,
   FONTS,
   FONT_LICENCE_FILE,
+  INTRO_CUES,
+  INTRO_POSTER,
+  INTRO_VIDEO_FILE,
   LAVA_SPREAD_SFX,
   LOGO_ATLAS,
   LOGO_STING_SFX,
@@ -40,6 +43,7 @@ import {
   bootFiles,
   commonSounds,
   demoImages,
+  introMusic,
   ladderSounds,
   logoSting,
   mazeArtId,
@@ -54,6 +58,7 @@ import {
 import { BLINK_AT_MS, BLINK_MS, LAND_AT_MS, coinPose, eyesBlinkFrame } from '../../src/game/coinTossTimeline';
 import { allDemoMazes, allEnemyTypes, allEnvironments, allMazes, allOpenLayouts, mazeLayoutById } from '../../src/game/content';
 import { gazeEyeFrame, type BowFrame } from '../../src/game/gazeTimeline';
+import { readIntroCues } from '../../src/game/introTimeline';
 import { readLadderSpec } from '../../src/game/ladderTimeline';
 import { decodePng, differingPixels, type PngPixels } from './pngPixels';
 
@@ -130,6 +135,12 @@ describe('the shipped files (what the build copies into dist/)', () => {
     expect(titleMusic(audioList).files).toEqual(['assets/audio/music/0_title.ogg', 'assets/audio/music/0_title.mp3']);
   });
 
+  it('include the intro: the video, the poster, the cues and the soundtrack', () => {
+    for (const file of [INTRO_VIDEO_FILE, INTRO_POSTER.file, INTRO_CUES.file]) expect(shipped).toContain(file);
+    expect(introMusic(audioList).files).toEqual(['assets/audio/music/intro.ogg', 'assets/audio/music/intro.mp3']);
+    for (const file of introMusic(audioList).files) expect(shipped).toContain(file);
+  });
+
   it("include everything index.html itself uses (with copyPublicDir off, nothing else from public/ ships)", () => {
     const html = readProjectText('index.html');
     const references = [...html.matchAll(/\b(?:src|href)="([^"]+)"/g)].map((match) => match[1] ?? '');
@@ -141,7 +152,7 @@ describe('the shipped files (what the build copies into dist/)', () => {
 });
 
 describe('the first load (BootScene, before "Press any key")', () => {
-  it('is only the atlases, the fonts, the logo and the sound list: the title screen, the ladder and every sound load later', () => {
+  it('is only the atlases, the fonts, the logo and the sound list: the title screen, the intro, the ladder and every sound load later', () => {
     const expected = new Set([
       ...Object.values(ATLASES).flatMap((atlas) => [atlas.image, atlas.frames]),
       ...Object.values(FONTS).flatMap((font) => [font.image, font.data]),
@@ -150,7 +161,8 @@ describe('the first load (BootScene, before "Press any key")', () => {
       AUDIO_LIST_FILE,
     ]);
     expect(new Set(bootFiles())).toEqual(expected);
-    const later = (file: string): boolean => file.startsWith('assets/ladder/') || file.startsWith('assets/title/') || /\.(ogg|mp3|mp4)$/.test(file);
+    const later = (file: string): boolean =>
+      ['assets/ladder/', 'assets/title/', 'assets/intro/'].some((folder) => file.startsWith(folder)) || /\.(ogg|mp3|mp4)$/.test(file);
     expect(bootFiles().filter(later)).toEqual([]);
   });
 
@@ -189,6 +201,56 @@ describe('the logo and the title screen (Milestone 5, phase 3)', () => {
   it("audio.json has the logo's sting and the title theme", () => {
     expect(audioList.sfx).toHaveProperty([LOGO_STING_SFX]);
     expect(audioList.title).toBe('music/0_title');
+  });
+});
+
+describe('the intro (pack v1.9.1, ASSETS.md "The intro")', () => {
+  /** The top-level boxes of an MP4 file, in order: each starts with its size (4 bytes) and type (4 letters). */
+  function mp4Boxes(bytes: Uint8Array): string[] {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const boxes: string[] = [];
+    let offset = 0;
+    while (offset + 8 <= bytes.length) {
+      boxes.push(String.fromCharCode(...bytes.subarray(offset + 4, offset + 8)));
+      const size = view.getUint32(offset);
+      // 1: a 64-bit size follows the type; 0: the box runs to the end of the file.
+      const length = size === 1 ? Number(view.getBigUint64(offset + 8)) : size === 0 ? bytes.length - offset : size;
+      if (length < 8) throw new Error(`MP4 box "${boxes.at(-1) ?? ''}" at ${offset} has a broken size`);
+      offset += length;
+    }
+    return boxes;
+  }
+
+  it('the video is an MP4 with its index (moov) before the pictures (mdat), so it can stream', () => {
+    const boxes = mp4Boxes(readPublicBytes(INTRO_VIDEO_FILE));
+    expect(boxes[0]).toBe('ftyp');
+    expect(boxes).toContain('mdat');
+    expect(boxes.indexOf('moov')).toBeGreaterThan(-1);
+    expect(boxes.indexOf('moov')).toBeLessThan(boxes.indexOf('mdat'));
+  });
+
+  it('the poster is the video size, 960×540 (drawn at half size)', () => {
+    expect(pngSize(readPublicBytes(INTRO_POSTER.file))).toEqual({ width: 960, height: 540 });
+  });
+
+  it('audio.json has the soundtrack, and it is not in the loops list (it plays once)', () => {
+    expect(audioList.intro).toBe('music/intro');
+    const json = readPublicJson(AUDIO_LIST_FILE) as { loops: string[] };
+    expect(json.loops).not.toContain('intro');
+  });
+
+  it("the cues file reads: 5 shakes and 3 flashes, each over before the video's end (184.93 s)", () => {
+    const cues = readIntroCues(readPublicJson(INTRO_CUES.file));
+    expect(cues.filter((cue) => cue.kind === 'shake').length).toBe(5);
+    expect(cues.filter((cue) => cue.kind === 'flash').length).toBe(3);
+    for (const cue of cues) expect(cue.atS + cue.durationS).toBeLessThan(184.93);
+  });
+
+  it("each shake's strength is px / 4, as ASSETS.md says (the game reads px)", () => {
+    const json = readPublicJson(INTRO_CUES.file) as { events: { kind: string; px?: number; strength: number }[] };
+    for (const event of json.events.filter((candidate) => candidate.kind === 'shake')) {
+      expect(event.strength).toBeCloseTo((event.px ?? 0) / 4);
+    }
   });
 });
 

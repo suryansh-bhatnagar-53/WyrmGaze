@@ -166,6 +166,32 @@ function titleFiles(): string[] {
 }
 
 // ---------------------------------------------------------------------------
+// The intro (pack v1.9.1, ASSETS.md "The intro"; Milestone 5 D1). Not part of the first load, nor
+// of the title's: AssetScene loads it when New Game is chosen (IntroScene asks).
+
+/** The city 1.5 s in (960×540, drawn at half size), shown behind "Loading…". */
+export const INTRO_POSTER = { key: 'intro-poster', file: 'assets/intro/intro_poster.png' } as const satisfies ImageFile;
+
+/** The shakes and flashes the video leaves to the game (introTimeline.ts reads them). */
+export const INTRO_CUES = { key: 'intro-cues', file: 'assets/intro/intro_cues.json' } as const;
+
+/** 3:05, 960×540, 30 fps, muted (8.7 MB). Never loaded by the loader: a Video object streams it. */
+export const INTRO_VIDEO_FILE = 'assets/intro/intro.mp4';
+
+/** The intro's soundtrack's key in the music channel. */
+export const INTRO_MUSIC_KEY = 'intro-soundtrack';
+
+/** The whole soundtrack (music, voices, effects; 184.9 s, no loop; 2.8 MB as ogg, about 65 MB decoded). */
+export function introMusic(list: AudioList): SoundFile {
+  return { key: INTRO_MUSIC_KEY, files: audioFiles(list.intro) };
+}
+
+/** Every intro file but the soundtrack, for the build. */
+function introFiles(): string[] {
+  return [INTRO_POSTER.file, INTRO_CUES.file, INTRO_VIDEO_FILE];
+}
+
+// ---------------------------------------------------------------------------
 // The ladder between mazes (ASSETS.md, "Ladder transition"). Not part of the first load:
 // AssetScene loads it in the background after "Press any key".
 
@@ -262,6 +288,8 @@ export interface AudioList {
   readonly footsteps: { readonly byCave: Readonly<Record<string, string>>; readonly onWaterTiles: string };
   /** The title theme, "Rise of the Slayer" (pack v1.3). */
   readonly title: string;
+  /** The intro's soundtrack (pack v1.9). */
+  readonly intro: string;
 }
 
 /** Checks the shape of audio.json, so a broken pack fails with a clear message instead of silence. */
@@ -275,7 +303,8 @@ export function readAudioList(json: unknown): AudioList {
   const sfx = stringTable(json.sfx, 'sfx');
   const byCave = stringTable(footsteps.byCave, 'footsteps.byCave');
   if (typeof json.title !== 'string') throw new Error('audio.json: "title" must be a string');
-  return { music, ambience, sfx, footsteps: { byCave, onWaterTiles: footsteps.onWaterTiles }, title: json.title };
+  if (typeof json.intro !== 'string') throw new Error('audio.json: "intro" must be a string');
+  return { music, ambience, sfx, footsteps: { byCave, onWaterTiles: footsteps.onWaterTiles }, title: json.title, intro: json.intro };
 }
 
 /** Both formats ship; Phaser picks the first one the browser can play (Safari can't play ogg). */
@@ -451,9 +480,9 @@ export function caveEffects(list: AudioList, info: MazeAssetInfo): SoundFile[] {
  * dist/ (vite.config.ts); a missing file stops the build there. `demoIds`: the cards' demo mazes.
  */
 export function shippedFiles(mazes: readonly MazeAssetInfo[], list: AudioList, demoIds: readonly string[]): string[] {
-  const files = new Set<string>([...bootFiles(), FONT_LICENCE_FILE, ...titleFiles(), ...ladderFiles()]);
+  const files = new Set<string>([...bootFiles(), FONT_LICENCE_FILE, ...titleFiles(), ...introFiles(), ...ladderFiles()]);
   for (const demoId of demoIds) for (const image of demoImages(demoId)) files.add(image.file);
-  const sounds = [logoSting(list), titleMusic(list), ...commonSounds(list), ...ladderSounds(list)];
+  const sounds = [logoSting(list), titleMusic(list), introMusic(list), ...commonSounds(list), ...ladderSounds(list)];
   for (const maze of mazes) {
     for (const image of mazeImages(maze.mazeId)) files.add(image.file);
     if (maze.hasOpenLayout) for (const image of mazeImages(mazeArtId(maze.mazeId, 'open'))) files.add(image.file);
