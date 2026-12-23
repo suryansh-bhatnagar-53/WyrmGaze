@@ -9,8 +9,9 @@
  *               still while the hero looks over the cave from the entry
  *   first step  (or the study's end, 16 s) starts the countdown, 5-4-3-2-1
  *   5 s later   the maze timer reaches 0 and every vent opens, as in any maze
- * Then the lava spreads one ring every LAVA_RUSH_SPREAD_MS, a little slower than the other
- * mazes' 400 ms, so the race can be won from the countdown's start (core/tuning.ts).
+ * Then the lava spreads one ring every 400 ms, as in every maze. The Antechamber's vents sit where
+ * a hero who starts when the countdown starts has at least 10% of the walk to spare on every
+ * shortest route (11.3% measured; the trial validator checks it, core/tuning.ts).
  *
  * The countdown is the maze's own timer, so the HUD and the timer's tick sound follow it with no
  * extra rules. While the hero studies, the timer stands at 5 s: step 2 of every tick takes a tick
@@ -26,7 +27,6 @@ import {
   LAVA_RUSH_BURN_MS,
   LAVA_RUSH_COUNTDOWN_MS,
   LAVA_RUSH_INTRO_MS,
-  LAVA_RUSH_SPREAD_MS,
   LAVA_RUSH_STUDY_MS,
   msToTicks,
 } from '../tuning';
@@ -39,7 +39,6 @@ export const LAVA_RUSH_STUDY_TICK = msToTicks(LAVA_RUSH_INTRO_MS);
 export const LAVA_RUSH_STUDY_END_TICK = msToTicks(LAVA_RUSH_INTRO_MS + LAVA_RUSH_STUDY_MS);
 /** The countdown: the vents open this many ticks after the tick it starts on. */
 export const LAVA_RUSH_COUNTDOWN_TICKS = msToTicks(LAVA_RUSH_COUNTDOWN_MS);
-export const LAVA_RUSH_SPREAD_TICKS = msToTicks(LAVA_RUSH_SPREAD_MS);
 
 export interface LavaRush extends TrialRules {
   /** The tick of the hero's first step, or null until it takes one. */
@@ -55,8 +54,6 @@ export function createLavaRush(): LavaRush {
 
     onMazeStart(sim: MazeSim): void {
       sim.ticksLeft = LAVA_RUSH_COUNTDOWN_TICKS;
-      sim.lava.spreadTicks = LAVA_RUSH_SPREAD_TICKS;
-      sim.lava.ticksToNextRing = LAVA_RUSH_SPREAD_TICKS;
     },
 
     onPlayerStep(sim: MazeSim): void {

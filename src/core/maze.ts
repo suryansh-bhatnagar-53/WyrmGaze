@@ -8,7 +8,7 @@
  * shipped maze must meet; the tests run it on every maze file.
  */
 import { distanceAt, distancesFrom, UNREACHABLE } from './bfs';
-import { findTiles, parseGrid, pointAt, tileAt, type Grid, type Point, type Terrain } from './grid';
+import { findTiles, neighbours, parseGrid, pointAt, tileAt, type Grid, type Point, type Terrain } from './grid';
 import { measureShape, tierBandProblems } from './mazeShape';
 import { ALL_VERDICTS, formatVerdict, parFor, walkableVerdicts } from './scoring';
 import {
@@ -174,6 +174,33 @@ export function minimumFairTimeSec(par: number, enemyCount: number): number {
  */
 export function ruleTimeLimitSec(par: number, baseEnemyCount: number): number {
   return Math.ceil((minimumFairTimeSec(par, 2 * baseEnemyCount) * TIME_LIMIT_SLACK) / 5) * 5;
+}
+
+/**
+ * Every shortest route from S to X, each from S to X inclusive, in neighbour order (up, right,
+ * down, left at each fork). A tile is on one exactly when (steps from S) + (steps to X) = shortest,
+ * so each step goes one tile further from S and stays on such a tile. Stops at `limit` routes: an
+ * open maze can have very many (the Antechamber has 2), and the trial validator reports it.
+ */
+export function shortestRoutes(maze: Maze, limit = 1000): Point[][] {
+  const { grid } = maze;
+  const fromStart = (point: Point): number => distanceAt(grid, maze.distanceFromStart, point);
+  const onARoute = (point: Point): boolean =>
+    isOpenTile(grid, point) && fromStart(point) + distanceAt(grid, maze.distanceFromExit, point) === maze.shortestPath;
+  const routes: Point[][] = [];
+  const extend = (route: Point[]): void => {
+    const last = route[route.length - 1] ?? maze.start;
+    if (fromStart(last) === maze.shortestPath) {
+      routes.push(route);
+      return;
+    }
+    for (const next of neighbours(grid, last)) {
+      if (routes.length >= limit) return;
+      if (onARoute(next) && fromStart(next) === fromStart(last) + 1) extend([...route, next]);
+    }
+  };
+  extend([maze.start]);
+  return routes;
 }
 
 /** "(3, 7)": how the validator names a tile. */

@@ -35,15 +35,17 @@ import { TICKS_PER_SECOND } from '../../src/core/tuning';
 import { directionBetween } from './testMazes';
 
 /**
- * The recording was made before Lava Rush moved the Antechamber's vent at (26, 3) to (25, 4)
- * (Decisions log, 2026-12-22). That is a content change, not a rules change, so the Antechamber
- * runs here on its grid as it was then: rows 3 and 4 put back, everything else from the file.
+ * The recording was made before Lava Rush moved the Antechamber's vents: (26, 3) to (25, 4)
+ * (Decisions log, 2026-12-22), then (17, 4) and (25, 4) to (27, 11) and (9, 3) (2026-12-23). Those
+ * are content changes, not rules changes, so the Antechamber runs here on its grid as it was then:
+ * rows 3, 4 and 11 put back, everything else from the file.
  */
 const ANTECHAMBER_AS_RECORDED: MazeDef = {
   ...(wyrmsAntechamber as MazeDef),
   grid: wyrmsAntechamber.grid.map((row, y) => {
     if (y === 3) return '#.#...#...#.#.#.....#...#.V.#';
     if (y === 4) return '#.#.#.#.#.#.#.###V#.#####.#.#';
+    if (y === 11) return '#.....#.#.#...#.#.#.V.....#.#';
     return row;
   }),
 };

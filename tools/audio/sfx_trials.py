@@ -9,6 +9,8 @@
   rune_pickup      a rune stone taken: a bright, glassy two-note chime (~0.5 s)
   gate_unseal      the last rune taken: the stone seal cracks, and a chord rises as it breaks (~1.2 s)
   beam_reveal      Lava Rush: a shaft of light lands on the exit, a shimmering, falling sparkle (~1.5 s)
+  hatchlings_bow   The Gaze (v1.7): the hatchlings bow to their ancestor's open eyes, a hushed, falling chirr of
+                   small voices over a soft low hum (~0.6 s, once per opening)
 
 Uses the helpers in sfx.py and the Wyrm's voice from sfx_wyrm.py (importing them regenerates nothing)."""
 from sfx import *
@@ -120,6 +122,21 @@ def beam_reveal():
     return room(x, 1.6, 0.4)
 
 
+def hatchlings_bow():
+    n = n_(1.0); x = np.zeros(n); r = np.random.default_rng(71)
+    for k in range(4):                                           # four small voices, falling as they bow
+        at = 0.02 + k * 0.045 + r.uniform(0, 0.02)
+        nn = n_(0.32); t = tt(nn)
+        f = r.uniform(330, 430) * (0.72 ** (t / 0.32))
+        v = formants(throat(f, nn, growl=r.uniform(24, 34), depth=0.6, seed=72 + k), 'e', bright=0.8)
+        place(x, v * env_ad(nn, 0.015, 0.12) * 0.35, at)
+    hum_n = n_(0.6)
+    hum = formants(throat(np.full(hum_n, 82.0), hum_n, growl=0, depth=0, seed=80), 'm') * env_ad(hum_n, 0.08, 0.22)
+    place(x, hum * 0.5, 0.0)
+    place(x, bp(noise(n_(0.5)), 400, 1600) * env_ad(n_(0.5), 0.05, 0.15) * 0.12, 0.05)    # a hush of breath
+    return room(x, 0.9, 0.3)
+
+
 if __name__ == '__main__':
     save('gaze_warning', gaze_warning(), peak=0.7)
     save('gaze_spotted', fit(gaze_spotted(), 0.85), peak=0.85)
@@ -129,3 +146,4 @@ if __name__ == '__main__':
     save('rune_pickup', fit(rune_pickup(), 0.6, 0.2), peak=0.6)
     save('gate_unseal', fit(gate_unseal(), 1.3, 0.3), peak=0.75)
     save('beam_reveal', fit(beam_reveal(), 1.6, 0.35), peak=0.6)
+    save('hatchlings_bow', fit(hatchlings_bow(), 0.65, 0.15), peak=0.55)

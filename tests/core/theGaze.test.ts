@@ -268,4 +268,19 @@ describe('The Gaze: reverence', () => {
     }
     expect(bowed).toHaveLength(2 * ids.length);
   });
+
+  it('records when each bowed hatchling stands up (for the rising frames): as the eyes shut, or as it rises', () => {
+    const { gaze, sim } = gazeSim();
+    waitUntilTick(sim, 600);
+    expect(gaze.bowedAt.size).toBe(3);
+    expect(gaze.roseAt.size).toBe(0);
+    tick(sim, NO_INPUT); // 600: the eyes shut
+    expect(gaze.bowedAt.size).toBe(0);
+    expect([...gaze.roseAt.values()]).toEqual([600, 600, 600]);
+
+    // The next opening: they bow again; the hero moves at 1110 and they all rise at once.
+    stepOnTick(sim, 1110, FIRST_STEP);
+    expect(gaze.bowedAt.size).toBe(0);
+    expect([...gaze.roseAt.values()]).toEqual([1110, 1110, 1110]);
+  });
 });

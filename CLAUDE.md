@@ -150,12 +150,12 @@ anything from `game/`, and may not use `Math.random`, `Date.now`, `window`, `doc
 ```
 .github/workflows/deploy.yml  CI: npm ci -> typecheck -> lint -> test -> build -> deploy to Pages
 docs/screenshots/             images for the README
-ASSETS.md                     the asset pack's own notes (pack v1.6): what each file is, the lighting formula,
+ASSETS.md                     the asset pack's own notes (pack v1.7): what each file is, the lighting formula,
                               the ladder transition, the title screen, the final trials' art and sounds
 public/assets/                the asset pack: GENERATED OUTPUT, never hand-edited (section 10)
   sprites/ hud/ tiles/        atlases (png + Phaser JSON hash): actors (+ emissive), Wyrm's eyes (with The Gaze's
                               frames), hearts, lava; since v1.6 sprites/trial (+ emissive), sprites/coin (+ emissive),
-                              hud/runes
+                              hud/runes; since v1.7 sprites/hatchling (+ emissive: The Gaze's bow)
   mazes/                      <id>.albedo/.light/.emissive/.receive.png per maze, from tools/art/render_mazes.py
                               (<id>.preview.png too: git-ignored, never shipped)
   demos/                      the same four layers for the cards' 15 × 7 demo mazes (240 × 112), from the same
@@ -186,7 +186,8 @@ src/
                               modifier), afterClear(), moodScore(), judgeRun(), trialFor(), withTrial(),
                               withChallenge() (the challenge card's dev keys)
     maze.ts                   MazeDef, Environment, loadMaze() (format checks + shortest path + par),
-                              validateMaze() (the design rules: "Validator", section 9), findById(),
+                              validateMaze() (the design rules: "Validator", section 9), shortestRoutes() (every
+                              shortest route, for the trial validator), findById(),
                               ruleTimeLimitSec() (the 2.4 rule, for a par computed at run time)
     mazeShape.ts              measureShape() (loops, dead ends), TIER_BANDS, tierBandProblems()
     mover.ts                  from / to / progress movement shared by hero and hunters; currentTile()
@@ -208,7 +209,7 @@ src/
                               "Validator")
     trials/lavaRush.ts        Lava Rush (`LavaRush`): every hunter burns at 0.3 s, a 1 s intro, up to 15 s of study
                               (the lava clock stands still), a 5 s countdown from the first step (or the study's
-                              end), 500 ms rings
+                              end), then the usual 400 ms rings
     trials/sealedGate.ts      Sealed Gate: runeCandidates(), runePairs() (every pair inside the detour band),
                               pickRunePair(), shortestThroughRunes(); par and timer through the runes, pickup in
                               onTick, canExit
@@ -234,9 +235,8 @@ src/
                               challengeById(); the demo mazes in data/demos/: demoMazeById(), allDemoMazes()
     assets/manifest.ts        every asset path and key in one place: ATLASES, TRIAL_FRAMES and UNSEAL_FPS (Sealed
                               Gate's sprites), bootFiles() (the first load), maze and demo layers, the ladder's
-                              files and sounds, SFX names, PLACEHOLDER_SFX (stand-in sounds until the pack has
-                              them), audio.json reader, shippedFiles() (what goes in dist/). Type-only imports,
-                              because vite.config.ts and Node tests import it too (no Phaser)
+                              files and sounds, SFX names, audio.json reader, shippedFiles() (what goes in dist/).
+                              Type-only imports, because vite.config.ts and Node tests import it too (no Phaser)
     assets/mazeArtLedger.ts   each maze's art in tries: loading / ready / retry / failed, which files failed, the
                               10 s request time-out, 2 failed tries in a row = placeholder (no Phaser,
                               unit-tested); AssetScene feeds it the loader's events
@@ -253,7 +253,8 @@ src/
                               Phaser, unit-tested)
     gazeTimeline.ts           The Gaze on screen: gazeEdgeAlpha() (the red edge, a soft pulse when seen),
                               gazeEyeFrame(), GAZE_WARNING_SOUND_MS (the warning lasts as long as its sound),
-                              bowFrame() (`bow0` then `bow1`, BOW_DOWN_MS); no Phaser, unit-tested
+                              bowFrame() (`bow0` then `bow1` as it bows, `bow0` for a moment as it rises;
+                              BOW_DOWN_MS, RISE_MS); no Phaser, unit-tested
     lightsOutTimeline.ts      Lights Out: lightsOutDarkness() (the fade), hunterVisibility(), drakeStepVolume(),
                               drakeStepPan() (no Phaser, unit-tested)
     judgementTimeline.ts      the Judgement screen as data: markerStops(), MOOD_ZONES, moodPosition(),
@@ -281,7 +282,7 @@ src/
                               fallback when the maze art fails to load
     render/lavaView.ts        animated lava tiles (lava0-7 at 8 fps, staggered) and the crust line
     render/actorView.ts       atlas sprites: shadows, lit tint, glow pass, flip, bob, blink; "!" / "?" / "z"
-                              marks, noise ring, burn flash; the hatchlings' stand-in bow (until pack v1.7)
+                              marks, noise ring, burn flash; a bowing hatchling's frames (sprites/hatchling)
     render/trialView.ts       TrialView: what maze 6's trial draws and plays (afterTick, update, hunterVisibility,
                               hunterPose);
                               createTrialView() picks the trial's own view; TrialViewOptions: the frame its
@@ -644,7 +645,7 @@ tile at a time** by flood fill.
 | Chase stamina / stamina cooldown | 8 s / 3 s |
 | Post-catch cooldown / its wander distance from the entry | 4 s / ≥ 8 steps |
 | Lava spread / hunter flee distance | 400 ms per ring / 4 steps |
-| Lava Rush: burn / intro / study / countdown / ring | 0.3 s / 1 s / up to 15 s (the first step ends it) / 5 s / 500 ms per ring (9.7% spare, measured) |
+| Lava Rush: burn / intro / study / countdown / ring | 0.3 s / 1 s / up to 15 s (the first step ends it) / 5 s / the usual 400 ms (11.3% spare on both shortest routes, measured; the validator requires 10%) |
 | Maze size / smallest eel pool | 29 × 15 / 10 water tiles |
 | Amphibious hunters on land / home range | × 0.75 chase and wander speed / water + land within 3 steps of it |
 | Time-limit slack | × 2.4 on the fair minimum, rounded up to 5 s (a starting point; Milestone 5 tunes it) |
@@ -780,7 +781,7 @@ sees. Lose distance = detect + 3.
 - The **Lava Rush card** works the same way. After Ready: every enemy in the Antechamber burns
   away; a beam of light reveals the exit; the hero may study the cave for up to 15 s with the lava
   clock standing still; its first step (or the end of the 15 s) starts a 5 s countdown; then every
-  vent opens, tuned so the shortest path wins with about 10% of the time to spare.
+  vent opens, placed so every shortest path wins with at least 10% of the time to spare.
 - **Lava Rush as built** (Milestone 4, `core/trials/lavaRush.ts`; Suryansh's D6, and the study time
   after the Milestone 4 playtest): the card stays before the ladder, and the rest plays in the maze,
   timed from the moment it appears (the end of the ladder's fade). The hero may move from that
@@ -801,21 +802,24 @@ sees. Lose distance = detect + 3.
   - **5 s later:** the vents open as in any maze (roar, vents, panic music); the beam and the vents'
     glow fade. So a first step on tick *t* opens the vents on tick *t* + 300; no step opens them on
     tick 1,260 (21 s after the maze appears: 15 s + 5 s after the study starts).
-  - **Ring time 500 ms** (`LAVA_RUSH_SPREAD_MS`; other mazes 400). Tuned so a hero who starts
-    walking when the countdown starts (as one walking from its first step does), along the better of
-    the two shortest routes (58 steps, 486 ticks = 8.1 s), has about 10% to spare. Measured by
-    `lavaRush.test.ts` on the real rules, with the countdown started by the study's end: the latest
-    start that still wins is 47 ticks (0.78 s) after the countdown starts, 9.7%; 9% late clears (on
-    the better route) and 11% late burns on both routes. At 400 ms the spare was 7%.
-  - **The other shortest route burns** even for a hero who walks it from its first step: it splits
-    at (27, 7) and runs along row 5, past the vents at (17, 4) and (25, 4). It already burned for a
-    hero starting at the countdown before the study time (the tuning has always been the better
-    route's); what is gone is walking during the 1 s intro before the countdown, because a first
-    step now starts it. `lavaRush.test.ts` pins this.
-  - **The vent at (26, 3) moved to (25, 4)** (D6, option C): (26, 3) was next to tile (27, 3),
-    which both shortest routes reach at step 40, so that one tile decided the race, and 10% spare
-    would have needed a far slower ring time everywhere. (25, 4) still passes every validator rule
-    (no vent on a shortest route). The art was re-rendered (only the Antechamber's layers changed).
+  - **Ring time: the usual 400 ms** (since 2026-12-23; it was a special 500 ms). **Winnable on
+    every shortest route:** a hero who starts walking when the countdown starts (as one walking from
+    its first step does), along either of the Antechamber's two shortest routes (58 steps, 486
+    ticks = 8.1 s; they split at (27, 7), one up column 27 through the top corridor, one along
+    row 5), has 11.3% to spare. Measured by `lavaRush.test.ts` on the real rules, with the countdown
+    started by the study's end: the latest start that still wins is 55 ticks (0.92 s) after the
+    countdown starts on both routes; 10% late clears on both, 12% late burns on both. The trial
+    validator requires at least 10% on every shortest route.
+  - **The vents** are (9, 3), (5, 9), (20, 11), (27, 11) (2026-12-23). Before, the vents at (17, 4)
+    and (25, 4) sat beside row 5 and the top corridor: the row-5 route burned even from the
+    countdown's start, and the other had 9.7% at 500 ms (6% at 400 ms). Claude chat checked on the
+    core rules that moving just one of them never fixes it; Suryansh's fix removes both and adds
+    (27, 11), which measured 55/55 ticks at 400 ms. A fourth vent keeps the final tier band's 4
+    (Suryansh chose (9, 3), in the top-left, which had none; it leaves the race at 55/55). Every
+    vent passes the maze validator (none on a shortest route or in the safe zone). The art was
+    re-rendered (only the Antechamber's layers changed).
+  - **Earlier (D6, option C):** the vent at (26, 3) moved to (25, 4): (26, 3) was next to tile
+    (27, 3), which both shortest routes reach at step 40, so that one tile decided the race.
 - **Lava Rush plays the same whether "bored" or the coin picked it.** Only the wording differs:
   the Lava Rush card reads differently after "bored" and after the coin toss, and the challenge
   card differently after "impressed" and after the coin toss (Milestone 4; Decisions log,
@@ -910,8 +914,8 @@ sees. Lose distance = detect + 3.
   (`minDetour`, `maxDetour`). Without it the same challenge ran from no extra walking at all to a
   route three times as long. There is no retry loop: `runePairs()` lists every pair that meets all
   the rules and the maze's rune stream picks one (`pickRunePair()`). On the Antechamber (shortest
-  58) that is a walk of 78–118 steps: 1,776 pairs of the about 7,700 that meet the distance rules
-  (23%), listed in about 20 ms as the maze starts. An empty list would be a content error; the
+  58) that is a walk of 78–118 steps: 1,778 pairs of the 7,481 that meet the distance rules
+  (24%; 1,776 before the vents moved on 2026-12-23), listed in about 20 ms as the maze starts. An empty list would be a content error; the
   trial validator checks it never is. On screen (pack v1.6, `sprites/trial`): a rune stone on
   each rune's tile (`rune0`, `rune1`: a different glyph each), floating with a 1 px bob, its glyph
   shimmering slowly; the seal (`exit_seal`) on the exit, which flares while the hero stands on it;
@@ -942,13 +946,13 @@ sees. Lose distance = detect + 3.
   eyes atlas's `shut`, `half` (the warning) and `wide-2` … `wide+2` (open, looking at the hero; pack
   v1.6), and a faint red edge round the maze fades in while they are open and swells
   once, over 0.25 s and back over 0.75 s, when the hero is seen (`gazeTimeline.ts`; a test checks it
-  never changes by more than 0.04 a tick). A bowing hatchling shows `bow0` (the head going down) for
-  150 ms from the tick it came to rest, then `bow1` (bowed), with no "!"/"?" mark; rising is at once.
-  Until asset pack v1.7 brings `sprites/hatchling` (16 × 16, facing right, + emissive) and
-  `hatchlings_bow` (~0.6 s), actorView.ts tips the drake sprite forward from its feet (20°, then 40°,
-  slightly squashed) and the bow sound plays `rune_pickup`'s files (`PLACEHOLDER_SFX`); it plays once
-  per opening, on the first bow. Two tests in `assets.test.ts` fail the day the pack has the real
-  ones, to say the stand-ins can go.
+  never changes by more than 0.04 a tick). A bowing hatchling is drawn from pack v1.7's
+  `sprites/hatchling` (16 × 16, facing right, + emissive; only `bow0` glows): `bow0` (the head going
+  down) for 0.1 s from the tick it came to rest, then `bow1` (bowed); when it rises (the hero moved,
+  or the eyes shut) `bow0` for 0.08 s, then the usual drake frame (`BOW_DOWN_MS`, `RISE_MS`; The
+  Gaze's `roseAt` keeps the tick it stood up). No "!"/"?" mark while bowing or rising. The rising
+  frames are only drawn: the rules let a risen hatchling move at once, so the first 0.08 s of its
+  chase shows `bow0`. `hatchlings_bow` (0.65 s) plays once per opening, on the first bow.
 - **Lights Out** (`core/trials/lightsOut.ts`: no hooks, the rules are unchanged): the maze appears
   lit, and from 0.3 s its light fades out over 0.5 s with `lights_out`. Then the shader drops the
   baked light for a flat **0.03 ambient**, keeps the torch and the lava light, and keeps glowing
@@ -1006,8 +1010,12 @@ judged on the rules alone with no hunters (an autopilot walks a shortest route),
 rule adjusted for the time a trial takes away; the hunters' share is the fairness rule's usual 3 s
 each at the most the Wyrm can send. `content.test.ts` runs it on every `final` maze, and
 `tests/core/trialValidator.test.ts` breaks each rule on purpose, to prove it fires:
-- **Lava Rush:** a hero who walks the shortest route from its first step (which starts the
-  countdown) clears (the 10% spare itself is tuned and tested in `lavaRush.test.ts`).
+- **Lava Rush:** on **every** shortest route (`shortestRoutes()` in `core/maze.ts`; at most 50 are
+  checked), a hero who stands through the study time and starts walking 10% of its walk late after
+  the countdown starts still clears (`LAVA_RUSH_MIN_SPARE`; since 2026-12-23). One who walks from its
+  first step starts the countdown with it, so it has all of that spare. The self-tests: a corridor
+  cut off even from the countdown's start, a corridor that clears from it but not 10% late, and the
+  Antechamber with its old vents (6% on one route, burned on the other).
 - **Sealed Gate:** at least one rune pair meets the placement rules and the detour band, or the
   maze couldn't start. Whichever pair is picked, its timer is the 2.4 rule on its own par, so it is
   fair by construction (`sealedGate.test.ts` checks every pair).
@@ -1409,6 +1417,27 @@ Rules settled after the original brief, with the date they were decided:
     from the first step (it already did from the countdown's start). The better route keeps 9.7%.
   - **First load measured** on the production build: 23 requests, 448 KB of compressed bodies,
     454 KB with headers, of the 600 KB budget.
+- **2026-12-23, asset pack v1.7 and Lava Rush on every route** (Suryansh):
+  - **Pack v1.7:** `sprites/hatchling` (`bow0`, `bow1`, + emissive) and `hatchlings_bow` replace the
+    bow's stand-ins under the same names; `PLACEHOLDER_SFX` and the two reminder tests are gone. Boot
+    loads the hatchling atlas with the others (about 1 KB). Bowing shows `bow0` for 0.1 s then holds
+    `bow1`; rising shows `bow0` for 0.08 s (ASSETS.md), so rising is no longer instant on screen.
+    `TheGaze.roseAt` keeps when each bowed hatchling stood up. The rules still let it move at once
+    (a small call, open to change: the first 0.08 s of its chase shows `bow0`).
+  - **Lava Rush winnable on every shortest route:** the row-5 route burned even from the first
+    step. Suryansh's fix (measured by Claude chat on the core rules, confirmed here): remove the
+    vents at (17, 4) and (25, 4), add (27, 11), and go back to the usual 400 ms rings. Both routes
+    then have 55 ticks (0.92 s, 11.3%) from the countdown's start. **Three vents broke the final tier
+    band's 4**, so Suryansh chose a fourth at (9, 3) (114 tiles passed the maze validator; most,
+    (9, 3) among them, leave the race at 55/55). Vents: (9, 3), (5, 9), (20, 11), (27, 11). Art
+    re-rendered (only the Antechamber's layers changed).
+  - **The trial validator now checks every shortest route** with at least 10% to spare from the
+    countdown's start (`shortestRoutes()` moved into `core/maze.ts`). Re-run for all four trials:
+    the maze validator and the trial validator pass. The vents also change the challenges'
+    timer-out lava: Sealed Gate's pair list grew from 1,776 to 1,778 (runes go on plain floor, never
+    a vent); `noTrial.test.ts` puts row 11 back as recorded, like rows 3 and 4.
+  - **First load measured** on the production build: 27 requests, 450 KB of compressed bodies,
+    458 KB with headers, of the 600 KB budget (the JS 435 KB of it).
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -1416,13 +1445,12 @@ Rules settled after the original brief, with the date they were decided:
 ## 10. Art and audio
 
 Milestones 0–3A used placeholder boxes. Since **Milestone 3B** the game uses Suryansh's asset pack
-(v1.6 since 2026-12-23; `ASSETS.md` describes every file), made by the Python pipeline in `tools/`.
+(v1.7 since 2026-12-23; `ASSETS.md` describes every file), made by the Python pipeline in `tools/`.
 v1.3's title theme and v1.5's title screen (`public/assets/title/`, with three OFL fonts in
 `tools/art/fonts/`) are in the repo but not loaded or shipped until Milestone 5 uses them. v1.3's
 Wyrm's and coin-toss sounds load with the common sounds since Milestone 4, and v1.6 brought the
-judgement's and the final trials' own art and sounds (below). The only stand-ins are The Gaze's bow
-(2026-12-23), until pack v1.7: the hatchlings' bow is drawn by tipping the drake sprite, and
-`hatchlings_bow` plays `rune_pickup` (`PLACEHOLDER_SFX`; section 9, "MVP challenges as built").
+judgement's and the final trials' own art and sounds (below), and v1.7 The Gaze's bow
+(`sprites/hatchling`, `hatchlings_bow`), so nothing in Milestone 4 is a stand-in any more.
 
 **The pack is generated output. Never hand-edit its PNGs, JSON or audio.** If something in it is
 wrong or missing, tell Suryansh, who fixes the pack. Re-running `tools/art/render_mazes.py` (with
@@ -1515,15 +1543,16 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
 - **The final trials' sounds (pack v1.6; ASSETS.md, "Final trials"):** `gaze_warning` (exactly
   1.0 s, started with the warning), `gaze_spotted`, `lights_out`, `drake_step_1..3` (dry and
   centred: the game sets volume and pan; `playSfx()` takes a pan, −1 … 1), `rune_pickup`,
-  `gate_unseal`, `beam_reveal`. Until v1.6 each played from an existing sound's files under its own
-  name (`PLACEHOLDER_SFX`, emptied on 2026-12-23 with the test that said when). It is back for one
-  sound, `hatchlings_bow` (The Gaze's bow, from `rune_pickup`'s files) until pack v1.7; a test fails
-  once `audio.json` has the real one.
+  `gate_unseal`, `beam_reveal`, and since v1.7 `hatchlings_bow`. Until v1.6 each played from an existing sound's files under its own
+  name (`PLACEHOLDER_SFX`). v1.7 added `hatchlings_bow` (0.65 s, The Gaze's bow), whose stand-in
+  (`rune_pickup`'s files) brought `PLACEHOLDER_SFX` back for a day; it is gone again, with its
+  reminder tests.
 - **The final trials' art (pack v1.6):** the eyes atlas's `shut`, `half`, `wide-2` … `wide+2` (the
   HUD at 2×, The Gaze's demo at 1×, the coin toss at 4×); `sprites/trial` (`rune0..2`, `exit_seal`,
   `exit_unseal0..3`, + `trial_emissive`); `hud/runes` (`empty`, `full`); `sprites/coin` (`eye`,
-  `flame`, `edge0..2`, + `coin_emissive`). Their glow layers (emissive) share the frames JSON and are
-  drawn on top with ADD, like the actors'. All three atlases load in Boot (about 8 KB). Still drawn
+  `flame`, `edge0..2`, + `coin_emissive`); since v1.7 `sprites/hatchling` (`bow0`, `bow1`, +
+  `hatchling_emissive`, where only `bow0` glows). Their glow layers (emissive) share the frames JSON
+  and are drawn on top with ADD, like the actors'. All four atlases load in Boot (about 9 KB). Still drawn
   in code (`render/trialArt.ts` and the views), because they are effects, not pixel art:
   - **Lava Rush's beam** (`render/lavaRushView.ts`): two small canvas textures (a shaft, a round
     glow) stretched over the exit with the ADD blend, so the camera's bloom catches them; the
@@ -1541,10 +1570,10 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
 
 **Loading and what ships:**
 - Boot loads the atlases and `audio.json` before "Press any key" (`bootFiles()`; first load budget:
-  **at most 600 KB compressed** before that screen. Measured after pack v1.6 on the production
-  build (`npm run preview`, gzip like GitHub Pages): 23 requests, 457 KB of compressed bodies,
-  464 KB with headers, the JS bundle 444 KB of it; `assets.test.ts` keeps the files besides the
-  code under 30 KB, about 25 KB now). A frames JSON shared by an atlas and its glow is requested
+  **at most 600 KB compressed** before that screen. Measured after pack v1.7 on the production
+  build (`npm run preview`, gzip like GitHub Pages): 27 requests, 450 KB of compressed bodies,
+  458 KB with headers, the JS bundle 435 KB of it; `assets.test.ts` keeps the files besides the
+  code under 30 KB, about 26 KB now). A frames JSON shared by an atlas and its glow is requested
   twice (Phaser loads one per atlas key; about 0.7 KB compressed in all). `AssetScene` then
   loads the ladder (art, `ladder.json`, its sounds; about 90 KB of images), the common sounds, and
   each maze's four layers, music, ambience, alert and footsteps: maze 1's during the Intro, the
@@ -1584,7 +1613,7 @@ other 9 challenges and the other 5 enemy abilities.
 | 1 | **Vertical slice:** one maze + loader, BFS shortest path and par with tests, movement with one queued input, one enemy type (wander, detect, shout, chase with ramp and cap, search, safe zone), timer, lava flood fill that kills everyone, hearts + respawn invulnerability, HUD with tracking eyes, placeholder boxes and beeps. **Gate:** playtest "is running and escaping fun?" | Done (2026-12-19); gate passed 2026-12-21, tag `v0.1-slice` |
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
 | 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | Done (2026-12-22): 3A `ba6414e`, 3B `355d7b9`, then the maze-art fix `c822915` and the amphibious eel `c41876b`; tag `v0.3-content` |
-| 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Built (2026-12-23), all 13 steps; waiting for Suryansh's hand test. Checkpoints `5984fd0` (steps 1–3), `99c495d` (steps 4–8), steps 9–13 `e375d98`, then asset pack v1.6 (real art and sounds) `b97d8f1`, then The Gaze's reverence and Lava Rush's study time (from the playtest) |
+| 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Built (2026-12-23), all 13 steps; waiting for Suryansh's hand test. Checkpoints `5984fd0` (steps 1–3), `99c495d` (steps 4–8), steps 9–13 `e375d98`, then asset pack v1.6 (real art and sounds) `b97d8f1`, then The Gaze's reverence and Lava Rush's study time (from the playtest) `c4dc431`, then asset pack v1.7 and Lava Rush on every route |
 | 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | Not started |
 
 **Notes for Milestone 5:**

@@ -23,7 +23,7 @@ export interface AtlasFile {
 }
 
 /**
- * The atlases. All tiny (about 21 KB together), so BootScene loads them before "Press any key", and
+ * The atlases. All tiny (about 26 KB together), so BootScene loads them before "Press any key", and
  * every scene can count on them.
  */
 export const ATLASES = {
@@ -43,6 +43,11 @@ export const ATLASES = {
   /** The Wyrm's coin: `eye`, `flame` (the faces) and `edge0` … `edge2` (coinTossTimeline.ts's CoinFrame). */
   coin: { key: 'coin', image: 'assets/sprites/coin.png', frames: 'assets/sprites/coin.json' },
   coinGlow: { key: 'coin-glow', image: 'assets/sprites/coin_emissive.png', frames: 'assets/sprites/coin.json' },
+  // Pack v1.7: The Gaze's reverence.
+  /** A drake hatchling bowing to the open eyes: `bow0` (the head going down), `bow1` (bowed); facing right. */
+  hatchling: { key: 'hatchling', image: 'assets/sprites/hatchling.png', frames: 'assets/sprites/hatchling.json' },
+  /** Only `bow0` has glowing pixels (the eyes are dim in `bow0`, shut in `bow1`). */
+  hatchlingGlow: { key: 'hatchling-glow', image: 'assets/sprites/hatchling_emissive.png', frames: 'assets/sprites/hatchling.json' },
 } as const satisfies Record<string, AtlasFile>;
 
 /**
@@ -216,21 +221,9 @@ export const SFX = {
   gazeWarning: 'gaze_warning',
   gazeSpotted: 'gaze_spotted',
   lightsOut: 'lights_out',
-  // The Gaze's reverence (a stand-in until asset pack v1.7: PLACEHOLDER_SFX).
+  // The Gaze's reverence (pack v1.7): once per opening, as the hatchlings bow.
   hatchlingsBow: 'hatchlings_bow',
 } as const;
-
-/**
- * New sounds by the names the next asset pack will give them, each with an existing sound to play
- * until it is here. A sound is still loaded and played under its own name, only from the
- * stand-in's files, so nothing else changes when the real one arrives. assets.test.ts fails once
- * the pack has a sound that is still listed here: then delete the line.
- * - hatchlings_bow (pack v1.7, about 0.6 s, once as the hatchlings bow): rune_pickup is as long,
- *   and The Gaze never plays it otherwise.
- */
-export const PLACEHOLDER_SFX: Readonly<Record<string, string>> = {
-  hatchlings_bow: 'rune_pickup',
-};
 
 /** Lights Out: a hunter's footstep in the dark, one of three at random (dry and centred: the game sets volume and pan). */
 export const DRAKE_STEP_SFX = ['drake_step_1', 'drake_step_2', 'drake_step_3'] as const;
@@ -347,14 +340,9 @@ export function shippedFiles(mazes: readonly MazeAssetInfo[], list: AudioList, d
 // ---------------------------------------------------------------------------
 // Helpers.
 
-/**
- * An effect's files, from audio.json's sfx table (or its stand-in's, while the pack doesn't have it
- * yet: PLACEHOLDER_SFX); its key in the audio cache is its name.
- */
+/** An effect's files, from audio.json's sfx table; its key in the audio cache is its name. */
 function effect(list: AudioList, name: string): SoundFile {
-  const standIn = PLACEHOLDER_SFX[name];
-  const source = list.sfx[name] === undefined && standIn !== undefined ? standIn : name;
-  return { key: name, files: audioFiles(lookUp(list.sfx, source, 'sfx')) };
+  return { key: name, files: audioFiles(lookUp(list.sfx, name, 'sfx')) };
 }
 
 function lookUp(table: Readonly<Record<string, string>>, key: string, what: string): string {

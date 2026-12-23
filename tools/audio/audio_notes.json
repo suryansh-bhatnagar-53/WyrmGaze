@@ -95,6 +95,7 @@
   "drake_step_1..3": "Lights Out: one per step of an unseen drake, picked at random; dry and centred, so set volume by BFS distance and pan by x",
   "rune_pickup": "Sealed Gate: a rune taken",
   "gate_unseal": "Sealed Gate: the last rune taken, with the seal-breaking frames",
-  "beam_reveal": "Lava Rush: as the beam lands on the exit"
+  "beam_reveal": "Lava Rush: as the beam lands on the exit",
+  "hatchlings_bow": "The Gaze: once per opening, as the hatchlings bow to the open eyes"
  }
 }

@@ -11,6 +11,7 @@ import {
   BOW_DOWN_MS,
   GAZE_WARNING_SOUND_MS,
   OPEN_EDGE_ALPHA,
+  RISE_MS,
   SPOTTED_EDGE_ALPHA,
   bowFrame,
   gazeEdgeAlpha,
@@ -83,19 +84,50 @@ describe("the HUD eyes' frame", () => {
   });
 });
 
-describe("a hatchling's bow", () => {
-  it('is bow0 (the head going down) for 150 ms from the tick it came to rest, then bow1 (bowed)', () => {
-    const gaze = { bowedAt: new Map([['a', 500]]) };
-    expect(BOW_DOWN_MS).toBe(150);
+describe("a hatchling's bow (sprites/hatchling: bow0, bow1)", () => {
+  const NONE = new Map<string, number>();
+
+  it('is bow0 (the head going down) for about 0.1 s from the tick it came to rest, then bow1 (bowed)', () => {
+    const gaze = { bowedAt: new Map([['a', 500]]), roseAt: NONE };
+    expect(BOW_DOWN_MS).toBe(100);
+    expect(msToTicks(BOW_DOWN_MS)).toBe(6);
     expect(bowFrame(gaze, 'a', 500)).toBe('bow0');
-    expect(bowFrame(gaze, 'a', 500 + msToTicks(BOW_DOWN_MS) - 1)).toBe('bow0');
-    expect(bowFrame(gaze, 'a', 500 + msToTicks(BOW_DOWN_MS))).toBe('bow1');
+    expect(bowFrame(gaze, 'a', 505)).toBe('bow0');
+    expect(bowFrame(gaze, 'a', 506)).toBe('bow1');
     expect(bowFrame(gaze, 'a', 599)).toBe('bow1');
   });
 
-  it("is none for a hatchling that hasn't come to rest bowed (still stepping, risen, or the eyes not open)", () => {
-    expect(bowFrame({ bowedAt: new Map([['a', 500]]) }, 'b', 520)).toBeNull();
-    expect(bowFrame({ bowedAt: new Map() }, 'a', 520)).toBeNull();
+  it('is bow0 for about 0.08 s as it rises (the hero moved, or the eyes shut), then its usual sprite', () => {
+    const gaze = { bowedAt: NONE, roseAt: new Map([['a', 600]]) };
+    expect(RISE_MS).toBe(80);
+    expect(msToTicks(RISE_MS)).toBe(5);
+    expect(bowFrame(gaze, 'a', 600)).toBe('bow0');
+    expect(bowFrame(gaze, 'a', 604)).toBe('bow0');
+    expect(bowFrame(gaze, 'a', 605)).toBeNull();
+    expect(bowFrame(gaze, 'a', 1000)).toBeNull();
+  });
+
+  it("is none for a hatchling that hasn't bowed (still stepping, or the eyes not open), and bowing again wins over an old rise", () => {
+    expect(bowFrame({ bowedAt: new Map([['a', 500]]), roseAt: NONE }, 'b', 520)).toBeNull();
+    expect(bowFrame({ bowedAt: NONE, roseAt: NONE }, 'a', 520)).toBeNull();
+    expect(bowFrame({ bowedAt: new Map([['a', 1090]]), roseAt: new Map([['a', 1088]]) }, 'a', 1090)).toBe('bow0');
+  });
+
+  it('follows the rules tick by tick: bow0, bow1, then bow0 again for a moment as the eyes shut', () => {
+    const gaze = createTheGaze(TIMING);
+    const hunter = { id: 'a', alive: true, from: { x: 1, y: 1 }, to: { x: 1, y: 1 }, progress: 0 };
+    const sim = { elapsedTicks: 0, hunters: [hunter] } as unknown as Parameters<NonNullable<TheGaze['onTick']>>[0];
+    const changes: string[] = [];
+    let last: string | null = null;
+    for (let t = 1; t <= 700; t++) {
+      sim.elapsedTicks = t;
+      gaze.onTick?.(sim, []);
+      const frame = bowFrame(gaze, 'a', t);
+      if (frame !== last) changes.push(`${String(frame)}@${t}`);
+      last = frame;
+    }
+    // Standing still, it comes to rest bowed in the tick the eyes open (480) and rises as they shut (600).
+    expect(changes).toEqual(['bow0@480', 'bow1@486', 'bow0@600', 'null@605']);
   });
 });
 

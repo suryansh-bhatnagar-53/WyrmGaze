@@ -58,24 +58,26 @@ export function gazeEyeFrame(phase: GazePhase, look: string): string {
   return `wide${look}`;
 }
 
-/**
- * A hatchling's bow, by the frame names asset pack v1.7 will give sprites/hatchling: `bow0` (the
- * head going down), then `bow1` (bowed). Until then actorView.ts draws a stand-in for each.
- */
+/** A hatchling's bow: sprites/hatchling's frames (pack v1.7), `bow0` (the head going down) and `bow1` (bowed). */
 export type BowFrame = 'bow0' | 'bow1';
 
-/** How long the head takes to go down (`bow0`) once a hatchling has stopped, before it is bowed. */
-export const BOW_DOWN_MS = 150;
+/** Bowing: `bow0` this long from the tick a hatchling comes to rest, then `bow1` (ASSETS.md: about 0.1 s). */
+export const BOW_DOWN_MS = 100;
+/** Rising (the hero moved, or the eyes shut): `bow0` this long, then the usual drake (ASSETS.md: about 0.08 s). */
+export const RISE_MS = 80;
 const BOW_DOWN_TICKS = msToTicks(BOW_DOWN_MS);
+const RISE_TICKS = msToTicks(RISE_MS);
 
 /**
- * The bow frame of one hatchling at this tick, or null when it isn't bowing (the eyes are shut or
- * warning, it is still finishing its step, or it rose because the hero moved). Rising is at once.
+ * The bow frame of one hatchling at this tick, or null for its usual sprite: the eyes are shut or
+ * warning, it is still finishing its step, or it has risen. The rising frames are only drawn: the
+ * rules let a risen hatchling move at once, so its first steps of a chase may show `bow0`.
  */
-export function bowFrame(gaze: Pick<TheGaze, 'bowedAt'>, hunterId: string, elapsedTicks: number): BowFrame | null {
+export function bowFrame(gaze: Pick<TheGaze, 'bowedAt' | 'roseAt'>, hunterId: string, elapsedTicks: number): BowFrame | null {
   const bowedAt = gaze.bowedAt.get(hunterId);
-  if (bowedAt === undefined) return null;
-  return elapsedTicks - bowedAt < BOW_DOWN_TICKS ? 'bow0' : 'bow1';
+  if (bowedAt !== undefined) return elapsedTicks - bowedAt < BOW_DOWN_TICKS ? 'bow0' : 'bow1';
+  const roseAt = gaze.roseAt.get(hunterId);
+  return roseAt !== undefined && elapsedTicks - roseAt < RISE_TICKS ? 'bow0' : null;
 }
 
 function smoothstep(t: number): number {

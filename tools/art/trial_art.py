@@ -13,6 +13,9 @@ Writes:
         exit_seal                a violet rune seal laid over the exit stairs (see-through in the middle)
         exit_unseal0 ... 3       the seal breaking: flare, gold cracks, fragments, sparks (10 fps, once)
   hud/runes.png + .json            7x7 frames: full, empty (sits beside the hearts)
+  sprites/hatchling.png + .json + _emissive.png  16x16 frames for The Gaze's reverence (v1.7):
+        bow0                     a drake hatchling lowering its head, eyes half shut
+        bow1                     bowed low: horns forward, eyes shut, wings folded
   sprites/coin.png + .json + _emissive.png   24x24 frames, drawn at 2x:
         eye, flame               the two faces: a crimson eye sigil and an orange flame sigil, set in gold
         edge0, edge1, edge2      the coin turning towards edge-on (face-free, so they play both ways)
@@ -25,7 +28,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sprites import EYE, EYE_PAL, hx  # noqa: E402
+from sprites import EYE, EYE_PAL, S as SPRITES, Sprite, hx  # noqa: E402
 from demo_core import eyes as look_eyes  # noqa: E402
 
 
@@ -235,6 +238,46 @@ def hud_runes(out):
     json.dump(atlas('runes.png', ['full', 'empty'], 7, 7), open(f'{out}/hud/runes.json', 'w'), indent=1)
 
 
+# ------------------------------------------------------------------ the hatchlings bow (The Gaze)
+DRAKE_PAL = {'h': '#f0e2bc', 'd': '#9a1f3a', 'D': '#c83a50', 'Y': '#ffcf3a', 'k': '#2a0a10', 'w': '#5a1028',
+             'W': '#8a2040', 'l': '#e8b07a', 'L': '#ffd8a0', 'b': '#6a1028', 'n': '#3a0a14', 'y': '#b07818'}
+BOW0 = ["........",       # the head drops one pixel, the eyes half shut, the wing tips start to fold
+        "........",
+        "...h....",
+        "...hh...",
+        "...dddd.",
+        "WW.dDDDD",
+        "wWWdykDD",
+        "wwWddddd",
+        ".wwddDDn",
+        "...dbLll",
+        "..ddbLll",
+        "..dd.ldd",
+        "..ddd..."]
+BOW1 = ["........",       # bowed low: we see the top of the head, horns pointing at us, eyes shut, wings folded in
+        "........",
+        "........",
+        "........",
+        "...h....",
+        "..hhdd..",
+        ".wdDDDDD",
+        ".wwdDDDD",
+        ".wwdkkDD",
+        "..wddddd",
+        "..wddDDn",
+        "..dd.ldd",
+        "..ddd..."]
+
+
+def hatchling(out):
+    frames, emis = [], []
+    for rows in (BOW0, BOW1):
+        sp = Sprite('Drake Hatchling (bowing)', rows, DRAKE_PAL, emissive='Yy', mirror=True, outline='#1a0610')
+        frames.append(sp.rgba); emis.append(sp.emis)
+    save_strip(f'{out}/sprites/hatchling', frames, emis)
+    json.dump(atlas('hatchling.png', ['bow0', 'bow1'], 16, 16), open(f'{out}/sprites/hatchling.json', 'w'), indent=1)
+
+
 # ------------------------------------------------------------------ the coin
 GOLD = {'rim': '#6e3e0c', 'dark': '#9a6216', 'mid': '#d29a2e', 'light': '#f4cc5c', 'hi': '#fff2bc'}
 EYE_SIGIL = ["...#######...",
@@ -319,5 +362,5 @@ if __name__ == '__main__':
     out = sys.argv[1] if len(sys.argv) > 1 else 'public/assets'
     for d in ('sprites', 'hud'):
         os.makedirs(f'{out}/{d}', exist_ok=True)
-    hud_eyes(out); trial_sprites(out); hud_runes(out); coin(out)
-    print('exported the HUD eyes, rune stones, exit seal, rune icons and coin to', out)
+    hud_eyes(out); trial_sprites(out); hud_runes(out); coin(out); hatchling(out)
+    print('exported the HUD eyes, rune stones, exit seal, rune icons, coin and bowing hatchling to', out)

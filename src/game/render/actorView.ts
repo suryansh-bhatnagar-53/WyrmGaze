@@ -15,15 +15,6 @@ const HUNTER_MARKS: Record<HunterState, string> = { wander: '', shout: '!', chas
 /** Any hunter that can't detect the hero right now (after a catch, or out of stamina) shows this. */
 const COOLDOWN_MARK = 'z';
 
-/**
- * The stand-in bow, until asset pack v1.7 brings sprites/hatchling (bow0, bow1): the usual frame
- * tipped forward round the middle of its feet (head first), and a little squashed.
- */
-const STAND_IN_BOW: Readonly<Record<BowFrame, { angle: number; squash: number }>> = {
-  bow0: { angle: 20, squash: 0.92 },
-  bow1: { angle: 40, squash: 0.82 },
-};
-
 /** The soft shadow under an actor's feet (the art pipeline's): an ellipse 6 × 2.2 px round (7.5, 14), 45% dark. */
 const SHADOW_KEY = 'actor-shadow';
 const SHADOW_DARKNESS = 0.45;
@@ -126,23 +117,20 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
   }
 
   /**
-   * Draws a bowing hunter (the stand-in, STAND_IN_BOW), or puts it back to its usual sprite (null).
-   * Called after place(), which has put the sprite's top-left corner where it stands.
+   * Draws a bowing hunter with its frame from sprites/hatchling (pack v1.7; only The Gaze gives a
+   * pose, and its hunters are drake hatchlings), or puts back its usual actors frame (null). The
+   * frames are 16 × 16 and face right like the actors, so place()'s position and flip still hold.
    */
-  function standInBow(sprite: ActorSprite, pose: BowFrame | null): void {
-    for (const part of [sprite.body, sprite.glow]) {
-      if (pose === null) {
-        if (part.angle !== 0) part.setOrigin(0).setAngle(0).setScale(1);
-        continue;
-      }
-      const { angle, squash } = STAND_IN_BOW[pose];
-      // Turn round the middle of its feet; the head is on the side it faces.
-      part
-        .setOrigin(0.5, 1)
-        .setPosition(part.x + TILE_SIZE / 2, part.y + TILE_SIZE)
-        .setAngle(sprite.facingLeft ? -angle : angle)
-        .setScale(1, squash);
+  function showPose(sprite: ActorSprite, pose: BowFrame | null): void {
+    if (pose === null) {
+      if (sprite.body.texture.key === ATLASES.actors.key) return;
+      sprite.body.setTexture(ATLASES.actors.key, spriteKey);
+      sprite.glow.setTexture(ATLASES.actorsGlow.key, spriteKey);
+      return;
     }
+    if (sprite.body.texture.key === ATLASES.hatchling.key && sprite.body.frame.name === pose) return;
+    sprite.body.setTexture(ATLASES.hatchling.key, pose);
+    sprite.glow.setTexture(ATLASES.hatchlingGlow.key, pose);
   }
 
   return {
@@ -169,11 +157,11 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
         const swimming = tileAt(current.maze.grid, currentTile(hunter)) === 'water';
         const { light } = place(sprite, hunter, hunter.alive, !swimming, lightAt);
         const pose = hunter.alive ? (hunterPose?.(hunter.id, current) ?? null) : null;
-        // A bowing hunter shows no mark: whatever it was doing waits until it rises.
+        // A bowing (or rising) hunter shows no mark: whatever it was doing waits until it is up.
         sprite.mark.setVisible(hunter.alive && pose === null);
         if (!hunter.alive) continue;
         sprite.mark.setPosition(sprite.body.x + TILE_SIZE / 2, sprite.body.y);
-        standInBow(sprite, pose);
+        showPose(sprite, pose);
         const mark = hunter.cooldownTicks > 0 ? COOLDOWN_MARK : HUNTER_MARKS[hunter.state];
         if (sprite.mark.text !== mark) sprite.mark.setText(mark);
         if (hunterVisibility) fade(sprite, hunterVisibility(light));

@@ -17,7 +17,6 @@ import {
   LAVA_SPREAD_SFX,
   MAZE_ART_HEIGHT,
   MAZE_ART_WIDTH,
-  PLACEHOLDER_SFX,
   SFX,
   TRIAL_FRAMES,
   alertSfx,
@@ -34,7 +33,7 @@ import {
 } from '../../src/game/assets/manifest';
 import { BLINK_AT_MS, BLINK_MS, LAND_AT_MS, coinPose, eyesBlinkFrame } from '../../src/game/coinTossTimeline';
 import { allDemoMazes, allEnemyTypes, allEnvironments, allMazes } from '../../src/game/content';
-import { gazeEyeFrame } from '../../src/game/gazeTimeline';
+import { gazeEyeFrame, type BowFrame } from '../../src/game/gazeTimeline';
 import { readLadderSpec } from '../../src/game/ladderTimeline';
 
 const audioList = readAudioList(readPublicJson(AUDIO_LIST_FILE));
@@ -112,7 +111,8 @@ describe('the first load (BootScene, before "Press any key")', () => {
     expect(bootFiles().filter((file) => file.startsWith('assets/ladder/') || /\.(ogg|mp3)$/.test(file))).toEqual([]);
   });
 
-  // About 25 KB since pack v1.6 added the trial, coin and rune atlases (about 8 KB). The budget is
+  // About 26 KB since pack v1.6 added the trial, coin and rune atlases (about 8 KB) and v1.7 the
+  // hatchling's (about 1 KB). The budget is
   // 600 KB with the code (section 10 of CLAUDE.md); this keeps big files out of it by mistake.
   it('stays small: at most 30 KB of files besides the code', () => {
     const bytes = bootFiles().reduce((sum, file) => sum + readPublicBytes(file).length, 0);
@@ -196,6 +196,14 @@ describe('atlas frames', () => {
     expect(ATLASES.trialGlow.frames).toBe(ATLASES.trial.frames);
   });
 
+  it("The Gaze's hatchling (sprites/hatchling, and its glow the same frames, 16 × 16) has every bow frame", () => {
+    const frames: readonly BowFrame[] = ['bow0', 'bow1'];
+    expect(frameNames(ATLASES.hatchling)).toEqual(frames);
+    expect(ATLASES.hatchlingGlow.frames).toBe(ATLASES.hatchling.frames);
+    expect(pngSize(readPublicBytes(ATLASES.hatchling.image))).toEqual({ width: 32, height: 16 });
+    expect(pngSize(readPublicBytes(ATLASES.hatchlingGlow.image))).toEqual({ width: 32, height: 16 });
+  });
+
   it('the coin (sprites/coin, and its glow the same frames) has every frame the toss shows', () => {
     const frames = frameNames(ATLASES.coin);
     expect(frames).toEqual(['eye', 'flame', 'edge0', 'edge1', 'edge2']);
@@ -222,30 +230,15 @@ describe('audio.json', () => {
       ...DRAKE_STEP_SFX,
       ...allEnemyTypes().map((type) => alertSfx(type.spriteKey)),
     ];
-    // A stand-in's name isn't in the pack yet (next test); its stand-in must be.
-    for (const name of names) expect(audioList.sfx, name).toHaveProperty([PLACEHOLDER_SFX[name] ?? name]);
+    for (const name of names) expect(audioList.sfx, name).toHaveProperty([name]);
   });
 
-  it('loads each effect from its own files, and a stand-in from its stand-in’s, under its own name', () => {
-    for (const sound of commonSounds(audioList)) {
-      const source = PLACEHOLDER_SFX[sound.key] ?? sound.key;
-      expect(sound.files, sound.key).toEqual(audioFiles(audioList.sfx[source] ?? ''));
-    }
+  it('loads each effect from its own files (pack v1.7 replaced the last stand-in, the bow)', () => {
+    for (const sound of commonSounds(audioList)) expect(sound.files, sound.key).toEqual(audioFiles(audioList.sfx[sound.key] ?? ''));
     const beam = commonSounds(audioList).find((sound) => sound.key === SFX.beamReveal);
     expect(beam?.files).toEqual(['assets/audio/sfx/beam_reveal.ogg', 'assets/audio/sfx/beam_reveal.mp3']);
     const bow = commonSounds(audioList).find((sound) => sound.key === SFX.hatchlingsBow);
-    expect(bow?.files).toEqual(['assets/audio/sfx/rune_pickup.ogg', 'assets/audio/sfx/rune_pickup.mp3']);
-  });
-
-  // Reminders: these fail on purpose when asset pack v1.7 arrives, to say which stand-in to remove.
-  it('still needs each stand-in sound (when the pack has one, delete its PLACEHOLDER_SFX line)', () => {
-    for (const name of Object.keys(PLACEHOLDER_SFX)) {
-      expect(audioList.sfx[name], `${name} has arrived: remove its stand-in`).toBeUndefined();
-    }
-  });
-
-  it('still needs the stand-in bow (when sprites/hatchling.json arrives, load it and draw bow0 / bow1 from it)', () => {
-    expect(publicFileExists('assets/sprites/hatchling.json'), 'sprites/hatchling has arrived: replace standInBow() in actorView.ts').toBe(false);
+    expect(bow?.files).toEqual(['assets/audio/sfx/hatchlings_bow.ogg', 'assets/audio/sfx/hatchlings_bow.mp3']);
   });
 
   it('ships every sound in both formats', () => {

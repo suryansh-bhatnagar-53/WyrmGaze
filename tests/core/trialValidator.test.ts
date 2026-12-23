@@ -6,8 +6,11 @@ import { describe, expect, it } from 'vitest';
 import challenges from '../../src/data/challenges.json';
 import wyrmsAntechamber from '../../src/data/mazes/wyrms-antechamber.json';
 import { checkChallengeDef, type ChallengeDef } from '../../src/core/challenge';
-import { loadMaze, type Maze } from '../../src/core/maze';
+import { autopilotInput, createAutopilot } from '../../src/core/autopilot';
+import { loadMaze, shortestRoutes, type Maze, type MazeDef } from '../../src/core/maze';
+import { createMazeSim, tick } from '../../src/core/mazeSim';
 import type { ChallengeId } from '../../src/core/runShape';
+import { createLavaRush, LAVA_RUSH_STUDY_END_TICK } from '../../src/core/trials/lavaRush';
 import { finalTrialProblems } from '../../src/core/trials/trialValidator';
 import { DRAKE_HATCHLING, makeMaze } from './testMazes';
 
@@ -26,6 +29,16 @@ function challengesWith(changes: Partial<Record<ChallengeId, Record<string, numb
 const problemsOf = (maze: Maze, changes = {}): string[] => finalTrialProblems(maze, DRAKE_HATCHLING, challengesWith(changes));
 const about = (problems: string[], trial: string): string[] => problems.filter((problem) => problem.startsWith(trial));
 
+/** Lava Rush: the hero stands through the study time, then walks the shortest route `lateTicks` after the countdown starts. */
+function clearsSettingOffAfter(maze: Maze, lateTicks: number): boolean {
+  const sim = createMazeSim(maze, DRAKE_HATCHLING, 1, 0, createLavaRush());
+  const pilot = createAutopilot(shortestRoutes(maze)[0] ?? []);
+  while (sim.status === 'playing' && sim.elapsedTicks < 3000) {
+    tick(sim, autopilotInput(pilot, sim.hero, sim.elapsedTicks >= LAVA_RUSH_STUDY_END_TICK + lateTicks));
+  }
+  return sim.status === 'cleared';
+}
+
 /** A 47-step corridor from S to X, with one vent under the corridor at column `ventX`. */
 function corridor(ventX: number): Maze {
   const wall = '#'.repeat(50);
@@ -38,12 +51,38 @@ describe('the trial validator', () => {
     expect(problemsOf(ANTECHAMBER)).toEqual([]);
   });
 
-  it('Lava Rush: fires when the lava cuts off a hero who walks from its first step', () => {
-    // A vent by S: the lava chases him from behind and never catches up. A vent next to X:
-    // it reaches the corridor 5.5 s after his first step, when he is still 7 tiles away.
+  it('Lava Rush: fires when the lava cuts off a hero who sets off 10% late after the countdown starts', () => {
+    // A vent by S: the lava chases him from behind and never catches up. A vent next to X: it
+    // reaches the corridor 5.4 s after the countdown starts, when he is still 10 tiles away.
     expect(about(problemsOf(corridor(3)), 'Lava Rush')).toEqual([]);
     expect(about(problemsOf(corridor(47)), 'Lava Rush')).toEqual([
-      'Lava Rush: a hero who walks the shortest route from its first step ends burned, not cleared',
+      'Lava Rush: on shortest route 1 of 1, a hero who sets off 40 ticks after the countdown starts (10% of its 394-tick walk) ends burned; every shortest route needs at least 10% to spare',
+    ]);
+  });
+
+  it('Lava Rush: fires when a route clears from the countdown start, but with less than 10% to spare', () => {
+    // Column 36: setting off as the countdown starts, he is past the vent's tile as the lava
+    // reaches it; 40 ticks (10%) later, he isn't.
+    expect(clearsSettingOffAfter(corridor(36), 0)).toBe(true);
+    expect(clearsSettingOffAfter(corridor(36), 40)).toBe(false);
+    expect(about(problemsOf(corridor(36)), 'Lava Rush')).toHaveLength(1);
+  });
+
+  it('Lava Rush: checks every shortest route (the Antechamber with its old vents fails on both)', () => {
+    // Before 2026-12-23 the vents at (17, 4) and (25, 4) left the route up column 27 6% to spare
+    // (29 ticks) and cut off the one along row 5 even from the countdown's start.
+    const oldVents = loadMaze({
+      ...(wyrmsAntechamber as MazeDef),
+      grid: wyrmsAntechamber.grid.map((row, y) => {
+        if (y === 3) return '#.#...#...#.#.#.....#...#...#';
+        if (y === 4) return '#.#.#.#.#.#.#.###V#.#####V#.#';
+        if (y === 11) return '#.....#.#.#...#.#.#.V.....#.#';
+        return row;
+      }),
+    });
+    expect(about(problemsOf(oldVents), 'Lava Rush')).toEqual([
+      'Lava Rush: on shortest route 1 of 2, a hero who sets off 49 ticks after the countdown starts (10% of its 486-tick walk) ends burned; every shortest route needs at least 10% to spare',
+      'Lava Rush: on shortest route 2 of 2, a hero who sets off 49 ticks after the countdown starts (10% of its 486-tick walk) ends burned; every shortest route needs at least 10% to spare',
     ]);
   });
 

@@ -82,15 +82,14 @@ export const LAVA_RUSH_INTRO_MS = 1000;
  * long while the lava clock stands still. Its first step, or the end of this, starts the countdown.
  */
 export const LAVA_RUSH_STUDY_MS = 15_000;
-/** The 5-4-3-2-1 countdown. The vents open at its end. The hero may move all along. */
-export const LAVA_RUSH_COUNTDOWN_MS = 5000;
 /**
- * Lava Rush's ring time (other mazes: LAVA_SPREAD_MS). Tuned so that a hero who starts walking
- * when the countdown starts (as one walking from its first step does), along the better of the
- * Antechamber's two shortest routes, has about 10% of the walk to spare
- * (tests/core/lavaRush.test.ts measures it). At 400 ms the spare was 7%.
+ * The 5-4-3-2-1 countdown. The vents open at its end. The hero may move all along. The lava then
+ * spreads at the usual LAVA_SPREAD_MS (Lava Rush's own 500 ms went with the 2026-12-23 vents): a
+ * hero who starts walking when the countdown starts (as one walking from its first step does)
+ * has 11.3% of the walk to spare on either of the Antechamber's two shortest routes
+ * (tests/core/lavaRush.test.ts measures it; the trial validator requires at least 10%).
  */
-export const LAVA_RUSH_SPREAD_MS = 500;
+export const LAVA_RUSH_COUNTDOWN_MS = 5000;
 
 // --- Maze rules checked by the validator ----------------------------------
 

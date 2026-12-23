@@ -1,4 +1,6 @@
-# WyrmGaze asset pack v1.6 (Milestones 3B, 4, 5 and the ladder transition)
+# WyrmGaze asset pack v1.7 (Milestones 3B, 4, 5 and the ladder transition)
+
+**Changes in v1.7:** The Gaze's reverence: `sprites/hatchling` (`bow0`, `bow1`: a hatchling bowing to the open eyes) and the sound `hatchlings_bow`. `trial_art.py` and `sfx_trials.py` make them. Everything from v1.6 is unchanged.
 
 **Changes in v1.6:** the art and sounds for the Wyrm's judgement and the final trials (Milestone 4), replacing Claude Code's stand-ins: the HUD eyes gain `wide-2` … `wide+2`, `half` and `shut`; new `sprites/trial` (rune stones, the exit seal and its breaking), `sprites/coin` and `hud/runes`; nine sounds (`gaze_warning`, `gaze_spotted`, `lights_out`, `drake_step_1..3`, `rune_pickup`, `gate_unseal`, `beam_reveal`). New scripts `tools/art/trial_art.py` and `tools/audio/sfx_trials.py`. The five `look` eye frames are byte-identical to before. See "Final trials" below.
 
@@ -27,10 +29,11 @@ The scripts in `tools/` are code and fall under the repo's MIT licence.
 | `public/assets/hud/runes.png` + `.json` | Sealed Gate's rune counter: frames `full`, `empty` | 7×7 each |
 | `public/assets/sprites/trial.png` + `.json` + `_emissive.png` | `rune0` … `rune2` (rune stones), `exit_seal`, `exit_unseal0` … `exit_unseal3` | 16×16 each |
 | `public/assets/sprites/coin.png` + `.json` + `_emissive.png` | the Wyrm's coin: `eye`, `flame`, `edge0` … `edge2` | 24×24 each, drawn at 2× |
+| `public/assets/sprites/hatchling.png` + `.json` + `_emissive.png` | The Gaze: a drake hatchling bowing, `bow0` (head going down), `bow1` (bowed) | 16×16 each, facing right like `actors` |
 | `public/assets/tiles/lava.png` + `.json` | frames `lava0` … `lava7`, seamless | 16×16 each, play at ~8 fps |
 | `public/assets/logo/suryabit_logo.png` | SURYABIT GAMES boot logo (still) | 480×270 |
 | `public/assets/logo/suryabit_logo_flicker.png` + `.json` | 4-frame torch flicker of the same logo | 480×270 each; durations in `meta.frameDurationsMs` |
-| `public/assets/audio/…` + `audio.json` | the title theme, 8 music tracks, 8 ambience loops, 67 effects, each as `.ogg` and `.mp3` | see Audio |
+| `public/assets/audio/…` + `audio.json` | the title theme, 8 music tracks, 8 ambience loops, 68 effects, each as `.ogg` and `.mp3` | see Audio |
 | `public/assets/ladder/` | the ladder transition: shaft strip, shaft bottom, hero climb frames, torch flames, `ladder.json` | see Ladder transition |
 | `public/assets/title/` | the title screen: `title_bg_loop.mp4`, `title_bg_poster.png`, `title_wordmark.png`, `title_eyes.png` + `.json`, `title.json` | see Title screen |
 | `public/assets/mazes/` | **not in the pack yet.** Generate it from the real maze files (next section). | 4 PNG layers per maze |
@@ -106,7 +109,7 @@ How much of this is built in 3B, and how much waits for Milestone 5 polish, is C
   - `wyrm_meh` (1.9 s): when it's bored, before the Lava Rush card
   - coin toss: start `heartbeat_loop` when the coin toss screen opens; `coin_flip` as the coin leaves; `coin_spin_loop` while it spins; `coin_land` when it lands, then stop the heartbeat
 - `loops` lists what loops: music, `title`, ambience, `lava_flow_loop`, `coin_spin_loop`, `heartbeat_loop`.
-- `sfx.<name>` for all 67 effects: alerts per enemy, the lava sequence, `enemy_burn` (a hunter caught by the lava), run events, verdict stingers, UI, footsteps.
+- `sfx.<name>` for all 68 effects: alerts per enemy, the lava sequence, `enemy_burn` (a hunter caught by the lava), run events, verdict stingers, UI, footsteps.
 - Footsteps: `step_<surface>_<1-3>` (pick a variant at random). `footsteps.byCave` maps cave → surface, and water tiles use `water`.
 - **Rules from the plan:**
   - one music track at a time: the old one fades out over 0.8 s, then the new one fades in over 1 s
@@ -157,6 +160,7 @@ Approved by Suryansh on 22 Dec (version 2, without the Slayer). The Wyrm's head 
   - `exit_seal`: a violet ring with a lock glyph, laid over the exit stairs; its middle is see-through.
   - `exit_unseal0` … `3`: flare, gold cracks, flying fragments, fading sparks. Play once at 10 fps when the last rune is taken, then draw nothing.
   - `hud/runes`: `full` / `empty`, beside the hearts like them.
+- **The Gaze's reverence** (`sprites/hatchling`, v1.7): when the eyes open and a hatchling has finished its step, show `bow0` for about 0.1 s, then hold `bow1` while it's bowed. When it rises (disrespect, or the eyes shut), show `bow0` for about 0.08 s, then the normal `drake` frame. The eyes are dim in `bow0` and shut in `bow1`, so only `bow0` has glowing pixels. Play `hatchlings_bow` once per opening, as they bow.
 - **The coin** (`sprites/coin`, 24×24, drawn at 2×): `eye` (crimson eye sigil) and `flame` (orange flame sigil) are the two faces. `edge0` … `edge2` turn towards edge-on and show no sigil, so the spin plays `eye, edge0, edge1, edge2, edge1, edge0, flame, …` in either direction. The sigils are in the emissive layer.
 - **Sounds** (`sfx.*`, notes in `audio_notes.json → trials`):
   - `gaze_warning` (exactly 1.0 s): start it when the warning starts; it cuts off sharp as the eyes open
@@ -165,6 +169,7 @@ Approved by Suryansh on 22 Dec (version 2, without the Slayer). The Wyrm's head 
   - `drake_step_1..3` (about 0.15 s): unseen drakes in Lights Out; dry and centred, so the game sets the volume and pan
   - `rune_pickup` (0.6 s), `gate_unseal` (1.3 s): a rune taken, and the last one taken
   - `beam_reveal` (1.6 s): Lava Rush's beam landing on the exit
+  - `hatchlings_bow` (0.65 s): The Gaze, once per opening, as the hatchlings bow
 - These replace the stand-ins under the same names, so no code change is needed beyond removing the stand-in lines.
 
 ## Not in this pack yet

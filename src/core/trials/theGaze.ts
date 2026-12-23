@@ -51,6 +51,11 @@ export interface TheGaze extends TrialRules {
   readonly risen: Set<string>;
   /** The tick each hatchling came to rest bowed in this opening, by id (the game shows the bow from it). */
   readonly bowedAt: Map<string, number>;
+  /**
+   * The tick each hatchling last stood up from a bow, by id: it rose (the hero moved) or the eyes
+   * shut. Only for the game's rising frames; the rules let it move at once.
+   */
+  readonly roseAt: Map<string, number>;
 }
 
 /** Turns challenges.json's milliseconds into ticks, and refuses a cycle the phases don't fit in. */
@@ -85,6 +90,10 @@ const PHASE_EVENTS: Record<GazePhase, SimEvent> = {
 export function createTheGaze(timing: GazeTiming): TheGaze {
   /** Bowing now: the eyes are open and it hasn't risen in this opening. */
   const bows = (hunter: Hunter): boolean => gaze.phase === 'open' && hunter.alive && !gaze.risen.has(hunter.id);
+  /** A bowed hatchling stands up (one still finishing its step never bowed, so it has nothing to rise from). */
+  const standUp = (id: string, tick: number): void => {
+    if (gaze.bowedAt.delete(id)) gaze.roseAt.set(id, tick);
+  };
 
   const gaze: TheGaze = {
     timing,
@@ -94,6 +103,7 @@ export function createTheGaze(timing: GazeTiming): TheGaze {
     spottedTick: null,
     risen: new Set(),
     bowedAt: new Map(),
+    roseAt: new Map(),
 
     onPlayerStep(sim: MazeSim, events: SimEvent[]): void {
       if (gaze.phase !== 'open' || gaze.spottedThisOpening) return;
@@ -102,7 +112,7 @@ export function createTheGaze(timing: GazeTiming): TheGaze {
       const risen = riseAndChase(sim.hunters, currentTile(sim.hero));
       for (const id of risen) {
         gaze.risen.add(id);
-        gaze.bowedAt.delete(id);
+        standUp(id, sim.elapsedTicks);
       }
       events.push({ type: 'gazeSpotted', recruited: risen });
     },
@@ -113,8 +123,8 @@ export function createTheGaze(timing: GazeTiming): TheGaze {
         gaze.phase = next;
         gaze.phaseStartTick = sim.elapsedTicks;
         // A new opening: nobody has risen or bowed in it yet. Out of one: they all stand up.
+        for (const id of [...gaze.bowedAt.keys()]) standUp(id, sim.elapsedTicks);
         gaze.risen.clear();
-        gaze.bowedAt.clear();
         if (next === 'open') gaze.spottedThisOpening = false;
         events.push(PHASE_EVENTS[next]);
       }

@@ -7,9 +7,10 @@
  * at the most hunters the Wyrm can send, as in every maze. content.test.ts runs this on the
  * final maze; trialValidator.test.ts breaks each rule on purpose, to prove it fires.
  *
- * - **Lava Rush:** a hero who walks the shortest route from its first step (which starts the
- *   countdown) clears (D6's measure; the 10% spare itself is tuned and tested in lavaRush.test.ts).
- *   Its hunters all burn, so the fairness rule has no hunters to allow for.
+ * - **Lava Rush:** on every shortest route, a hero who starts walking 10% of its walk late after
+ *   the countdown starts still clears (D6's measure, on every route since 2026-12-23; one walking
+ *   from its first step starts the countdown with it, so it has that spare). Its hunters all burn,
+ *   so the fairness rule has no hunters to allow for.
  * - **Sealed Gate:** at least one rune pair meets the placement rules and the detour band, or the
  *   maze couldn't start. Whichever pair is picked, the timer follows the 2.4 rule on that pair's
  *   own par, so it passes the fairness rule by construction (sealedGate.test.ts checks every pair).
@@ -23,12 +24,13 @@
 import { createAutopilot, autopilotInput, routeThrough } from '../autopilot';
 import type { ChallengeDef } from '../challenge';
 import type { EnemyType } from '../enemy';
-import { isOpenTile, minimumFairTimeSec, type Maze } from '../maze';
+import type { Point } from '../grid';
+import { isOpenTile, minimumFairTimeSec, shortestRoutes, type Maze } from '../maze';
 import { createMazeSim, tick, type MazeSim, type SimEvent } from '../mazeSim';
 import type { ChallengeId } from '../runShape';
 import { TICKS_PER_SECOND } from '../tuning';
 import { gazeTimingOf, lightsOutParamsOf, sealedGateParamsOf } from './finalTrial';
-import { createLavaRush, LAVA_RUSH_STUDY_TICK } from './lavaRush';
+import { createLavaRush, LAVA_RUSH_STUDY_END_TICK } from './lavaRush';
 import { runePairs } from './sealedGate';
 import { createTheGaze } from './theGaze';
 
@@ -36,6 +38,13 @@ import { createTheGaze } from './theGaze';
 const GIVE_UP_TICKS = 5 * 60 * TICKS_PER_SECOND;
 /** The validator's runs have no hunters, so the seed only names the run. */
 const SEED = 1;
+/**
+ * Lava Rush's margin (D6, and every route since 2026-12-23): on every shortest route, a hero who
+ * sets off this share of its walk late after the countdown starts still clears.
+ */
+export const LAVA_RUSH_MIN_SPARE = 0.1;
+/** More shortest routes than this, and checking each one would take too long (the Antechamber has 2). */
+const MAX_ROUTES = 50;
 
 export function finalTrialProblems(maze: Maze, enemyType: EnemyType, challengeById: (id: ChallengeId) => ChallengeDef): string[] {
   return [
@@ -47,12 +56,31 @@ export function finalTrialProblems(maze: Maze, enemyType: EnemyType, challengeBy
 }
 
 function lavaRushProblems(maze: Maze, enemyType: EnemyType): string[] {
-  const sim = createMazeSim(maze, enemyType, SEED, 0, createLavaRush());
-  // It sets off as the study time starts; its first step starts the countdown. (Setting off later
-  // changes nothing: the countdown starts with the first step whenever it comes.)
-  walkShortestRoute(sim, (now) => now.elapsedTicks >= LAVA_RUSH_STUDY_TICK);
-  if (sim.status === 'cleared') return [];
-  return [`Lava Rush: a hero who walks the shortest route from its first step ends ${sim.status}, not cleared`];
+  const routes = shortestRoutes(maze, MAX_ROUTES + 1);
+  if (routes.length > MAX_ROUTES) return [`Lava Rush: more than ${MAX_ROUTES} shortest routes; too many to check each one`];
+  const problems: string[] = [];
+  routes.forEach((route, i) => {
+    const walkTicks = walkTicksOf(maze, enemyType, route);
+    const lateTicks = Math.ceil(LAVA_RUSH_MIN_SPARE * walkTicks);
+    // It stands through the study time, so the study's end starts the countdown, then sets off
+    // 10% of its walk late. (One who walks from its first step starts the countdown with it, so it
+    // has all of that spare.)
+    const sim = createMazeSim(maze, enemyType, SEED, 0, createLavaRush());
+    walkRoute(sim, route, (now) => now.elapsedTicks >= LAVA_RUSH_STUDY_END_TICK + lateTicks);
+    if (sim.status === 'cleared') return;
+    problems.push(
+      `Lava Rush: on shortest route ${i + 1} of ${routes.length}, a hero who sets off ${lateTicks} ticks after the ` +
+        `countdown starts (10% of its ${walkTicks}-tick walk) ends ${sim.status}; every shortest route needs at least 10% to spare`,
+    );
+  });
+  return problems;
+}
+
+/** How long the walk along `route` takes with nothing in the way (from the first press to the exit), in ticks. */
+function walkTicksOf(maze: Maze, enemyType: EnemyType, route: readonly Point[]): number {
+  const sim = createMazeSim(maze, enemyType, SEED, 0, null);
+  walkRoute(sim, route, () => true);
+  return sim.elapsedTicks;
 }
 
 function sealedGateProblems(maze: Maze, def: ChallengeDef): string[] {
@@ -103,7 +131,12 @@ function lightsOutProblems(def: ChallengeDef): string[] {
 /** Walks S → X by a shortest route (BFS's own), starting steps only while `mayStart` says so. */
 function walkShortestRoute(sim: MazeSim, mayStart: (sim: MazeSim) => boolean): SimEvent[] {
   const grid = sim.maze.grid;
-  const pilot = createAutopilot(routeThrough(grid, [sim.maze.start, sim.maze.exit], (point) => isOpenTile(grid, point)));
+  return walkRoute(sim, routeThrough(grid, [sim.maze.start, sim.maze.exit], (point) => isOpenTile(grid, point)), mayStart);
+}
+
+/** Walks `route` (S to X) until the maze ends, starting steps only while `mayStart` says so. */
+function walkRoute(sim: MazeSim, route: readonly Point[], mayStart: (sim: MazeSim) => boolean): SimEvent[] {
+  const pilot = createAutopilot(route);
   const events: SimEvent[] = [];
   while (sim.status === 'playing' && sim.elapsedTicks < GIVE_UP_TICKS) {
     events.push(...tick(sim, autopilotInput(pilot, sim.hero, mayStart(sim))));

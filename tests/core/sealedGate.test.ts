@@ -94,8 +94,9 @@ describe('Sealed Gate: where the runes go', () => {
     expect(pairs.map((pair) => pair.runes)).toEqual(inBand);
     for (const pair of pairs) expect(pair.shortestPath).toBe(shortestThroughRunes(ANTECHAMBER, pair.runes));
     // Claude chat counted the same independently (Suryansh, 2026-12-23): 1,776 pairs, 23% of the
-    // valid ones.
-    expect([pairs.length, valid.length, Math.round((100 * pairs.length) / valid.length)]).toEqual([1776, valid.length, 23]);
+    // valid ones, with the vents as they were then. Since the vents moved (runes go on plain floor,
+    // never a vent): 1,778 pairs of 7,481, 24%.
+    expect([pairs.length, valid.length, Math.round((100 * pairs.length) / valid.length)]).toEqual([1778, 7481, 24]);
   });
 
   it('for seeds 1–1000, picks a pair in the band, the same for the same seed, many different ones', () => {
