@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { pointAt, tileAt, type Point } from '../../core/grid';
-import type { Maze } from '../../core/maze';
+import type { LayoutKind, Maze } from '../../core/maze';
 import { createMazeSim, secondsLeft, setTimeLeft, tick, type MazeSim, type SimEvent } from '../../core/mazeSim';
 import { attemptReadout, judgementReadout, mazeReadout, verdictReadout } from '../../core/readout';
 import {
@@ -17,11 +17,11 @@ import type { DeathCause } from '../../core/runShape';
 import { devClearSteps } from '../../core/scoring';
 import { finalTrial, type FinalTrial } from '../../core/trials/finalTrial';
 import { TICK_MS } from '../../core/tuning';
-import { SFX, alertSfx, ambienceKey, musicKey } from '../assets/manifest';
+import { SFX, alertSfx, ambienceKey, mazeArtId, musicKey } from '../assets/manifest';
 import { MAZE_ART_TRIES } from '../assets/mazeArtLedger';
 import { enableMuteKey } from '../audio/mute';
 import { playLavaSpread, playSfx, playStep, startLoop, type GameSound } from '../audio/sfx';
-import { caveFor, challengeById, mazeById } from '../content';
+import { caveFor, challengeById, mazeById, playedMaze } from '../content';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH, PLAY_AREA, TILE_SIZE } from '../display';
 import { onAction } from '../input/actions';
 import { createDebugReadout, onDebugKey, showDebugHint, showFrameTime } from '../input/debugKeys';
@@ -31,9 +31,11 @@ import { createLavaView, type LavaView } from '../render/lavaView';
 import type { Rgb } from '../render/light';
 import { MAZE_BLOOM, createLitMaze, type DarkMode, type LitMaze } from '../render/mazeLighting';
 import { drawPlaceholderMaze, layoutFor } from '../render/mazeView';
+import { TRIAL_OVERLAY_DEPTH } from '../render/trialArt';
 import { createTrialView, type TrialView } from '../render/trialView';
 import { SceneKey } from '../sceneKeys';
 import { addText } from '../ui/text';
+import { OPEN_LAYOUT_CUE } from '../verdictText';
 import { assetsOf, type AssetScene } from './AssetScene';
 import type { ChapterCompleteSceneData } from './ChapterCompleteScene';
 import type { GameOverSceneData } from './GameOverScene';
@@ -65,6 +67,10 @@ const PANIC_AMBIENCE_LEVEL = 0.5;
 /** Full light: sprites in a maze drawn without lighting (Canvas, or placeholder art). */
 const UNLIT = (): Rgb => [1, 1, 1];
 
+/** The open-layout cue: 0.25 s in, 1.5 s held, 0.25 s out (about 2 s). */
+const OPEN_LAYOUT_CUE_FADE_MS = 250;
+const OPEN_LAYOUT_CUE_HOLD_MS = 1500;
+
 /**
  * One maze. The rules live in core/mazeSim.ts; this scene only feeds them
  * input, runs them at a fixed 60 ticks a second, draws the result and plays
@@ -82,7 +88,10 @@ const UNLIT = (): Rgb => [1, 1, 1];
 export class MazeScene extends Phaser.Scene {
   // Set in init(), create() and begin(), which run before the maze is played.
   private run!: RunState;
+  /** The maze in the layout being played (the Forge's 'open' one with 4–6 hunters). */
   private maze!: Maze;
+  /** Its active hunters: base + the Wyrm's modifier, clamped (core/run.ts huntersFor()). */
+  private hunters = 0;
   private assets!: AssetScene;
   private sim!: MazeSim;
   /** Maze 6's trial (what to draw and play for it), or null for mazes 1–5. */
@@ -125,21 +134,35 @@ export class MazeScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.maze = mazeById(currentMazeId(this.run));
+    // The layout is chosen now, from the active hunters, and kept for the whole maze: the Forge
+    // opens its five cooled pits when the Wyrm sends more than its 3 (core/maze.ts layoutForHunters()).
+    const played = playedMaze(currentMazeId(this.run), this.run.modifier);
+    this.maze = played.maze;
+    this.hunters = played.hunters;
     this.assets = assetsOf(this);
     // This maze's files first (usually already here: they were fetched during the last maze),
     // then the next maze's in the background.
-    this.assets.enterMaze(this.maze.id, nextMazeId(this.run));
-    if (this.assets.mazeArtSettled(this.maze.id)) {
+    this.assets.enterMaze(this.maze.id, this.maze.layout, this.nextMazeGuess());
+    if (this.assets.mazeArtSettled(this.maze.id, this.maze.layout)) {
       this.begin();
     } else {
       this.loadingText = addText(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 'Loading…', 'body', COLORS.dimText).setOrigin(0.5);
     }
   }
 
+  /**
+   * The next maze, for the prefetch, in the layout it would have if this maze's verdict changed
+   * nothing: right for most runs; when the verdict moves the Forge across 3 hunters, the ladder
+   * asks for the other layout and waits for it (it is the loading screen).
+   */
+  private nextMazeGuess(): { readonly mazeId: string; readonly layout: LayoutKind } | null {
+    const nextId = nextMazeId(this.run);
+    return nextId === null ? null : { mazeId: nextId, layout: playedMaze(nextId, this.run.modifier).maze.layout };
+  }
+
   override update(_time: number, delta: number): void {
     if (!this.started) {
-      if (!this.assets.mazeArtSettled(this.maze.id)) return;
+      if (!this.assets.mazeArtSettled(this.maze.id, this.maze.layout)) return;
       this.loadingText?.destroy();
       this.begin();
       return;
@@ -177,21 +200,21 @@ export class MazeScene extends Phaser.Scene {
     this.started = true;
     const maze = this.maze;
     const { environment, enemyType } = caveFor(maze);
-    const hunters = huntersFor(maze.baseEnemyCount, this.run.modifier);
     // Maze 6 brings the final trial's rules (Lava Rush or a challenge); mazes 1–5 have none.
     this.trial = finalTrial(this.run, challengeById);
-    this.sim = createMazeSim(maze, enemyType, currentMazeSeed(this.run), hunters, this.trial?.rules ?? null);
+    // The played layout's grid: its shortest path and par are the ones the clear is judged on.
+    this.sim = createMazeSim(maze, enemyType, currentMazeSeed(this.run), this.hunters, this.trial?.rules ?? null);
     this.lastSteps = 0;
     this.lastSecondsShown = secondsLeft(this.sim);
 
     const layout = layoutFor(maze.grid);
-    if (this.assets.mazeArtState(maze.id) === 'ready') {
-      this.litMaze = createLitMaze(this, maze.id, maze.grid, layout, this.darkMode());
+    if (this.assets.mazeArtState(maze.id, maze.layout) === 'ready') {
+      this.litMaze = createLitMaze(this, mazeArtId(maze.id, maze.layout), maze.grid, layout, this.darkMode());
     } else {
       // The fallback looks like an art bug, so say why (dev only: inside the check, so a
       // production build doesn't contain the message).
       if (import.meta.env.DEV) {
-        const files = this.assets.failedMazeFiles(maze.id);
+        const files = this.assets.failedMazeFiles(maze.id, maze.layout);
         console.warn(
           `[WyrmGaze dev] ${maze.id}: maze art failed to load ${MAZE_ART_TRIES} times in a row ` +
             `(last try: ${files.length > 0 ? files.join(', ') : 'no file named'}), ` +
@@ -225,6 +248,27 @@ export class MazeScene extends Phaser.Scene {
     this.setUpDebugKeys(layout.top + (maze.grid.height - 1) * TILE_SIZE + 4);
     showFrameTime(this, GAME_WIDTH - 4, layout.top + 4);
     this.listenToTheGame();
+    if (maze.layout === 'open') this.showOpenLayoutCue();
+  }
+
+  /**
+   * The open Forge: "The pits have cooled. New paths are open." in the middle of the play area for
+   * about 2 s (fade in, hold, fade out), over the actors. On the scene's clock, so a pause holds it.
+   */
+  private showOpenLayoutCue(): void {
+    const cue = addText(this, PLAY_AREA.x + PLAY_AREA.width / 2, PLAY_AREA.y + PLAY_AREA.height / 2, OPEN_LAYOUT_CUE, 'body', COLORS.highlight)
+      .setOrigin(0.5)
+      .setStroke('#1a0c08', 4)
+      .setDepth(TRIAL_OVERLAY_DEPTH)
+      .setAlpha(0);
+    this.tweens.add({
+      targets: cue,
+      alpha: 1,
+      duration: OPEN_LAYOUT_CUE_FADE_MS,
+      hold: OPEN_LAYOUT_CUE_HOLD_MS,
+      yoyo: true,
+      onComplete: () => cue.destroy(),
+    });
   }
 
   /** Lights Out's darkness settings for the lit maze; null for every other maze. */
@@ -414,7 +458,7 @@ export class MazeScene extends Phaser.Scene {
     const nextBase = nextId === null ? null : mazeById(nextId).baseEnemyCount;
     // sim.scoring: the maze's shortest and par, or Sealed Gate's through its runes.
     const { shortestPath, par } = this.sim.scoring;
-    const cleared = { mazeId: maze.id, name: maze.name, shortestPath, par, steps };
+    const cleared = { mazeId: maze.id, name: maze.name, shortestPath, par, steps, layout: maze.layout };
     const { run, verdict, modifierChange } = recordClear(this.run, cleared, nextBase);
 
     // Each dev line is built inside an `import.meta.env.DEV` check, so production builds

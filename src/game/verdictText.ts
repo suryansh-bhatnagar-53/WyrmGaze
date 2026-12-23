@@ -1,6 +1,6 @@
 /**
- * The words on the Verdict and Judgement screens. No Phaser here, so the
- * rules for what is said can be unit-tested.
+ * The words on the Verdict and Judgement screens (and the open Forge's cue). No Phaser here, so
+ * the rules for what is said can be unit-tested.
  */
 import type { Judgement, Verdict } from '../core/scoring';
 import type { FinalTrialMode } from '../core/runShape';
@@ -115,3 +115,10 @@ export function judgementLine(judgement: Judgement): string {
 export function coinLine(side: FinalTrialMode): string {
   return side === 'challenge' ? 'The eye sigil: a challenge.' : 'The flame sigil: Lava Rush.';
 }
+
+/**
+ * Shown for about 2 s as a maze's open layout appears (the Forge with more than 3 hunters: the Wyrm
+ * cooled its lava pits to let them in). Suryansh's wording, 2026-12-23. It is on the maze, not the
+ * Verdict screen, so the Verdict screen's 6 lines are untouched.
+ */
+export const OPEN_LAYOUT_CUE = 'The pits have cooled. New paths are open.';

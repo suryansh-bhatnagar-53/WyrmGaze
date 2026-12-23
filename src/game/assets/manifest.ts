@@ -13,7 +13,7 @@
  * game (Vite's future "native" config loader runs the config file as plain Node code).
  */
 import type { EnemyType } from '../../core/enemy';
-import type { Environment, MazeDef } from '../../core/maze';
+import type { Environment, LayoutKind, MazeDef } from '../../core/maze';
 
 /** A texture atlas: a PNG plus its frame list in Phaser's "JSON hash" format. */
 export interface AtlasFile {
@@ -133,8 +133,18 @@ export function mazeLayerKey(mazeId: string, layer: MazeLayer): string {
   return `maze-${mazeId}-${layer}`;
 }
 
-export function mazeImages(mazeId: string): ImageFile[] {
-  return MAZE_LAYERS.map((layer) => ({ key: mazeLayerKey(mazeId, layer), file: `assets/mazes/${mazeId}.${layer}.png` }));
+/** `artId`: a maze id, or mazeArtId()'s "<id>-open" for a maze's open layout. */
+export function mazeImages(artId: string): ImageFile[] {
+  return MAZE_LAYERS.map((layer) => ({ key: mazeLayerKey(artId, layer), file: `assets/mazes/${artId}.${layer}.png` }));
+}
+
+/**
+ * Whose art a layout is drawn with: the maze's own, or "<id>-open" for the layout with the
+ * extra-hunter openings (tools/art/render_open_layouts.py renders it: the same pits, props and
+ * torches, with the cooled pits as plain floor). Its files load, retry and ship like any maze's.
+ */
+export function mazeArtId(mazeId: string, layout: LayoutKind): string {
+  return layout === 'open' ? `${mazeId}-open` : mazeId;
 }
 
 /**
@@ -274,6 +284,8 @@ export interface MazeAssetInfo {
   readonly spriteKey: string;
   /** Water tiles play the water footsteps. */
   readonly hasWater: boolean;
+  /** It has extra-hunter openings, so its open layout's art ships too (only the Obsidian Forge). */
+  readonly hasOpenLayout: boolean;
 }
 
 /** Built from the maze file itself, so the game and the build compute it the same way. */
@@ -291,6 +303,7 @@ export function mazeAssetInfo(
     audioKey: environment.audioKey,
     spriteKey: enemyType.spriteKey,
     hasWater: def.grid.some((row) => row.includes('~')),
+    hasOpenLayout: (def.extraHunterOpenings?.length ?? 0) > 0,
   };
 }
 
@@ -331,6 +344,7 @@ export function shippedFiles(mazes: readonly MazeAssetInfo[], list: AudioList, d
   const sounds = [...commonSounds(list), ...ladderSounds(list)];
   for (const maze of mazes) {
     for (const image of mazeImages(maze.mazeId)) files.add(image.file);
+    if (maze.hasOpenLayout) for (const image of mazeImages(mazeArtId(maze.mazeId, 'open'))) files.add(image.file);
     sounds.push(caveMusic(list, maze.audioKey), caveAmbience(list, maze.audioKey), ...caveEffects(list, maze));
   }
   for (const sound of sounds) for (const file of sound.files) files.add(file);

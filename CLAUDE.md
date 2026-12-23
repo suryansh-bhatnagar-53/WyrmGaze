@@ -108,6 +108,9 @@ npm run build        production build in dist/ (debug keys stripped)
 npm run preview      serve dist/ locally
 
 .venv\Scripts\python tools/art/render_mazes.py     re-render public/assets/mazes/ (after any grid change)
+.venv\Scripts\python tools/art/render_open_layouts.py
+                                                   then the open layouts (the Forge's <id>-open layers): after
+                                                   render_mazes.py, whenever a maze with openings changes
 .venv\Scripts\python tools/art/render_mazes.py src/data/demos public/assets/demos
                                                    the same for the cards' demo mazes
 ```
@@ -157,7 +160,8 @@ public/assets/                the asset pack: GENERATED OUTPUT, never hand-edite
                               frames), hearts, lava; since v1.6 sprites/trial (+ emissive), sprites/coin (+ emissive),
                               hud/runes; since v1.7 sprites/hatchling (+ emissive: The Gaze's bow)
   mazes/                      <id>.albedo/.light/.emissive/.receive.png per maze, from tools/art/render_mazes.py
-                              (<id>.preview.png too: git-ignored, never shipped)
+                              (<id>.preview.png too: git-ignored, never shipped); obsidian-forge-open.* (the Forge's
+                              open layout) from tools/art/render_open_layouts.py
   demos/                      the same four layers for the cards' 15 × 7 demo mazes (240 × 112), from the same
                               script: render_mazes.py src/data/demos public/assets/demos (previews git-ignored)
   audio/                      audio.json + music, ambience, effects (.ogg + .mp3)
@@ -167,8 +171,8 @@ public/assets/                the asset pack: GENERATED OUTPUT, never hand-edite
   title/                      the title screen (pack v1.5: background loop video, poster, wordmark, eyes, title.json):
                               not used until Milestone 5, not shipped (a test checks)
 scripts/publicFiles.js        Node helpers for vite.config.ts and the tests: read public/ files, readMazeDefs(),
-                              readDemoDefs(), shipOnly() (the Vite plugin that copies only the listed files to
-                              dist/); .d.ts for TypeScript
+                              readDemoDefs(), inflateBytes() (for the tests' PNG reader), shipOnly() (the Vite
+                              plugin that copies only the listed files to dist/); .d.ts for TypeScript
 scripts/simRecording.js       reads and writes tests/core/noTrialRecording.json (how to re-record: its comment)
 src/
   main.ts                     Phaser game config + the scene list (list order = draw order)
@@ -185,11 +189,13 @@ src/
     run.ts                    RunState; planRunOrder(), startRun(), huntersFor(), recordClear() (the clamped
                               modifier), afterClear(), moodScore(), judgeRun(), trialFor(), withTrial(),
                               withChallenge() (the challenge card's dev keys)
-    maze.ts                   MazeDef, Environment, loadMaze() (format checks + shortest path + par),
+    maze.ts                   MazeDef, Environment, loadMaze() (format checks + shortest path + par), LayoutKind,
+                              loadOpenLayout() and layoutForHunters() (the Forge's extra-hunter openings),
                               validateMaze() (the design rules: "Validator", section 9), shortestRoutes() (every
                               shortest route, for the trial validator), findById(),
                               ruleTimeLimitSec() (the 2.4 rule, for a par computed at run time)
-    mazeShape.ts              measureShape() (loops, dead ends), TIER_BANDS, tierBandProblems()
+    mazeShape.ts              measureShape() (loops, dead ends), TIER_BANDS, tierBandProblems() (an open layout skips
+                              the loops and dead-ends part)
     mover.ts                  from / to / progress movement shared by hero and hunters; currentTile()
     player.ts                 the hero: MoveInput, one queued input, hold to repeat, turn buffering
     enemy.ts                  EnemyType, checkEnemyType() and the hunter state machine; recruitAround() (the shout),
@@ -232,10 +238,13 @@ src/
     sceneKeys.ts              every scene name as a constant
     content.ts                every maze in data/mazes/ (import.meta.glob); mazeById(), mazePool(), caveFor(),
                               allMazes(), allEnemyTypes(), allEnvironments(), mazeAssetInfoFor(), allChallenges(),
-                              challengeById(); the demo mazes in data/demos/: demoMazeById(), allDemoMazes()
+                              challengeById(); the demo mazes in data/demos/: demoMazeById(), allDemoMazes();
+                              the open layouts: mazeLayoutById(), allOpenLayouts(), playedMaze() (a maze as the
+                              run will play it: its active hunters and the layout they give)
     assets/manifest.ts        every asset path and key in one place: ATLASES, TRIAL_FRAMES and UNSEAL_FPS (Sealed
-                              Gate's sprites), bootFiles() (the first load), maze and demo layers, the ladder's
-                              files and sounds, SFX names, audio.json reader, shippedFiles() (what goes in dist/).
+                              Gate's sprites), bootFiles() (the first load), maze and demo layers, mazeArtId() (a
+                              layout's art: "<id>-open" for the open Forge), the ladder's files and sounds, SFX
+                              names, audio.json reader, shippedFiles() (what goes in dist/, both Forge layouts).
                               Type-only imports, because vite.config.ts and Node tests import it too (no Phaser)
     assets/mazeArtLedger.ts   each maze's art in tries: loading / ready / retry / failed, which files failed, the
                               10 s request time-out, 2 failed tries in a row = placeholder (no Phaser,
@@ -243,8 +252,8 @@ src/
     runSetup.ts               newRun(): the run seed (DEV ?seed=) and the maze order; DEV ?trial=:
                               devTrialFromUrl(), newRunAtFinalTrial()
     verdictText.ts            the Verdict / Judgement / coin words; verdictScreenLines() (the Verdict
-                              screen's lines, picked by how the clamp moved the hunters), nextCaveLine()
-                              (no Phaser, unit-tested)
+                              screen's lines, picked by how the clamp moved the hunters), nextCaveLine(),
+                              OPEN_LAYOUT_CUE (the open Forge's cue; no Phaser, unit-tested)
     runReport.ts              the end-screen table, steps vs par (no Phaser, unit-tested)
     ladderTimeline.ts         the ladder between mazes: readLadderSpec() (ladder.json) and the scene's whole
                               timeline as one pure function, ladderMoment() (no Phaser, unit-tested; section 10)
@@ -318,7 +327,8 @@ tests/core/                   Vitest unit tests for core/ (testMazes.ts: shared 
 tests/game/                   unit tests for pure game/ helpers (only files with no Phaser import);
                               content.test.ts runs the validators on every maze file and checks the content;
                               assets.test.ts checks the pack against the code (every file, frame and sound,
-                              the ladder's too), what ships and the first load; light.test.ts checks the
+                              the ladder's too), what ships and the first load, and the Forge's two layouts'
+                              art pixel by pixel (pngPixels.ts: a small PNG reader, not a test); light.test.ts checks the
                               lighting formula; mazeArtLedger.test.ts checks maze art loading, failure, retry
                               and the time-out; ladderTimeline.test.ts checks the ladder's timeline;
                               lavaRushTimeline.test.ts the Lava Rush beam, vents' glow, study line and countdown;
@@ -327,7 +337,9 @@ tests/game/                   unit tests for pure game/ helpers (only files with
                               coinTossTimeline.test.ts the two screens' timing; cardText.test.ts the approved
                               wordings and line length; cardDemos.test.ts runs every demo to its end and checks
                               it shows its rule with no catch
-tools/                        maze text -> JSON converter; art/ and audio/: the Python pipeline (from the pack)
+tools/                        maze text -> JSON converter; art/ and audio/: the Python pipeline (from the pack);
+                              art/render_open_layouts.py is the repo's own (not the pack's): it renders open layouts
+                              with render_mazes.py unchanged, fed the base grid's pits and prop tiles
 .venv/                        git-ignored: Python 3.12 for tools/ (section 3)
 private/                      git-ignored: never committed
 ```
@@ -381,7 +393,12 @@ id, name, difficulty: "easy" | "medium" | "hard" | "final",
 environmentId, timeLimitSec, baseEnemyCount,
 grid: string[]          // one string per row: '#' wall  '.' floor  'S' start  'X' exit  'V' lava vent  '~' water
 spawnSlots: { id, x, y }[]   // ordered; length = 2 × baseEnemyCount; the Wyrm's modifier takes the first N
+extraHunterOpenings?: { x, y }[]   // optional (2026-12-23; only obsidian-forge): '#' tiles, not on the border, that
+                                   // become floor when the active hunters are more than baseEnemyCount
 ```
+- **extraHunterOpenings** (approved by Suryansh, 2026-12-23): `loadMaze()` checks each is a whole-number
+  tile inside the border, a `#`, listed once. `loadOpenLayout()` gives the maze with them as floor
+  (the "open" layout: its own shortest path, par and distance maps; the file's time limit).
 - **Environment:** `id, name, palette, audioKey, enemyTypeId`
   (`palette` is `{ wall, floor, accent }` as `"#rrggbb"` strings: the placeholder colours, drawn
   only if the maze art fails to load. `audioKey` is the cave's key in `audio.json`: it picks
@@ -984,6 +1001,40 @@ its tier's band:
 The Antechamber is open on purpose: the trial (a challenge or Lava Rush) brings the difficulty, and
 an open maze keeps both fair.
 
+**The Forge's openings for extra hunters** (Suryansh, after a playtest, 2026-12-23). A player who has
+done well faced 6 hunters in the Obsidian Forge, its longest, most tree-like maze: close to
+impossible. So when the Forge's **active hunters are more than its baseEnemyCount (3)**, five of its
+lava-pit wall tiles become floor: (5, 4), (16, 9), (20, 11), (25, 6), (26, 2)
+(`extraHunterOpenings`, section 7). The story: the Wyrm cools the pits to let its extra hunters in,
+which opens paths for the hero too.
+- **When:** the layout is chosen as the Forge starts, from its active hunters (`layoutForHunters()`
+  in `core/maze.ts`; `playedMaze()` in `game/content.ts`), and doesn't change during the maze. With
+  1–3 hunters the base layout, with 4–6 the open one.
+- **Scoring:** shortest path and par come from the layout played (architecture rule 5). Both are 82
+  and 99 (the openings shorten no route to X); the time limit stays 95 s for both (the 2.4 rule on
+  par 99 gives 95 too). The maze result records the layout (`MazeResult.layout`), and the dev line
+  says `layout open` or `layout base` on the Forge.
+- **Shape (measured, `content.test.ts` pins it; Claude chat's numbers confirmed):** loops 3 → 8,
+  dead ends 13 → 11, the longest 22 → 12 (dead ends 12 6 4 4 2 2 2 2 2 2 1), no vent on a shortest
+  route.
+- **Validator:** the base layout must fit the hard band as before; the open layout must pass every
+  other rule (reachable, shortest ≥ 21 and in the band, verdicts walkable, timer fair at 6 hunters,
+  spawn slots, safe zone, vents) but not the band's loops and dead ends, since it is meant to be
+  easier (`tierBandProblems()` skips them for an open layout). Held to them it would fail two (8
+  loops; only one dead end of 12+).
+- **Art:** `<id>-open.*` layers from `tools/art/render_open_layouts.py` (the repo's own script;
+  section 10). Shipped and loaded like any maze's (`mazeArtId()`).
+- **Prefetch:** while maze 4 is played, the Forge's layout isn't known (it waits for maze 4's
+  verdict), so AssetScene prefetches the layout the Forge would get if that verdict changed nothing.
+  The ladder then asks for the real one and waits for it if the guess was wrong (it is the loading
+  screen). Checked in the browser on `?seed=4` with keys 2, 2, 2, 1: base prefetched, open fetched
+  by the ladder, the Forge lit.
+- **Cue:** as the open layout appears, "The pits have cooled. New paths are open." in the middle of
+  the play area for about 2 s (0.25 s in, 1.5 s held, 0.25 s out), over the actors (Suryansh chose
+  the maze over the Verdict screen, so its 6 lines are untouched).
+- **Dev keys on `?seed=4`:** key 1 on mazes 1–4 gives the Forge 6 hunters and the openings; key 2 on
+  mazes 1–4 gives it its own 3 hunters, no openings (`verdictText.test.ts` replays both).
+
 **Validator** (`validateMaze()` in `core/maze.ts`). `content.test.ts` runs it on every maze file,
 with its problems in the failure message, and `tests/core/maze.test.ts` breaks a small maze on
 purpose for **each** rule, to prove the rule really fires. A maze must:
@@ -1002,7 +1053,8 @@ purpose for **each** rule, to prove the rule really fires. A maze must:
   none in the safe zone or within 3 steps of X, every water spawn slot in a pool of at least 10
   water tiles, and **every route from S to X must cross water** (no dry way round the eels; the
   self-tests run every water rule for both kinds)
-- fit its **tier band** (above)
+- fit its **tier band** (above); a maze's open layout (the Forge's extra-hunter openings) is
+  validated too, against every rule but the band's loops and dead ends
 
 **The trial validator** (`finalTrialProblems()` in `core/trials/trialValidator.ts`; Milestone 4,
 Suryansh's D8). The final maze must be **winnable under Lava Rush and under each MVP challenge**,
@@ -1438,6 +1490,34 @@ Rules settled after the original brief, with the date they were decided:
     a vent); `noTrial.test.ts` puts row 11 back as recorded, like rows 3 and 4.
   - **First load measured** on the production build: 27 requests, 450 KB of compressed bodies,
     458 KB with headers, of the 600 KB budget (the JS 435 KB of it).
+- **2026-12-23, the Forge's openings for extra hunters** (Suryansh, from a playtest: a strong run
+  met 6 hunters in the Forge, close to impossible; built as section 9, "The Forge's openings"):
+  - **Data format change (asked for):** `MazeDef.extraHunterOpenings` (optional), filled in for
+    `obsidian-forge` only: (5, 4), (16, 9), (20, 11), (25, 6), (26, 2). More active hunters than the
+    base 3 open them, chosen as the Forge starts and fixed for the maze. Shortest and par from the
+    layout played (82 and 99 either way), time limit 95 s for both, the layout in `MazeResult` and
+    the dev line.
+  - **Validator:** the base layout keeps the hard band; the open one passes every other rule but
+    not the band's loops and dead ends. Claude chat's measurements confirmed and pinned: shortest 82,
+    par 99, loops 3 → 8, longest dead end 22 → 12, no vent on a route.
+  - **Asked and decided (Suryansh):**
+    - The baked light may differ within a cooled pit's glow (70 px) of an opening, not just
+      1 tile: each pit was a light, and a cooled one stops glowing. Albedo and emissive differ only on
+      the opened tiles, receive not at all (tested).
+    - The open layout's render is the repo's own script, `tools/art/render_open_layouts.py`, using
+      the pack's `render_mazes.py` unchanged (an edit there would be lost with the next pack).
+    - The cue shows in the Forge for about 2 s, not on the Verdict screen.
+  - **Small calls (open to change):**
+    - The next maze's prefetch guesses the Forge's layout from the modifier before maze 4's verdict;
+      the ladder fetches the real one and waits if the guess was wrong.
+    - The cue: in the play area's middle, highlight colour with a dark outline, 0.25 s in, 1.5 s held,
+      0.25 s out; no sound.
+    - The art id for a layout is `<id>-open`, so its files load, retry and ship like a maze's.
+    - The render script refuses an opening that isn't a lava pit in the base art.
+    - The tests read PNG pixels with a small reader of their own (`tests/game/pngPixels.ts`, Node's
+      zlib through `scripts/publicFiles.js`), not a library.
+  - **First load measured** on the production build: 27 requests, 450 KB of compressed bodies,
+    458 KB with headers (unchanged: maze art loads after "Press any key").
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -1459,6 +1539,20 @@ from the grid, and `assets.test.ts` checks that each maze has its four layers at
 demo maze at 240×112), but it can't tell whether they still match the grid. The render is
 deterministic. Preview PNGs are git-ignored and never shipped. The cards' demo mazes are rendered
 the same way, into `public/assets/demos/` (section 3).
+
+**The Forge's open layout** (`<id>-open.*`, 2026-12-23) comes from `tools/art/render_open_layouts.py`,
+the repo's own script, run after `render_mazes.py`. It is not in the pack, because the pack would
+overwrite an edit to `render_mazes.py`; it uses that script unchanged. `render_mazes.py` picks the
+Forge's lava pits, and the floor tiles its props go on, at random from the grid it is given, so
+rendering the open grid as it is would move every pit and prop. The open render gets the base grid's
+answers instead: its pits minus the five openings (a cooled pit is plain floor) and its free-tile
+list. Pits aren't walls to the painter, so the faces and shadows round them don't change. Measured,
+and checked by `assets.test.ts` on the shipped files (with a small PNG reader, `pngPixels.ts`):
+albedo and emissive differ only on the opened tiles (within 1 tile), receive not at all, and the
+baked light only within a pit's glow (70 px) of an opening, because a cooled pit stops glowing
+(Suryansh's choice; the spec first said within 1 tile for every layer). The script refuses an
+opening that isn't a pit in the base art: opening a plain wall would change the wall faces and
+move every torch and prop.
 
 - The in-game hero is the 16×16 sprite; the 16×24 hero exists only in the intro video. Every
   sprite faces right; `flipX` for left.
@@ -1613,7 +1707,7 @@ other 9 challenges and the other 5 enemy abilities.
 | 1 | **Vertical slice:** one maze + loader, BFS shortest path and par with tests, movement with one queued input, one enemy type (wander, detect, shout, chase with ramp and cap, search, safe zone), timer, lava flood fill that kills everyone, hearts + respawn invulnerability, HUD with tracking eyes, placeholder boxes and beeps. **Gate:** playtest "is running and escaping fun?" | Done (2026-12-19); gate passed 2026-12-21, tag `v0.1-slice` |
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
 | 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | Done (2026-12-22): 3A `ba6414e`, 3B `355d7b9`, then the maze-art fix `c822915` and the amphibious eel `c41876b`; tag `v0.3-content` |
-| 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Built (2026-12-23), all 13 steps; waiting for Suryansh's hand test. Checkpoints `5984fd0` (steps 1–3), `99c495d` (steps 4–8), steps 9–13 `e375d98`, then asset pack v1.6 (real art and sounds) `b97d8f1`, then The Gaze's reverence and Lava Rush's study time (from the playtest) `c4dc431`, then asset pack v1.7 and Lava Rush on every route |
+| 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Built (2026-12-23), all 13 steps; waiting for Suryansh's hand test. Checkpoints `5984fd0` (steps 1–3), `99c495d` (steps 4–8), steps 9–13 `e375d98`, then asset pack v1.6 (real art and sounds) `b97d8f1`, then The Gaze's reverence and Lava Rush's study time (from the playtest) `c4dc431`, then asset pack v1.7 and Lava Rush on every route `b41763c`, then the Forge's openings for extra hunters |
 | 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | Not started |
 
 **Notes for Milestone 5:**

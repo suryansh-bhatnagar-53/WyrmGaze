@@ -12,8 +12,17 @@ import enemies from '../data/enemies.json';
 import environments from '../data/environments.json';
 import { checkChallengeDef, type ChallengeDef } from '../core/challenge';
 import { checkEnemyType, type EnemyType } from '../core/enemy';
-import { findById, loadMaze, type Environment, type Maze, type MazeDef } from '../core/maze';
-import type { PoolMaze } from '../core/run';
+import {
+  findById,
+  layoutForHunters,
+  loadMaze,
+  loadOpenLayout,
+  type Environment,
+  type LayoutKind,
+  type Maze,
+  type MazeDef,
+} from '../core/maze';
+import { huntersFor, type PoolMaze } from '../core/run';
 import type { ChallengeId } from '../core/runShape';
 import { mazeAssetInfo, type MazeAssetInfo } from './assets/manifest';
 
@@ -21,7 +30,15 @@ const mazeFiles = import.meta.glob<MazeDef>('../data/mazes/*.json', { eager: tru
 const MAZE_DEFS: readonly MazeDef[] = Object.values(mazeFiles);
 
 /** Every maze, loaded and checked once. Sorted by id, so the pool's order never depends on the file system. */
-const MAZES: readonly Maze[] = MAZE_DEFS.map(loadMaze).sort((a, b) => a.id.localeCompare(b.id));
+const MAZES: readonly Maze[] = MAZE_DEFS.map((def) => loadMaze(def)).sort((a, b) => a.id.localeCompare(b.id));
+
+/** The open layout of each maze that has extra-hunter openings (only the Obsidian Forge), by id. */
+const OPEN_LAYOUTS: ReadonlyMap<string, Maze> = new Map(
+  MAZE_DEFS.flatMap((def) => {
+    const open = loadOpenLayout(def);
+    return open ? [[def.id, open] as const] : [];
+  }),
+);
 
 /**
  * The cards' demo mazes (15 × 7, game/cardDemos.ts). A folder of their own (D1): the run pool and
@@ -29,7 +46,7 @@ const MAZES: readonly Maze[] = MAZE_DEFS.map(loadMaze).sort((a, b) => a.id.local
  */
 const demoFiles = import.meta.glob<MazeDef>('../data/demos/*.json', { eager: true, import: 'default' });
 const DEMO_MAZES: readonly Maze[] = Object.values(demoFiles)
-  .map(loadMaze)
+  .map((def) => loadMaze(def))
   .sort((a, b) => a.id.localeCompare(b.id));
 
 /** Every enemy type, checked once (movesOn must be 'land', 'water' or 'amphibious'). */
@@ -53,6 +70,30 @@ export function mazeById(id: string): Maze {
 /** Every maze, sorted by id (the content tests check them all). */
 export function allMazes(): readonly Maze[] {
   return MAZES;
+}
+
+/** A maze in one of its layouts. Throws for 'open' on a maze without openings. */
+export function mazeLayoutById(id: string, layout: LayoutKind): Maze {
+  if (layout === 'base') return mazeById(id);
+  const open = OPEN_LAYOUTS.get(id);
+  if (!open) throw new Error(`Maze '${id}' has no open layout`);
+  return open;
+}
+
+/** Every open layout (the content tests run the validator on them too). */
+export function allOpenLayouts(): readonly Maze[] {
+  return [...OPEN_LAYOUTS.values()];
+}
+
+/**
+ * A maze as the run will play it: its active hunters (base + the Wyrm's modifier), and the layout
+ * they give (core/maze.ts layoutForHunters(): the Forge opens with more than 3). MazeScene plays
+ * it; the ladder and the intro fetch its art.
+ */
+export function playedMaze(id: string, modifier: number): { readonly maze: Maze; readonly hunters: number } {
+  const base = mazeById(id);
+  const hunters = huntersFor(base.baseEnemyCount, modifier);
+  return { maze: mazeLayoutById(id, layoutForHunters(base, hunters)), hunters };
 }
 
 export function demoMazeById(id: string): Maze {

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { currentMazeId, type RunState } from '../../core/run';
+import { playedMaze } from '../content';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../display';
 import { createHeldCheck } from '../input/actions';
 import { newRun } from '../runSetup';
@@ -38,7 +39,8 @@ export class IntroScene extends Phaser.Scene {
     // Every new game is a new run: new seed, new maze order, new coin. It is made now, not at
     // the end, so maze 1's art and music download while the intro plays.
     this.run = newRun();
-    assetsOf(this).prefetchMaze(currentMazeId(this.run));
+    const firstMazeId = currentMazeId(this.run);
+    assetsOf(this).prefetchMaze(firstMazeId, playedMaze(firstMazeId, this.run.modifier).maze.layout);
 
     const centerX = GAME_WIDTH / 2;
     addText(this, centerX, GAME_HEIGHT / 2 - 10, 'INTRO VIDEO', 'title', COLORS.crimsonText).setOrigin(0.5);

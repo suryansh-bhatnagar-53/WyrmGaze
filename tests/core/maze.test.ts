@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Terrain } from '../../src/core/grid';
-import { loadMaze, minimumFairTimeSec, validateMaze, type MazeDef } from '../../src/core/maze';
+import { layoutForHunters, loadMaze, loadOpenLayout, minimumFairTimeSec, validateMaze, type MazeDef } from '../../src/core/maze';
 import { parFor } from '../../src/core/scoring';
 import { MIN_SHORTEST_PATH } from '../../src/core/tuning';
 
@@ -120,6 +120,54 @@ describe('loadMaze', () => {
 
   it('names the maze in its error messages', () => {
     expect(() => loadMaze(sampleDef({ id: 'broken-cave', difficulty: '?' }))).toThrow(/Maze 'broken-cave'/);
+  });
+});
+
+describe('extra-hunter openings (the open layout)', () => {
+  // A detour round a wall: S → X takes 6 steps; opening the wall at (3, 1) makes it 4.
+  const DETOUR = ['#######', '#S.#.X#', '#.....#', '#######'];
+  const DETOUR_SLOTS = [
+    { id: 'a', x: 2, y: 2 },
+    { id: 'b', x: 4, y: 2 },
+  ];
+  const detour = (openings: MazeDef['extraHunterOpenings']): MazeDef =>
+    sampleDef({ grid: DETOUR, spawnSlots: DETOUR_SLOTS, extraHunterOpenings: openings });
+
+  it('works out shortest path and par on the grid actually played', () => {
+    const def = detour([{ x: 3, y: 1 }]);
+    const base = loadMaze(def);
+    const open = loadOpenLayout(def);
+    expect([base.layout, base.shortestPath, base.par]).toEqual(['base', 6, 8]);
+    expect([open?.layout, open?.shortestPath, open?.par]).toEqual(['open', 4, 5]);
+    expect(base.openings).toEqual([{ x: 3, y: 1 }]);
+    expect(open?.openings).toEqual([{ x: 3, y: 1 }]);
+    // Only the opening changes; the time limit stays the file's.
+    expect(open?.grid.tiles.filter((tile, i) => tile !== base.grid.tiles[i])).toEqual(['floor']);
+    expect(open?.timeLimitSec).toBe(base.timeLimitSec);
+  });
+
+  it('has no open layout for a maze without openings, which is always played as written', () => {
+    expect(loadOpenLayout(sampleDef())).toBeNull();
+    expect(loadOpenLayout(detour([]))).toBeNull();
+    expect(loadMaze(sampleDef()).openings).toEqual([]);
+    expect(layoutForHunters(loadMaze(sampleDef()), 99)).toBe('base');
+  });
+
+  it('opens only with more hunters than the base count', () => {
+    const maze = loadMaze(detour([{ x: 3, y: 1 }]));
+    expect(maze.baseEnemyCount).toBe(1);
+    expect(layoutForHunters(maze, 1)).toBe('base');
+    expect(layoutForHunters(maze, 2)).toBe('open');
+  });
+
+  it.each([
+    ['a floor tile', [{ x: 2, y: 1 }], /opening \(2, 1\) must be a wall tile/],
+    ['a border tile', [{ x: 0, y: 1 }], /opening \(0, 1\) must be inside the border/],
+    ['a tile outside the grid', [{ x: 9, y: 9 }], /opening \(9, 9\) must be inside the border/],
+    ['the same tile twice', [{ x: 3, y: 1 }, { x: 3, y: 1 }], /opening \(3, 1\) is listed twice/],
+    ['half a tile', [{ x: 2.5, y: 1 }], /opening \(2.5, 1\) must be whole numbers/],
+  ])('rejects an opening on %s', (_label, openings, message) => {
+    expect(() => loadMaze(detour(openings))).toThrow(message);
   });
 });
 

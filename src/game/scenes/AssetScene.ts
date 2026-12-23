@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import type { LayoutKind } from '../../core/maze';
 import {
   AUDIO_LIST_KEY,
   LADDER_ATLASES,
@@ -12,6 +13,7 @@ import {
   demoImages,
   ladderSounds,
   landSurface,
+  mazeArtId,
   mazeImages,
   musicKey,
   readAudioList,
@@ -143,12 +145,13 @@ export class AssetScene extends Phaser.Scene {
   }
 
   /**
-   * Starts downloading a maze's art and sounds: only what isn't loaded or on its way already, so a
-   * maze that failed before is tried again.
+   * Starts downloading a maze's art (for `layout`: the Forge has two, manifest mazeArtId()) and
+   * sounds: only what isn't loaded or on its way already, so a maze that failed before is tried again.
    */
-  prefetchMaze(mazeId: string): void {
+  prefetchMaze(mazeId: string, layout: LayoutKind = 'base'): void {
     const isLoaded = (key: string): boolean => this.textures.exists(key);
-    for (const image of this.mazeArt.layersToLoad(mazeId, mazeImages(mazeId), isLoaded)) {
+    const artId = mazeArtId(mazeId, layout);
+    for (const image of this.mazeArt.layersToLoad(artId, mazeImages(artId), isLoaded)) {
       // One request with a time-out, and none of Phaser's own retries: the ledger counts tries.
       this.load.image(image.key, image.file, MAZE_LAYER_XHR);
     }
@@ -163,36 +166,37 @@ export class AssetScene extends Phaser.Scene {
 
   /**
    * A maze starts: its files first, then the next maze's (so they don't share the bandwidth),
-   * and every other cave's music and ambience is released.
+   * and every other cave's music and ambience is released. `next.layout` is a guess when the next
+   * maze is the Forge (its layout waits for this maze's verdict); the ladder asks for the real one.
    */
-  enterMaze(mazeId: string, nextMazeId: string | null): void {
-    this.prefetchMaze(mazeId);
-    if (nextMazeId !== null) {
-      if (this.load.isLoading()) this.load.once(Phaser.Loader.Events.COMPLETE, () => this.prefetchMaze(nextMazeId));
-      else this.prefetchMaze(nextMazeId);
+  enterMaze(mazeId: string, layout: LayoutKind, next: { readonly mazeId: string; readonly layout: LayoutKind } | null): void {
+    this.prefetchMaze(mazeId, layout);
+    if (next !== null) {
+      if (this.load.isLoading()) this.load.once(Phaser.Loader.Events.COMPLETE, () => this.prefetchMaze(next.mazeId, next.layout));
+      else this.prefetchMaze(next.mazeId, next.layout);
     }
-    this.releaseCaveAudio([mazeId, nextMazeId]);
+    this.releaseCaveAudio([mazeId, next?.mazeId ?? null]);
   }
 
   /** Never prefetched counts as loading: call prefetchMaze() or enterMaze() first. */
-  mazeArtState(mazeId: string): MazeArtState {
-    return this.mazeArt.state(mazeId);
+  mazeArtState(mazeId: string, layout: LayoutKind = 'base'): MazeArtState {
+    return this.mazeArt.state(mazeArtId(mazeId, layout));
   }
 
   /**
-   * Can a maze start? Yes once its art is ready, or has failed twice in a row (then it is drawn with
-   * placeholder blocks). After one failed try it asks for the art again, so call this every frame
-   * while waiting (MazeScene, LadderScene).
+   * Can a maze start (in this layout)? Yes once its art is ready, or has failed twice in a row (then
+   * it is drawn with placeholder blocks). After one failed try it asks for the art again, so call
+   * this every frame while waiting (MazeScene, LadderScene).
    */
-  mazeArtSettled(mazeId: string): boolean {
-    const art = this.mazeArt.state(mazeId);
-    if (art === 'retry') this.prefetchMaze(mazeId);
+  mazeArtSettled(mazeId: string, layout: LayoutKind = 'base'): boolean {
+    const art = this.mazeArt.state(mazeArtId(mazeId, layout));
+    if (art === 'retry') this.prefetchMaze(mazeId, layout);
     return art === 'ready' || art === 'failed';
   }
 
   /** The files that failed in a maze's latest try, for the dev warning (empty unless failed). */
-  failedMazeFiles(mazeId: string): readonly string[] {
-    return this.mazeArt.failedFiles(mazeId);
+  failedMazeFiles(mazeId: string, layout: LayoutKind = 'base'): readonly string[] {
+    return this.mazeArt.failedFiles(mazeArtId(mazeId, layout));
   }
 
   /** A cave's footstep surfaces (audio.json "footsteps"), or null when the game has no audio. */

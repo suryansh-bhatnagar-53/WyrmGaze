@@ -7,6 +7,9 @@ export function publicFileExists(path: string): boolean;
 /** The bytes of public/<path>. */
 export function readPublicBytes(path: string): Uint8Array;
 
+/** zlib-inflates bytes (a PNG's pixel data, for the art tests' PNG reader). */
+export function inflateBytes(bytes: Uint8Array): Uint8Array;
+
 /** public/<path>, parsed as JSON. Check its shape before trusting it. */
 export function readPublicJson(path: string): unknown;
 

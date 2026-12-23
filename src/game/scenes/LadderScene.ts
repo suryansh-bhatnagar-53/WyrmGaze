@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
+import type { LayoutKind } from '../../core/maze';
 import { currentMazeId, mazeNumber, type RunState } from '../../core/run';
 import { MAZES_PER_RUN } from '../../core/runShape';
 import { LADDER_ATLASES, LADDER_IMAGES, LADDER_SFX, LADDER_SPEC } from '../assets/manifest';
 import { enableMuteKey } from '../audio/mute';
 import { SFX_VOLUME, playSfx, startLoop, type GameSound } from '../audio/sfx';
-import { mazeById } from '../content';
+import { mazeById, playedMaze } from '../content';
 import { GAME_HEIGHT, GAME_WIDTH } from '../display';
 import { onAction } from '../input/actions';
 import { ladderMoment, ladderTiming, readLadderSpec, type LadderMoment, type LadderSpec, type LadderTiming } from '../ladderTimeline';
@@ -45,6 +46,8 @@ export class LadderScene extends Phaser.Scene {
   // Set in create(), before update() runs.
   private run!: RunState;
   private mazeId!: string;
+  /** Which of the maze's layouts it will be played in (the Forge has two). */
+  private layout: LayoutKind = 'base';
   private assets!: AssetScene;
   private spec!: LadderSpec;
   private timing!: LadderTiming;
@@ -82,8 +85,10 @@ export class LadderScene extends Phaser.Scene {
   create(): void {
     this.assets = assetsOf(this);
     this.mazeId = currentMazeId(this.run);
+    // The layout the maze will be played in: now the last maze's verdict is in, the Forge's is known.
+    this.layout = playedMaze(this.mazeId, this.run.modifier).maze.layout;
     // Usually loaded, or on its way, since the last maze; asking again costs nothing.
-    this.assets.prefetchMaze(this.mazeId);
+    this.assets.prefetchMaze(this.mazeId, this.layout);
 
     const spec = this.readSpec();
     if (!spec || !this.assets.ladderLoaded()) {
@@ -114,7 +119,7 @@ export class LadderScene extends Phaser.Scene {
   override update(_time: number, delta: number): void {
     if (this.leaving) return;
     this.elapsedMs += delta;
-    if (this.readyAtMs === null && this.assets.mazeArtSettled(this.mazeId)) this.readyAtMs = this.elapsedMs;
+    if (this.readyAtMs === null && this.assets.mazeArtSettled(this.mazeId, this.layout)) this.readyAtMs = this.elapsedMs;
 
     const moment = ladderMoment(this.timing, this.elapsedMs, this.readyAtMs, this.skippedAtMs);
     this.draw(moment);

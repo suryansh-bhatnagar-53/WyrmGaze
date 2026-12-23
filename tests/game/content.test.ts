@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { distanceAt } from '../../src/core/bfs';
 import { checkChallengeDef } from '../../src/core/challenge';
-import { minimumFairTimeSec, validateMaze, type MazeDef } from '../../src/core/maze';
+import { tileAt, type Point } from '../../src/core/grid';
+import { layoutForHunters, minimumFairTimeSec, validateMaze, type MazeDef } from '../../src/core/maze';
+import { measureShape, tierBandProblems } from '../../src/core/mazeShape';
 import { createRandom } from '../../src/core/random';
 import { planRunOrder, startRun } from '../../src/core/run';
 import { MVP_CHALLENGES } from '../../src/core/runShape';
@@ -11,10 +14,13 @@ import {
   allEnemyTypes,
   allEnvironments,
   allMazes,
+  allOpenLayouts,
   caveFor,
   challengeById,
   mazeById,
+  mazeLayoutById,
   mazePool,
+  playedMaze,
 } from '../../src/game/content';
 
 // The real content: every maze, cave and enemy type in src/data/.
@@ -35,6 +41,72 @@ describe.each(allMazes().map((maze) => [maze.name, maze] as const))('%s', (_name
   it.runIf(maze.difficulty === 'final')('is winnable under Lava Rush and every challenge (trial validator)', () => {
     const problems = finalTrialProblems(maze, caveFor(maze).enemyType, challengeById);
     expect(problems, `${maze.id}:\n  ${problems.join('\n  ')}`).toEqual([]);
+  });
+});
+
+describe("the Obsidian Forge's open layout (Suryansh, 2026-12-23: five cooled lava pits when the Wyrm sends more than 3 hunters)", () => {
+  const base = mazeById('obsidian-forge');
+  const open = mazeLayoutById('obsidian-forge', 'open');
+
+  it('is the only open layout, and opens exactly the five pits', () => {
+    expect(allOpenLayouts().map((maze) => maze.id)).toEqual(['obsidian-forge']);
+    expect(open.layout).toBe('open');
+    expect(base.layout).toBe('base');
+    expect(open.openings).toEqual([
+      { x: 5, y: 4 },
+      { x: 16, y: 9 },
+      { x: 20, y: 11 },
+      { x: 25, y: 6 },
+      { x: 26, y: 2 },
+    ]);
+    // Walls in the base layout, floor in the open one; every other tile the same.
+    for (const point of open.openings) {
+      expect(tileAt(base.grid, point), `(${point.x}, ${point.y})`).toBe('wall');
+      expect(tileAt(open.grid, point), `(${point.x}, ${point.y})`).toBe('floor');
+    }
+    const changed = open.grid.tiles.filter((tile, index) => tile !== base.grid.tiles[index]);
+    expect(changed).toHaveLength(5);
+  });
+
+  it('passes every validator rule but the loops and dead-ends band (it is meant to be easier)', () => {
+    const problems = validateMaze(open, caveFor(open).enemyType.movesOn);
+    expect(problems, `obsidian-forge (open):\n  ${problems.join('\n  ')}`).toEqual([]);
+    // Held to the band, it would break it: that's why the band's shape rules are left out.
+    expect(tierBandProblems({ ...open, layout: 'base' }, measureShape(open))).toEqual([
+      'loop count is 8; the hard band is 2–4',
+      '1 dead ends are 12+ long; the hard band needs 2',
+    ]);
+  });
+
+  it("matches Claude chat's measurements: shortest 82 (par 99), loops 3 → 8, longest dead end 22 → 12, no vent on a route", () => {
+    expect([base.shortestPath, base.par, open.shortestPath, open.par]).toEqual([82, 99, 82, 99]);
+    const [baseShape, openShape] = [measureShape(base), measureShape(open)];
+    expect([baseShape.loops, openShape.loops]).toEqual([3, 8]);
+    expect([baseShape.deadEnds[0], openShape.deadEnds[0]]).toEqual([22, 12]);
+    // Measured here too: 11 dead ends (13 in the base layout), the long 22 and one 12 gone.
+    expect(baseShape.deadEnds).toEqual([22, 12, 6, 6, 4, 4, 4, 4, 2, 2, 2, 2, 2]);
+    expect(openShape.deadEnds).toEqual([12, 6, 4, 4, 2, 2, 2, 2, 2, 2, 1]);
+    const onARoute = (point: Point): boolean =>
+      distanceAt(open.grid, open.distanceFromStart, point) + distanceAt(open.grid, open.distanceFromExit, point) === open.shortestPath;
+    expect(open.vents.filter(onARoute)).toEqual([]);
+  });
+
+  it('keeps the 95 s time limit, which the 2.4 rule gives its own par too', () => {
+    expect(open.timeLimitSec).toBe(95);
+    const fair = minimumFairTimeSec(open.par, 2 * open.baseEnemyCount);
+    expect(Math.ceil((fair * TIME_LIMIT_SLACK) / 5) * 5).toBe(95);
+  });
+
+  it('is played with 4–6 hunters; the base layout with 1–3 (as the Forge starts, from its active hunters)', () => {
+    for (const hunters of [1, 2, 3]) expect(layoutForHunters(base, hunters)).toBe('base');
+    for (const hunters of [4, 5, 6]) expect(layoutForHunters(base, hunters)).toBe('open');
+    expect(playedMaze('obsidian-forge', 3)).toEqual({ maze: open, hunters: 6 });
+    expect(playedMaze('obsidian-forge', 1).maze).toBe(open);
+    expect(playedMaze('obsidian-forge', 0)).toEqual({ maze: base, hunters: 3 });
+    // Every other maze has one layout, whatever the Wyrm sends.
+    for (const maze of allMazes().filter((candidate) => candidate.id !== 'obsidian-forge')) {
+      expect(playedMaze(maze.id, maze.baseEnemyCount).maze).toBe(maze);
+    }
   });
 });
 

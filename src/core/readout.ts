@@ -43,8 +43,10 @@ export function mazeReadout(sim: MazeSim, run: RunState): string {
   const lavaAt = sim.lavaStartTick === null ? '--:--' : formatClock(sim.lavaStartTick / TICKS_PER_SECOND);
   const lava = `lava at ${lavaAt} · closest ${sim.closestLava ?? '--'} tiles`;
   const trial = run.trial ? `  trial: ${trialName(run.trial, run.challenge)}` : '';
+  // Only a maze with extra-hunter openings (the Forge) has two layouts to tell apart.
+  const layout = sim.maze.openings.length > 0 ? `  layout ${sim.maze.layout}` : '';
   // sim.scoring: Sealed Gate's shortest and par run through its runes.
-  return `seed ${run.seed}  maze ${mazeNumber(run)}/${MAZES_PER_RUN}  shortest ${sim.scoring.shortestPath}  par ${sim.scoring.par}  ${lava}${trial}`;
+  return `seed ${run.seed}  maze ${mazeNumber(run)}/${MAZES_PER_RUN}${layout}  shortest ${sim.scoring.shortestPath}  par ${sim.scoring.par}  ${lava}${trial}`;
 }
 
 /**

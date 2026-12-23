@@ -8,7 +8,7 @@
  * hunters, the coin), so the run seed alone fixes the whole run.
  */
 import { clamp } from './math';
-import type { Difficulty } from './maze';
+import type { Difficulty, LayoutKind } from './maze';
 import { nextInt, pickOne, shuffled, type Random } from './random';
 import {
   FINAL_TRIAL_MAZE_NUMBER,
@@ -35,6 +35,11 @@ export interface MazeResult {
   readonly steps: number;
   /** null for the final trial: there is no next maze to judge it for. */
   readonly verdict: Verdict | null;
+  /**
+   * Which layout was played: 'open' when the Forge's openings were floor (core/maze.ts,
+   * layoutForHunters()). recordClear() always sets it, 'base' when it isn't given.
+   */
+  readonly layout?: LayoutKind;
 }
 
 /** The facts about a just-cleared maze that recordClear() needs. */
@@ -145,7 +150,7 @@ export function recordClear(run: RunState, cleared: ClearedMaze, nextBase: numbe
   if (run.results.length >= MAZES_PER_RUN) throw new RangeError('the run is already over');
   const verdict = nextBase === null ? null : verdictFor(cleared.steps, cleared.shortestPath);
   const modifier = nextBase === null || verdict === null ? run.modifier : clamp(run.modifier + verdict, 1 - nextBase, nextBase);
-  const next: RunState = { ...run, results: [...run.results, { ...cleared, verdict }], modifier };
+  const next: RunState = { ...run, results: [...run.results, { ...cleared, layout: cleared.layout ?? 'base', verdict }], modifier };
   return { run: next, verdict, modifierChange: modifier - run.modifier };
 }
 

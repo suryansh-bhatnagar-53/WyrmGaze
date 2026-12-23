@@ -25,16 +25,19 @@ import {
   commonSounds,
   demoImages,
   ladderSounds,
+  mazeArtId,
   mazeAssetInfo,
   mazeImages,
   readAudioList,
   shippedFiles,
   type AtlasFile,
+  type MazeLayer,
 } from '../../src/game/assets/manifest';
 import { BLINK_AT_MS, BLINK_MS, LAND_AT_MS, coinPose, eyesBlinkFrame } from '../../src/game/coinTossTimeline';
-import { allDemoMazes, allEnemyTypes, allEnvironments, allMazes } from '../../src/game/content';
+import { allDemoMazes, allEnemyTypes, allEnvironments, allMazes, allOpenLayouts, mazeLayoutById } from '../../src/game/content';
 import { gazeEyeFrame, type BowFrame } from '../../src/game/gazeTimeline';
 import { readLadderSpec } from '../../src/game/ladderTimeline';
+import { decodePng, differingPixels, type PngPixels } from './pngPixels';
 
 const audioList = readAudioList(readPublicJson(AUDIO_LIST_FILE));
 const mazeInfo = (readMazeDefs() as MazeDef[]).map((def) => mazeAssetInfo(def, allEnvironments(), allEnemyTypes()));
@@ -160,6 +163,63 @@ describe('maze art (tools/art/render_mazes.py; re-run it when a grid changes)', 
   it.each(allDemoMazes().map((maze) => maze.id))('the card demo %s has four layers at 240 × 112', (demoId) => {
     for (const image of demoImages(demoId)) {
       expect(pngSize(readPublicBytes(image.file)), image.file).toEqual({ width: DEMO_ART_WIDTH, height: DEMO_ART_HEIGHT });
+    }
+  });
+
+  it.each(allOpenLayouts().map((maze) => maze.id))("%s's open layout has its own four layers at 464 × 240, which ship", (mazeId) => {
+    const art = mazeArtId(mazeId, 'open');
+    expect(art).toBe(`${mazeId}-open`);
+    for (const image of mazeImages(art)) {
+      expect(pngSize(readPublicBytes(image.file)), image.file).toEqual({ width: MAZE_ART_WIDTH, height: MAZE_ART_HEIGHT });
+      expect(shipped).toContain(image.file);
+    }
+  });
+});
+
+describe("the Forge's open layout art (tools/art/render_open_layouts.py; re-run it after render_mazes.py)", () => {
+  // Both renders share the base grid's pits (minus the openings) and props, so they differ only
+  // round the five cooled pits: the light layer as far as a pit's glow reached (70 px, Suryansh's
+  // choice: a cooled pit stops glowing), every other layer within one tile.
+  const openings = mazeLayoutById('obsidian-forge', 'open').openings;
+  const layer = (art: string, name: MazeLayer): PngPixels =>
+    decodePng(readPublicBytes(mazeImages(art).find((image) => image.file.endsWith(`.${name}.png`))?.file ?? ''));
+  const changes = (name: MazeLayer): { x: number; y: number }[] =>
+    differingPixels(layer('obsidian-forge', name), layer(mazeArtId('obsidian-forge', 'open'), name));
+  const tilesFromAnOpening = ({ x, y }: { x: number; y: number }): number =>
+    Math.min(...openings.map((o) => Math.max(Math.abs(Math.floor(x / 16) - o.x), Math.abs(Math.floor(y / 16) - o.y))));
+  const pixelsFromAnOpening = ({ x, y }: { x: number; y: number }): number =>
+    Math.min(...openings.map((o) => Math.hypot(x - (o.x * 16 + 8), y - (o.y * 16 + 8))));
+
+  it('differs in albedo and emissive only within 1 tile of an opening, and not at all in receive', () => {
+    for (const name of ['albedo', 'emissive'] as const) {
+      const changed = changes(name);
+      expect(changed.length, name).toBeGreaterThan(0);
+      expect(Math.max(...changed.map(tilesFromAnOpening)), name).toBeLessThanOrEqual(1);
+    }
+    expect(changes('receive')).toEqual([]);
+  });
+
+  it("differs in baked light only within a cooled pit's glow (70 px) of an opening", () => {
+    const changed = changes('light');
+    expect(changed.length).toBeGreaterThan(0);
+    expect(Math.max(...changed.map(pixelsFromAnOpening))).toBeLessThanOrEqual(71);
+  });
+
+  it('draws the opened tiles as plain floor: the base layout shows them as glowing lava, the open one with no glow', () => {
+    const [baseGlow, openGlow] = [layer('obsidian-forge', 'emissive'), layer(mazeArtId('obsidian-forge', 'open'), 'emissive')];
+    const glowIn = (image: PngPixels, tile: { x: number; y: number }): number => {
+      let lit = 0;
+      for (let y = tile.y * 16; y < tile.y * 16 + 16; y++) {
+        for (let x = tile.x * 16; x < tile.x * 16 + 16; x++) {
+          const at = (y * image.width + x) * image.channels;
+          if ((image.data[at] ?? 0) + (image.data[at + 1] ?? 0) + (image.data[at + 2] ?? 0) > 0) lit += 1;
+        }
+      }
+      return lit;
+    };
+    for (const tile of openings) {
+      expect(glowIn(baseGlow, tile), `base (${tile.x}, ${tile.y})`).toBeGreaterThan(50);
+      expect(glowIn(openGlow, tile), `open (${tile.x}, ${tile.y})`).toBe(0);
     }
   });
 });

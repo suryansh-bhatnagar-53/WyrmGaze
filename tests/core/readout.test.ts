@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import obsidianForge from '../../src/data/mazes/obsidian-forge.json';
+import { loadMaze, loadOpenLayout, type MazeDef } from '../../src/core/maze';
 import { createMazeSim, tick, type MazeSim } from '../../src/core/mazeSim';
 import { placeAt } from '../../src/core/mover';
 import { NO_INPUT, type MoveInput } from '../../src/core/player';
@@ -42,6 +44,16 @@ describe('mazeReadout', () => {
   it('names the final trial on maze 6', () => {
     const sim = createMazeSim(makeMaze(CORRIDOR), CAVE_BAT, 1, 0);
     expect(mazeReadout(sim, withTrial(runAt(1), 'lavaRush'))).toBe('seed 1  maze 1/6  shortest 16  par 20  lava at --:-- · closest -- tiles  trial: Lava Rush');
+  });
+
+  it("names the layout played, only for a maze that has two (the Forge's open layout)", () => {
+    const def = obsidianForge as MazeDef;
+    const open = loadOpenLayout(def);
+    if (!open) throw new Error('the Forge has an open layout');
+    expect(mazeReadout(createMazeSim(open, CAVE_BAT, 1, 0), runAt(1))).toBe(
+      'seed 1  maze 1/6  layout open  shortest 82  par 99  lava at --:-- · closest -- tiles',
+    );
+    expect(mazeReadout(createMazeSim(loadMaze(def), CAVE_BAT, 1, 0), runAt(1))).toContain('maze 1/6  layout base  shortest 82');
   });
 });
 

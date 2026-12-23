@@ -47,7 +47,20 @@ export interface MazeDef {
   readonly baseEnemyCount: number;
   readonly grid: readonly string[];
   readonly spawnSlots: readonly SpawnSlot[];
+  /**
+   * Optional (Suryansh, 2026-12-23; only the Obsidian Forge has it): wall tiles ('#', never on the
+   * border) that become floor when the Wyrm sends more hunters than baseEnemyCount. The story: the
+   * Wyrm cools its lava pits to let the extra hunters in, which opens paths for the hero too.
+   */
+  readonly extraHunterOpenings?: readonly { readonly x: number; readonly y: number }[];
 }
+
+/**
+ * Which grid a maze is played in: 'base', as written, or 'open', with its extraHunterOpenings as
+ * floor. Chosen when the maze starts, from its active hunters (layoutForHunters()), and fixed for
+ * the whole maze.
+ */
+export type LayoutKind = 'base' | 'open';
 
 /** A cave's look and sound, and which enemy type lives there (src/data/environments.json). */
 export interface Environment {
@@ -80,6 +93,10 @@ export interface Maze {
   readonly distanceFromStart: readonly number[];
   /** BFS steps from X to every tile. Wandering hunters avoid tiles close to the exit. */
   readonly distanceFromExit: readonly number[];
+  /** The def's extraHunterOpenings (empty for most mazes), in both layouts. */
+  readonly openings: readonly Point[];
+  /** Which grid this is. Shortest path, par and the distance maps are always this grid's. */
+  readonly layout: LayoutKind;
 }
 
 /** Looks up a content entry (an environment, an enemy type) by its id. Throws if it is missing. */
@@ -97,8 +114,29 @@ export function isOpenTile(grid: Grid, point: Point): boolean {
   return tileAt(grid, point) !== 'wall';
 }
 
-/** Loads and checks a maze definition. Throws an Error naming the maze and the problem. */
+/** Loads and checks a maze definition, as written (its base layout). Throws an Error naming the maze and the problem. */
 export function loadMaze(def: MazeDef): Maze {
+  return loadLayout(def, 'base');
+}
+
+/**
+ * The layout played when the Wyrm sends extra hunters: the same maze with its extraHunterOpenings
+ * as floor, its shortest path and par worked out on that grid (architecture rule 5). Null for a
+ * maze without openings. The time limit stays the file's.
+ */
+export function loadOpenLayout(def: MazeDef): Maze | null {
+  return (def.extraHunterOpenings?.length ?? 0) > 0 ? loadLayout(def, 'open') : null;
+}
+
+/**
+ * The layout a maze is played in, chosen as it starts: 'open' when it has openings and the Wyrm
+ * sends more hunters than its base count (the Forge with 4–6 hunters), else 'base'.
+ */
+export function layoutForHunters(maze: Pick<Maze, 'baseEnemyCount' | 'openings'>, activeHunters: number): LayoutKind {
+  return maze.openings.length > 0 && activeHunters > maze.baseEnemyCount ? 'open' : 'base';
+}
+
+function loadLayout(def: MazeDef, layout: LayoutKind): Maze {
   // The explicit `=> never` type lets TypeScript know code after fail() never runs.
   const fail: (problem: string) => never = (problem) => {
     throw new Error(`Maze '${def.id}': ${problem}`);
@@ -116,6 +154,11 @@ export function loadMaze(def: MazeDef): Maze {
     grid = parseGrid(def.grid);
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
+  }
+  const openings = checkOpenings(def, grid, fail);
+  if (layout === 'open') {
+    const rows = def.grid.map((row, y) => [...row].map((char, x) => (openings.some((p) => p.x === x && p.y === y) ? '.' : char)).join(''));
+    grid = parseGrid(rows);
   }
 
   const starts = findTiles(grid, 'start');
@@ -159,7 +202,23 @@ export function loadMaze(def: MazeDef): Maze {
     par: parFor(shortestPath),
     distanceFromStart,
     distanceFromExit,
+    openings,
+    layout,
   };
+}
+
+/** extraHunterOpenings, checked: whole numbers, inside the grid but not on its border, each a '#' once. */
+function checkOpenings(def: MazeDef, grid: Grid, fail: (problem: string) => never): Point[] {
+  const openings: Point[] = [];
+  for (const { x, y } of def.extraHunterOpenings ?? []) {
+    const at = `extra-hunter opening (${x}, ${y})`;
+    if (!Number.isInteger(x) || !Number.isInteger(y)) fail(`${at} must be whole numbers`);
+    if (x <= 0 || y <= 0 || x >= grid.width - 1 || y >= grid.height - 1) fail(`${at} must be inside the border`);
+    if (tileAt(grid, { x, y }) !== 'wall') fail(`${at} must be a wall tile ('#')`);
+    if (openings.some((point) => point.x === x && point.y === y)) fail(`${at} is listed twice`);
+    openings.push({ x, y });
+  }
+  return openings;
 }
 
 /** The smallest fair time limit for a given number of hunters (CLAUDE.md, fairness rule). */

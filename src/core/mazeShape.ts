@@ -128,7 +128,11 @@ function describeRange([low, high]: readonly [number, number]): string {
   return high === Infinity ? `${low}+` : `${low}–${high}`;
 }
 
-/** What doesn't fit the maze's tier band (an empty list means it fits). */
+/**
+ * What doesn't fit the maze's tier band (an empty list means it fits). A maze's open layout (the
+ * extra-hunter openings as floor) is meant to be easier, so its loops and dead ends aren't held to
+ * the band (Suryansh, 2026-12-23); its shortest path, base hunters and vents still are.
+ */
 export function tierBandProblems(maze: Maze, shape: MazeShape): string[] {
   const band = TIER_BANDS[maze.difficulty];
   const problems: string[] = [];
@@ -139,6 +143,24 @@ export function tierBandProblems(maze: Maze, shape: MazeShape): string[] {
   };
 
   check('shortest path', maze.shortestPath, band.shortest);
+  if (maze.layout === 'base') problems.push(...shapeProblems(maze, shape, band));
+  if (maze.baseEnemyCount !== band.baseEnemyCount) {
+    problems.push(`base hunters is ${maze.baseEnemyCount}; the ${maze.difficulty} band is ${band.baseEnemyCount}`);
+  }
+  if (maze.vents.length !== band.vents) {
+    problems.push(`it has ${maze.vents.length} vents; the ${maze.difficulty} band is ${band.vents}`);
+  }
+  return problems;
+}
+
+/** The band's loops and dead ends. */
+function shapeProblems(maze: Maze, shape: MazeShape, band: TierBand): string[] {
+  const problems: string[] = [];
+  const check = (what: string, value: number, range: readonly [number, number]): void => {
+    if (value < range[0] || value > range[1]) {
+      problems.push(`${what} is ${value}; the ${maze.difficulty} band is ${describeRange(range)}`);
+    }
+  };
   check('loop count', shape.loops, band.loops);
   check('dead-end count', shape.deadEnds.length, band.deadEnds);
   const longest = shape.deadEnds[0] ?? 0;
@@ -149,12 +171,6 @@ export function tierBandProblems(maze: Maze, shape: MazeShape): string[] {
   const longOnes = shape.deadEnds.filter((deadEnd) => deadEnd >= length).length;
   if (longOnes < count) {
     problems.push(`${longOnes} dead ends are ${length}+ long; the ${maze.difficulty} band needs ${count}`);
-  }
-  if (maze.baseEnemyCount !== band.baseEnemyCount) {
-    problems.push(`base hunters is ${maze.baseEnemyCount}; the ${maze.difficulty} band is ${band.baseEnemyCount}`);
-  }
-  if (maze.vents.length !== band.vents) {
-    problems.push(`it has ${maze.vents.length} vents; the ${maze.difficulty} band is ${band.vents}`);
   }
   return problems;
 }

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createRandom } from '../../src/core/random';
-import { currentMazeId, huntersFor, nextMazeId, planRunOrder, recordClear, startRun } from '../../src/core/run';
+import { currentMazeId, huntersFor, nextMazeId, planRunOrder, recordClear, startRun, type RunState } from '../../src/core/run';
 import { devClearSteps, type Verdict } from '../../src/core/scoring';
-import { allMazes, mazeById, mazePool } from '../../src/game/content';
+import { allMazes, mazeById, mazePool, playedMaze } from '../../src/game/content';
 import {
+  OPEN_LAYOUT_CUE,
   TAUNT_ALL_SENT,
   TAUNT_LAST_SENT,
   TAUNT_NONE_BACK,
@@ -169,11 +170,16 @@ describe('every Verdict screen fits', () => {
 describe('hand test on ?seed=4 (Fungal, Bone, Flooded, Kobold, Forge, Antechamber)', () => {
   /** The Verdict screens after dev keys 1 (+3), 2 (0) or 3 (−1) on mazes 1–4, as MazeScene and VerdictScene build them. */
   function screensAfterKeys(keys: readonly (1 | 2 | 3)[]): string[][] {
+    return playKeys(keys).screens;
+  }
+
+  /** The same, with the run they lead to. */
+  function playKeys(keys: readonly (1 | 2 | 3)[]): { screens: string[][]; run: RunState } {
     const random = createRandom(4);
     const order = planRunOrder(mazePool(), random);
     if (!order) throw new Error('no run');
     let run = startRun(4, order, random);
-    return keys.map((key) => {
+    const screens = keys.map((key) => {
       const maze = mazeById(currentMazeId(run));
       const steps = devClearSteps(maze.shortestPath);
       const nextId = nextMazeId(run);
@@ -193,7 +199,23 @@ describe('hand test on ?seed=4 (Fungal, Bone, Flooded, Kobold, Forge, Antechambe
       };
       return verdictScreenLines(shown);
     });
+    return { screens, run };
   }
+
+  it('the open Forge: key 1 on mazes 1–4 sends 6 hunters, so the five pits open', () => {
+    const { screens, run } = playKeys([1, 1, 1, 1]);
+    expect(screens[3]?.at(-1)).toBe('Next: Obsidian Forge · 6 hunters');
+    expect(currentMazeId(run)).toBe('obsidian-forge');
+    const { maze, hunters } = playedMaze(currentMazeId(run), run.modifier);
+    expect([hunters, maze.layout]).toEqual([6, 'open']);
+  });
+
+  it('the Forge as written: key 2 on mazes 1–4 leaves it its own 3 hunters, no openings', () => {
+    const { screens, run } = playKeys([2, 2, 2, 2]);
+    expect(screens[3]?.at(-1)).toBe('Next: Obsidian Forge · 3 hunters');
+    const { maze, hunters } = playedMaze(currentMazeId(run), run.modifier);
+    expect([hunters, maze.layout]).toEqual([3, 'base']);
+  });
 
   it('part cap: key 1 on maze 1 (+3, but Bone Hollow can take only +2)', () => {
     expect(screensAfterKeys([1])[0]).toEqual([
@@ -217,6 +239,13 @@ describe('hand test on ?seed=4 (Fungal, Bone, Flooded, Kobold, Forge, Antechambe
     expect(screens[0]?.[3]).toBe('Hunters in the next maze: -1');
     expect(screens[1]?.[3]).toBe('Hunters in the next maze: -1');
     expect(screens[2]).toEqual(['Maze 3 cleared.', '"Lost, little slayer?"', `"${TAUNT_NONE_BACK}"`, '', 'Next: Kobold Mines · 1 hunter']);
+  });
+});
+
+describe('the open Forge\'s cue', () => {
+  it("is Suryansh's wording, one line that fits the screen (at 6 px a character, the widest monospace)", () => {
+    expect(OPEN_LAYOUT_CUE).toBe('The pits have cooled. New paths are open.');
+    expect(OPEN_LAYOUT_CUE.length * 6).toBeLessThanOrEqual(444);
   });
 });
 

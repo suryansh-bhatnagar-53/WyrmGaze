@@ -213,10 +213,12 @@ describe('recordClear: the verdict moves a clamped modifier', () => {
     expect(outcome.modifierChange).toBe(-1);
   });
 
-  it('records the result for the end screen', () => {
+  it('records the result for the end screen, with the layout played (base unless told)', () => {
     const { run } = playMossy([2]);
-    expect(run.results).toEqual([{ ...mossyClear(52), verdict: 2 }]);
+    expect(run.results).toEqual([{ ...mossyClear(52), layout: 'base', verdict: 2 }]);
     expect(mazeNumber(run)).toBe(2);
+    const open = recordClear(mossyRun(), { ...mossyClear(52), layout: 'open' }, MOSSY_BASE).run;
+    expect(open.results[0]?.layout).toBe('open');
   });
 
   it('the final trial gets no verdict and leaves the modifier alone', () => {

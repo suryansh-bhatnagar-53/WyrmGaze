@@ -6,6 +6,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inflateSync } from 'node:zlib';
 
 /** The repo root (this file lives in scripts/). */
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,6 +20,11 @@ export function publicFileExists(path) {
 /** The bytes of public/<path>. */
 export function readPublicBytes(path) {
   return new Uint8Array(readFileSync(join(PUBLIC_DIR, path)));
+}
+
+/** zlib-inflates bytes (a PNG's pixel data, for the art tests' PNG reader, tests/game/pngPixels.ts). */
+export function inflateBytes(bytes) {
+  return new Uint8Array(inflateSync(bytes));
 }
 
 /** public/<path>, parsed as JSON. */
