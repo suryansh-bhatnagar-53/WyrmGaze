@@ -91,6 +91,15 @@ export const LAVA_RUSH_STUDY_MS = 15_000;
  */
 export const LAVA_RUSH_COUNTDOWN_MS = 5000;
 
+// --- The Gaze (its cycle is in data/challenges.json) -------------------------
+
+/**
+ * A bowed hatchling takes this long to stand up (the eyes shut, or the hero moved under them) before
+ * it moves again: held still, clocks paused, while the game shows `bow0` (ASSETS.md: about 0.08 s),
+ * so it never slides along in its bowing frame. 5 ticks.
+ */
+export const GAZE_RISE_MS = 80;
+
 // --- Maze rules checked by the validator ----------------------------------
 
 /**

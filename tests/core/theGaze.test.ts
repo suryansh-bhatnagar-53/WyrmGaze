@@ -18,7 +18,7 @@ import { isOpenTile, loadMaze } from '../../src/core/maze';
 import { createMazeSim, hunterWorld, isInSafeZone, tick, type MazeSim, type SimEvent } from '../../src/core/mazeSim';
 import { currentTile, isMoving, placeAt } from '../../src/core/mover';
 import type { MoveInput } from '../../src/core/player';
-import { createTheGaze, gazePhaseAt, gazeTiming, type GazeParams } from '../../src/core/trials/theGaze';
+import { GAZE_RISE_TICKS, createTheGaze, gazePhaseAt, gazeTiming, type GazeParams } from '../../src/core/trials/theGaze';
 import { DRAKE_HATCHLING, directionBetween, press } from './testMazes';
 
 const ANTECHAMBER = loadMaze(wyrmsAntechamber);
@@ -91,11 +91,18 @@ describe('The Gaze: being seen', () => {
     expect(spotted(waitUntilTick(sim, 1300))).toEqual([]);
   });
 
-  it('sees a step started while the eyes are open: every hatchling rises and chases at once, the eyes still open', () => {
+  it('sees a step started while the eyes are open: every hatchling rises (standing up takes 0.08 s) and chases, the eyes still open', () => {
     const { gaze, sim } = gazeSim();
     const events = stepOnTick(sim, 500, FIRST_STEP);
     expect(spotted(events)).toEqual([{ type: 'gazeSpotted', recruited: sim.hunters.map((hunter) => hunter.id) }]);
     expect(gaze.spottedTick).toBe(500);
+    // Chasing from now, but held for the 5 ticks it takes to stand up (500–504), so none slides
+    // along while the game still shows the bowing frame.
+    expect(GAZE_RISE_TICKS).toBe(5);
+    expect(sim.hunters.every((hunter) => hunter.state === 'chase' && hunter.held)).toBe(true);
+    waitUntilTick(sim, 505);
+    expect(sim.hunters.every((hunter) => hunter.held)).toBe(true);
+    tick(sim, NO_INPUT); // 505: up
     expect(sim.hunters.every((hunter) => hunter.state === 'chase' && !hunter.held)).toBe(true);
 
     expect(waitUntilTick(sim, 540).filter((event) => event.type === 'huntersBowed'), 'no bowing again in this opening').toEqual([]);
@@ -167,7 +174,13 @@ describe('The Gaze: being seen', () => {
     const events = stepOnTick(sim, 500, FIRST_STEP);
     expect(spotted(events)[0]).toEqual({ type: 'gazeSpotted', recruited: [tired.id, chaser.id] });
     expect(cooling).toMatchObject({ state: 'cooldown', held: true, cooldownTicks: 120 });
-    expect(tired).toMatchObject({ state: 'chase', held: false, cooldownTicks: 0, chaseTicks: 1 });
+    // Standing up (held, clocks paused) for ticks 500–504.
+    expect(tired).toMatchObject({ state: 'chase', held: true, cooldownTicks: 0, chaseTicks: 0 });
+    expect(chaser).toMatchObject({ state: 'chase', held: true, chaseTicks: 200 });
+
+    waitUntilTick(sim, 506); // up at 505
+    expect(cooling).toMatchObject({ state: 'cooldown', held: true, cooldownTicks: 120 });
+    expect(tired).toMatchObject({ state: 'chase', held: false, chaseTicks: 1 });
     // Its chase goes on from where it was (one more tick of it), not from the start.
     expect(chaser).toMatchObject({ state: 'chase', held: false, chaseTicks: 201 });
   });
@@ -218,18 +231,19 @@ describe('The Gaze: reverence', () => {
     cooling.state = 'cooldown';
     cooling.cooldownTicks = 100;
 
-    waitUntilTick(sim, 600); // the whole opening, ticks 480–599
+    // The whole opening (ticks 480–599), then standing up as the eyes shut (600–604).
+    waitUntilTick(sim, 605);
     expect(chaser).toMatchObject({ state: 'chase', chaseTicks: 200, lostTicks: 30 });
     expect(tired).toMatchObject({ state: 'search', cooldownTicks: 90 });
     expect(cooling).toMatchObject({ state: 'cooldown', cooldownTicks: 100 });
 
-    tick(sim, NO_INPUT); // 600: shut, and every clock moves on by one tick
+    tick(sim, NO_INPUT); // 605: up, and every clock moves on by one tick
     expect(chaser).toMatchObject({ state: 'chase', chaseTicks: 201, lostTicks: 31 });
     expect(tired.cooldownTicks).toBe(89);
     expect(cooling).toMatchObject({ state: 'cooldown', cooldownTicks: 99 });
   });
 
-  it('while bowed, a hatchling neither sees the hero beside it nor answers a shout; once the eyes shut it does', () => {
+  it('while bowed, a hatchling neither sees the hero beside it nor answers a shout; once up again it does', () => {
     const { sim } = gazeSim();
     waitUntilTick(sim, 541);
     const [watcher, shouter] = threeHunters(sim);
@@ -246,9 +260,11 @@ describe('The Gaze: reverence', () => {
     expect(watcher.state).toBe('wander');
     expect(recruitAround(shouter, sim.hunters, hunterWorld(sim))).toEqual([]);
 
-    // Tick 600: the eyes shut, and it sees the hero at once.
-    const atShut = tick(sim, NO_INPUT);
-    expect(atShut.some((event) => event.type === 'shout' && event.hunterId === watcher.id)).toBe(true);
+    // The eyes shut at 600; standing up holds it for 600–604 (still blind); at 605 it sees the hero.
+    const standingUp = waitUntilTick(sim, 605);
+    expect(standingUp.filter((event) => event.type === 'shout')).toEqual([]);
+    const up = tick(sim, NO_INPUT);
+    expect(up.some((event) => event.type === 'shout' && event.hunterId === watcher.id)).toBe(true);
   });
 
   it('reports each hatchling bowing once per opening, and again in the next', () => {

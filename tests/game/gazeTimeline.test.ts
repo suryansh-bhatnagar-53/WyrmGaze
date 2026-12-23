@@ -3,15 +3,14 @@
 import { describe, expect, it } from 'vitest';
 import type { EnemyType } from '../../src/core/enemy';
 import { gazeTimingOf } from '../../src/core/trials/finalTrial';
-import { createTheGaze, gazeTiming, type TheGaze } from '../../src/core/trials/theGaze';
-import { msToTicks } from '../../src/core/tuning';
+import { GAZE_RISE_TICKS, createTheGaze, gazeTiming, type TheGaze } from '../../src/core/trials/theGaze';
+import { GAZE_RISE_MS, msToTicks } from '../../src/core/tuning';
 import { CARD_DEMOS, startDemo } from '../../src/game/cardDemos';
 import { allEnemyTypes, challengeById, demoMazeById } from '../../src/game/content';
 import {
   BOW_DOWN_MS,
   GAZE_WARNING_SOUND_MS,
   OPEN_EDGE_ALPHA,
-  RISE_MS,
   SPOTTED_EDGE_ALPHA,
   bowFrame,
   gazeEdgeAlpha,
@@ -97,10 +96,10 @@ describe("a hatchling's bow (sprites/hatchling: bow0, bow1)", () => {
     expect(bowFrame(gaze, 'a', 599)).toBe('bow1');
   });
 
-  it('is bow0 for about 0.08 s as it rises (the hero moved, or the eyes shut), then its usual sprite', () => {
+  it('is bow0 for about 0.08 s as it rises (the hero moved, or the eyes shut), the ticks the rules hold it, then its usual sprite', () => {
     const gaze = { bowedAt: NONE, roseAt: new Map([['a', 600]]) };
-    expect(RISE_MS).toBe(80);
-    expect(msToTicks(RISE_MS)).toBe(5);
+    expect(GAZE_RISE_MS).toBe(80);
+    expect(GAZE_RISE_TICKS).toBe(5);
     expect(bowFrame(gaze, 'a', 600)).toBe('bow0');
     expect(bowFrame(gaze, 'a', 604)).toBe('bow0');
     expect(bowFrame(gaze, 'a', 605)).toBeNull();

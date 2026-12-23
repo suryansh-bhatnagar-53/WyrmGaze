@@ -8,19 +8,19 @@
  * living ancestor. While the eyes are shut or warning they behave as always. While they are open,
  * every hatchling finishes the step it is on, then bows where it stands, even mid-chase: held still
  * (enemy.ts `held`), its clocks stopped, blind to the hero and deaf to shouts. When the eyes shut
- * it carries on exactly as it was.
+ * it stands up (held a moment longer, GAZE_RISE_MS) and carries on exactly as it was.
  *
  * "Moving" means starting a step. onPlayerStep runs as the hero moves (step 1 of the tick), before
  * onTick updates the eyes (step 2), so a step already under way when the eyes open is safe, and a
  * step started in the tick they open is too. A step started while they are open is disrespect:
- * every hatchling not cooling down after a catch rises and chases at once (enemy.ts
- * riseAndChase()), and stays up until the eyes shut. Once per opening.
+ * every hatchling not cooling down after a catch rises (standing up takes GAZE_RISE_MS) and chases
+ * (enemy.ts riseAndChase()), and stays up until the eyes shut. Once per opening.
  */
 import { riseAndChase, type Hunter } from '../enemy';
 import type { MazeSim, SimEvent } from '../mazeSim';
 import { currentTile, isMoving } from '../mover';
 import type { TrialRules } from '../trial';
-import { msToTicks } from '../tuning';
+import { GAZE_RISE_MS, msToTicks } from '../tuning';
 
 export type GazePhase = 'shut' | 'warning' | 'open';
 
@@ -53,10 +53,13 @@ export interface TheGaze extends TrialRules {
   readonly bowedAt: Map<string, number>;
   /**
    * The tick each hatchling last stood up from a bow, by id: it rose (the hero moved) or the eyes
-   * shut. Only for the game's rising frames; the rules let it move at once.
+   * shut. For GAZE_RISE_TICKS from then it is still held (standing up), and the game shows `bow0`.
    */
   readonly roseAt: Map<string, number>;
 }
+
+/** How long a bowed hatchling takes to stand up: held still for these ticks before it moves again. */
+export const GAZE_RISE_TICKS = msToTicks(GAZE_RISE_MS);
 
 /** Turns challenges.json's milliseconds into ticks, and refuses a cycle the phases don't fit in. */
 export function gazeTiming(params: GazeParams): GazeTiming {
@@ -90,6 +93,11 @@ const PHASE_EVENTS: Record<GazePhase, SimEvent> = {
 export function createTheGaze(timing: GazeTiming): TheGaze {
   /** Bowing now: the eyes are open and it hasn't risen in this opening. */
   const bows = (hunter: Hunter): boolean => gaze.phase === 'open' && hunter.alive && !gaze.risen.has(hunter.id);
+  /** Still standing up from a bow: GAZE_RISE_TICKS from the tick it stood up (that tick included). */
+  const rising = (hunter: Hunter, elapsedTicks: number): boolean => {
+    const roseAt = gaze.roseAt.get(hunter.id);
+    return hunter.alive && roseAt !== undefined && elapsedTicks - roseAt < GAZE_RISE_TICKS;
+  };
   /** A bowed hatchling stands up (one still finishing its step never bowed, so it has nothing to rise from). */
   const standUp = (id: string, tick: number): void => {
     if (gaze.bowedAt.delete(id)) gaze.roseAt.set(id, tick);
@@ -135,9 +143,10 @@ export function createTheGaze(timing: GazeTiming): TheGaze {
       if (bowedNow.length > 0) events.push({ type: 'huntersBowed', hunterIds: bowedNow.map((hunter) => hunter.id) });
     },
 
-    // Before each hatchling decides (step 4): bowing while the eyes are open, unless it has risen.
-    onEnemyDecide(_sim: MazeSim, hunter: Hunter): void {
-      hunter.held = bows(hunter);
+    // Before each hatchling decides (step 4): held while it bows (the eyes open, unless it has
+    // risen), and for the few ticks it takes to stand up again.
+    onEnemyDecide(sim: MazeSim, hunter: Hunter): void {
+      hunter.held = bows(hunter) || rising(hunter, sim.elapsedTicks);
     },
   };
   return gaze;

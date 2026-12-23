@@ -8,7 +8,7 @@
  * as they shut, and swells once more when the hero is seen.
  */
 import { msToTicks } from '../core/tuning';
-import type { GazePhase, TheGaze } from '../core/trials/theGaze';
+import { GAZE_RISE_TICKS, type GazePhase, type TheGaze } from '../core/trials/theGaze';
 
 /** The edge while the eyes are open: faint, so the maze stays easy to read. */
 export const OPEN_EDGE_ALPHA = 0.28;
@@ -63,21 +63,19 @@ export type BowFrame = 'bow0' | 'bow1';
 
 /** Bowing: `bow0` this long from the tick a hatchling comes to rest, then `bow1` (ASSETS.md: about 0.1 s). */
 export const BOW_DOWN_MS = 100;
-/** Rising (the hero moved, or the eyes shut): `bow0` this long, then the usual drake (ASSETS.md: about 0.08 s). */
-export const RISE_MS = 80;
 const BOW_DOWN_TICKS = msToTicks(BOW_DOWN_MS);
-const RISE_TICKS = msToTicks(RISE_MS);
 
 /**
  * The bow frame of one hatchling at this tick, or null for its usual sprite: the eyes are shut or
- * warning, it is still finishing its step, or it has risen. The rising frames are only drawn: the
- * rules let a risen hatchling move at once, so its first steps of a chase may show `bow0`.
+ * warning, it is still finishing its step, or it is up again. Rising (the hero moved, or the eyes
+ * shut) shows `bow0` for the rules' GAZE_RISE_TICKS (0.08 s), the ticks it is held standing up, so
+ * it never slides along in a bowing frame.
  */
 export function bowFrame(gaze: Pick<TheGaze, 'bowedAt' | 'roseAt'>, hunterId: string, elapsedTicks: number): BowFrame | null {
   const bowedAt = gaze.bowedAt.get(hunterId);
   if (bowedAt !== undefined) return elapsedTicks - bowedAt < BOW_DOWN_TICKS ? 'bow0' : 'bow1';
   const roseAt = gaze.roseAt.get(hunterId);
-  return roseAt !== undefined && elapsedTicks - roseAt < RISE_TICKS ? 'bow0' : null;
+  return roseAt !== undefined && elapsedTicks - roseAt < GAZE_RISE_TICKS ? 'bow0' : null;
 }
 
 function smoothstep(t: number): number {

@@ -885,8 +885,8 @@ sees. Lose distance = detect + 3.
     they cover in about 1.4 s). Timing: the real warning (1 s) and opening (2 s) from
     `challenges.json`; only the shut time is the demo's own, 1.5 s instead of 7 s, before the first
     warning and between openings alike (`DEMO_GAZE_SHUT_MS`). The eyes sit on the top wall row at 1×.
-    Rechecked over seeds 1–300: no catch, both bow in both openings, the closest a drake gets is 3
-    steps.
+    Rechecked over seeds 1–300: no catch, both bow in both openings, the closest a drake gets is 4
+    steps (3 before rising took 0.08 s).
   - **Lights Out:** the real trial. Two drakes wander in a wing joined to the maze only through the
     entry's safe zone (which hunters never enter); the hero stands in the dark for 2.5 s, so a drake
     is seen stepping out of the dark into the torch light, then walks to the glowing exit.
@@ -947,13 +947,19 @@ sees. Lose distance = detect + 3.
     (`onEnemyDecide` sets `hunter.held`; enemy.ts then only finishes its step). While bowed **all its
     clocks pause** (chase stamina, the lose timer and search, cooldowns; from the moment the eyes
     open, including the finishing step), it doesn't detect the hero and a shout can't recruit it. It
-    doesn't flee lava either (it can't move). **Eyes shut:** it carries on in exactly the mode and
-    with the timers it had. `huntersBowed` (a sim event) names each hatchling as it comes to rest;
-    `bowedAt` keeps the tick, for the bow's frames.
+    doesn't flee lava either (it can't move). **Eyes shut:** it stands up and carries on in exactly
+    the mode and with the timers it had. `huntersBowed` (a sim event) names each hatchling as it
+    comes to rest; `bowedAt` keeps the tick, for the bow's frames.
+  - **Standing up takes 0.08 s** (`GAZE_RISE_MS`, 5 ticks; Suryansh, after the Milestone 4 hand
+    test): a bowed hatchling that rises (the eyes shut, or the hero moved) stays held, clocks
+    paused, for the 5 ticks from the one it stood up in (`roseAt`), then moves. So it never slides
+    along while the game shows `bow0`. One still finishing its step never bowed, so it has nothing
+    to stand up from and moves at once.
   - **Disrespect:** starting a step while the eyes are open (`onPlayerStep`, which runs before
     `onTick` updates the eyes, so a step started in the tick they open, or already under way, is
-    safe). Every hatchling not in post-catch cooldown rises at once and chases under the normal
-    chase rules (`riseAndChase()`), even though the eyes stay open, and stays up until they shut. A
+    safe). Every hatchling not in post-catch cooldown rises (chasing from that tick, moving after
+    the 5 ticks of standing up) under the normal chase rules (`riseAndChase()`), even though the
+    eyes stay open, and stays up until they shut. A
     chaser keeps its own chase; any other starts a fresh chase; a stamina cooldown ends. It plays
     `gaze_spotted`, and happens **once per opening**. Cooling down after a catch, a hatchling keeps
     bowing (and its cooldown stays paused). Collisions are unchanged, and so is the validator's
@@ -966,10 +972,9 @@ sees. Lose distance = detect + 3.
   never changes by more than 0.04 a tick). A bowing hatchling is drawn from pack v1.7's
   `sprites/hatchling` (16 × 16, facing right, + emissive; only `bow0` glows): `bow0` (the head going
   down) for 0.1 s from the tick it came to rest, then `bow1` (bowed); when it rises (the hero moved,
-  or the eyes shut) `bow0` for 0.08 s, then the usual drake frame (`BOW_DOWN_MS`, `RISE_MS`; The
-  Gaze's `roseAt` keeps the tick it stood up). No "!"/"?" mark while bowing or rising. The rising
-  frames are only drawn: the rules let a risen hatchling move at once, so the first 0.08 s of its
-  chase shows `bow0`. `hatchlings_bow` (0.65 s) plays once per opening, on the first bow.
+  or the eyes shut) `bow0` for the 0.08 s it is held standing up, then the usual drake frame
+  (`BOW_DOWN_MS`, `GAZE_RISE_TICKS`; The Gaze's `roseAt` keeps the tick it stood up). No "!"/"?"
+  mark while bowing or rising. `hatchlings_bow` (0.65 s) plays once per opening, on the first bow.
 - **Lights Out** (`core/trials/lightsOut.ts`: no hooks, the rules are unchanged): the maze appears
   lit, and from 0.3 s its light fades out over 0.5 s with `lights_out`. Then the shader drops the
   baked light for a flat **0.03 ambient**, keeps the torch and the lava light, and keeps glowing
@@ -1475,7 +1480,8 @@ Rules settled after the original brief, with the date they were decided:
     loads the hatchling atlas with the others (about 1 KB). Bowing shows `bow0` for 0.1 s then holds
     `bow1`; rising shows `bow0` for 0.08 s (ASSETS.md), so rising is no longer instant on screen.
     `TheGaze.roseAt` keeps when each bowed hatchling stood up. The rules still let it move at once
-    (a small call, open to change: the first 0.08 s of its chase shows `bow0`).
+    (a small call, open to change: the first 0.08 s of its chase shows `bow0`). Changed after the
+    hand test: the rules hold it for those ticks too ("Milestone 4 done", below).
   - **Lava Rush winnable on every shortest route:** the row-5 route burned even from the first
     step. Suryansh's fix (measured by Claude chat on the core rules, confirmed here): remove the
     vents at (17, 4) and (25, 4), add (27, 11), and go back to the usual 400 ms rings. Both routes
@@ -1518,6 +1524,18 @@ Rules settled after the original brief, with the date they were decided:
       zlib through `scripts/publicFiles.js`), not a library.
   - **First load measured** on the production build: 27 requests, 450 KB of compressed bodies,
     458 KB with headers (unchanged: maze art loads after "Press any key").
+- **2026-12-23, Milestone 4 done.** Suryansh's hand test passed. Two fixes, then the tag:
+  - **Standing up takes 0.08 s in the rules too** (`GAZE_RISE_MS`, 5 ticks, in `core/tuning.ts`): a
+    risen hatchling (the eyes shut, or the hero moved) is held, clocks paused, for the 5 ticks the
+    game shows `bow0`, so it no longer slides along in its bowing frame. The game's frame reads the
+    same number (`GAZE_RISE_TICKS`). Tests updated: risen hatchlings move from the 6th tick, clocks
+    resume and a bowed hatchling sees the hero 5 ticks after the eyes shut (605, not 600). The Gaze
+    demo is unchanged and still passes for seeds 1–300 (closest drake 4 steps, was 3).
+  - **README facts corrected** (Suryansh allowed it, keeping the wording elsewhere): the lava cell
+    (400 ms everywhere, the appended note removed), the rune pairs (1,778), the validator's Lava Rush
+    sentence (every shortest route, 10% late), "rises at once", and Milestone 4 ticked off.
+  - Committed as "Milestone 4 polish: rising hold, README fix" and tagged `v0.4-judgement`
+    (annotated, local).
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -1707,7 +1725,7 @@ other 9 challenges and the other 5 enemy abilities.
 | 1 | **Vertical slice:** one maze + loader, BFS shortest path and par with tests, movement with one queued input, one enemy type (wander, detect, shout, chase with ramp and cap, search, safe zone), timer, lava flood fill that kills everyone, hearts + respawn invulnerability, HUD with tracking eyes, placeholder boxes and beeps. **Gate:** playtest "is running and escaping fun?" | Done (2026-12-19); gate passed 2026-12-21, tag `v0.1-slice` |
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
 | 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | Done (2026-12-22): 3A `ba6414e`, 3B `355d7b9`, then the maze-art fix `c822915` and the amphibious eel `c41876b`; tag `v0.3-content` |
-| 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Built (2026-12-23), all 13 steps; waiting for Suryansh's hand test. Checkpoints `5984fd0` (steps 1–3), `99c495d` (steps 4–8), steps 9–13 `e375d98`, then asset pack v1.6 (real art and sounds) `b97d8f1`, then The Gaze's reverence and Lava Rush's study time (from the playtest) `c4dc431`, then asset pack v1.7 and Lava Rush on every route `b41763c`, then the Forge's openings for extra hunters |
+| 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Done (2026-12-23), tag `v0.4-judgement`. Checkpoints `5984fd0` (steps 1–3), `99c495d` (steps 4–8), steps 9–13 `e375d98`, then asset pack v1.6 (real art and sounds) `b97d8f1`, then The Gaze's reverence and Lava Rush's study time (from the playtest) `c4dc431`, then asset pack v1.7 and Lava Rush on every route `b41763c`, then the Forge's openings for extra hunters `7c53687`, then the polish after the hand test (the rising hold, README facts) |
 | 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | Not started |
 
 **Notes for Milestone 5:**
