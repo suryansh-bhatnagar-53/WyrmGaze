@@ -17,8 +17,8 @@ import {
   LAVA_SPREAD_SFX,
   MAZE_ART_HEIGHT,
   MAZE_ART_WIDTH,
-  PLACEHOLDER_SFX,
   SFX,
+  TRIAL_FRAMES,
   alertSfx,
   audioFiles,
   bootFiles,
@@ -31,7 +31,9 @@ import {
   shippedFiles,
   type AtlasFile,
 } from '../../src/game/assets/manifest';
+import { BLINK_AT_MS, BLINK_MS, LAND_AT_MS, coinPose, eyesBlinkFrame } from '../../src/game/coinTossTimeline';
 import { allDemoMazes, allEnemyTypes, allEnvironments, allMazes } from '../../src/game/content';
+import { gazeEyeFrame } from '../../src/game/gazeTimeline';
 import { readLadderSpec } from '../../src/game/ladderTimeline';
 
 const audioList = readAudioList(readPublicJson(AUDIO_LIST_FILE));
@@ -85,9 +87,10 @@ describe('the shipped files (what the build copies into dist/)', () => {
     for (const sound of ladderSounds(audioList)) for (const file of sound.files) expect(shipped).toContain(file);
   });
 
-  it('leave out what the game never loads: previews, the logo (Milestone 5), the eye glow', () => {
+  it('leave out what the game never loads: previews, the logo and title screen (Milestone 5), the eye glow', () => {
     expect(shipped.filter((file) => file.endsWith('.preview.png'))).toEqual([]);
     expect(shipped.filter((file) => file.startsWith('assets/logo/'))).toEqual([]);
+    expect(shipped.filter((file) => file.startsWith('assets/title/') || file.includes('/0_title.'))).toEqual([]);
     expect(shipped).not.toContain('assets/hud/wyrm_eyes_emissive.png');
   });
 
@@ -108,9 +111,11 @@ describe('the first load (BootScene, before "Press any key")', () => {
     expect(bootFiles().filter((file) => file.startsWith('assets/ladder/') || /\.(ogg|mp3)$/.test(file))).toEqual([]);
   });
 
-  it('stays small: at most 20 KB of files besides the code', () => {
+  // About 25 KB since pack v1.6 added the trial, coin and rune atlases (about 8 KB). The budget is
+  // 600 KB with the code (section 10 of CLAUDE.md); this keeps big files out of it by mistake.
+  it('stays small: at most 30 KB of files besides the code', () => {
     const bytes = bootFiles().reduce((sum, file) => sum + readPublicBytes(file).length, 0);
-    expect(bytes).toBeLessThanOrEqual(20_000);
+    expect(bytes).toBeLessThanOrEqual(30_000);
   });
 });
 
@@ -166,10 +171,37 @@ describe('atlas frames', () => {
     expect(ATLASES.actorsGlow.frames).toBe(ATLASES.actors.frames);
   });
 
-  it('the Wyrm has five look frames, the hearts full and empty, the lava eight', () => {
-    expect(frameNames(ATLASES.wyrmEyes)).toEqual(['look-2', 'look-1', 'look+0', 'look+1', 'look+2']);
+  it('the Wyrm has five look frames and The Gaze its own, the hearts and runes full and empty, the lava eight', () => {
+    const looks = ['-2', '-1', '+0', '+1', '+2'];
+    expect(frameNames(ATLASES.wyrmEyes)).toEqual([...looks.map((look) => `look${look}`), ...looks.map((look) => `wide${look}`), 'half', 'shut']);
     expect(frameNames(ATLASES.hearts)).toEqual(['full', 'empty']);
+    expect(frameNames(ATLASES.runes)).toEqual(['full', 'empty']);
     expect(frameNames(ATLASES.lava)).toEqual(['lava0', 'lava1', 'lava2', 'lava3', 'lava4', 'lava5', 'lava6', 'lava7']);
+  });
+
+  it('has every eye frame The Gaze and the coin toss ask for', () => {
+    const frames = frameNames(ATLASES.wyrmEyes);
+    for (const phase of ['shut', 'warning', 'open'] as const) {
+      for (const look of ['-2', '-1', '+0', '+1', '+2']) expect(frames, `${phase} ${look}`).toContain(gazeEyeFrame(phase, look));
+    }
+    for (let ms = BLINK_AT_MS; ms < BLINK_AT_MS + BLINK_MS; ms++) {
+      const blink = eyesBlinkFrame(ms);
+      if (blink !== null) expect(frames).toContain(blink);
+    }
+  });
+
+  it('Sealed Gate (sprites/trial, and its glow the same frames) has the rune stones, the seal and its four breaking frames', () => {
+    expect(frameNames(ATLASES.trial)).toEqual([...TRIAL_FRAMES.runes, TRIAL_FRAMES.seal, ...TRIAL_FRAMES.unseal]);
+    expect(ATLASES.trialGlow.frames).toBe(ATLASES.trial.frames);
+  });
+
+  it('the coin (sprites/coin, and its glow the same frames) has every frame the toss shows', () => {
+    const frames = frameNames(ATLASES.coin);
+    expect(frames).toEqual(['eye', 'flame', 'edge0', 'edge1', 'edge2']);
+    expect(ATLASES.coinGlow.frames).toBe(ATLASES.coin.frames);
+    for (const result of ['challenge', 'lavaRush'] as const) {
+      for (let ms = 0; ms <= LAND_AT_MS; ms += 4) expect(frames).toContain(coinPose(ms, result).frame);
+    }
   });
 });
 
@@ -182,26 +214,20 @@ describe('audio.json', () => {
     }
   });
 
-  it("has every effect the game plays (or its stand-in), and each enemy type's alert_<spriteKey>", () => {
+  it("has every effect the game plays, and each enemy type's alert_<spriteKey>", () => {
     const names = [
       ...Object.values(SFX),
       ...LAVA_SPREAD_SFX,
       ...DRAKE_STEP_SFX,
       ...allEnemyTypes().map((type) => alertSfx(type.spriteKey)),
     ];
-    for (const name of names) expect(audioList.sfx, name).toHaveProperty([PLACEHOLDER_SFX[name] ?? name]);
+    for (const name of names) expect(audioList.sfx, name).toHaveProperty([name]);
   });
 
-  it('still needs every stand-in (once the pack has the real sound, delete its PLACEHOLDER_SFX line)', () => {
-    for (const [name, standIn] of Object.entries(PLACEHOLDER_SFX)) {
-      expect(audioList.sfx, `${name} has arrived: remove its stand-in`).not.toHaveProperty([name]);
-      expect(audioList.sfx, `${name}'s stand-in`).toHaveProperty([standIn]);
-    }
-  });
-
-  it('loads a stand-in under the real name, from the stand-in files', () => {
+  it("loads each effect from its own files (pack v1.6 replaced Milestone 4's stand-ins)", () => {
+    for (const sound of commonSounds(audioList)) expect(sound.files, sound.key).toEqual(audioFiles(audioList.sfx[sound.key] ?? ''));
     const beam = commonSounds(audioList).find((sound) => sound.key === SFX.beamReveal);
-    expect(beam?.files).toEqual(audioFiles(audioList.sfx[PLACEHOLDER_SFX[SFX.beamReveal] ?? ''] ?? ''));
+    expect(beam?.files).toEqual(['assets/audio/sfx/beam_reveal.ogg', 'assets/audio/sfx/beam_reveal.mp3']);
   });
 
   it('ships every sound in both formats', () => {

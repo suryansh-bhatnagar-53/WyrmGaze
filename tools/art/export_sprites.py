@@ -5,8 +5,9 @@
 Writes:
   sprites/actors.png + actors.json         9 frames, 16x16 each (Phaser "JSON hash" atlas)
   sprites/actors_emissive.png              same layout; only the glowing pixels (eyes, torch, fire)
-  hud/wyrm_eyes.png + .json + _emissive.png  the Wyrm's eyes, 5 frames 42x8 (look-2 ... look+2: pupils
-                                           follow the hero's column); drawn at 2x in the HUD
+  hud/wyrm_eyes.png + .json + _emissive.png  the Wyrm's eyes, 42x8 frames drawn at 2x in the HUD: look-2 ... look+2
+                                           (pupils follow the hero's column), plus wide-2 ... wide+2, half, shut
+                                           for The Gaze (made by trial_art.py, see there)
   hud/hearts.png + hearts.json             full and empty heart, 7x6 each
   tiles/lava.png + lava.json               8 frames of 16x16 lava that tile seamlessly; play at ~8 fps
 """
@@ -42,19 +43,10 @@ def actors(out):
 
 
 def hud(out):
-    from demo_core import eyes
-    shifts = [-2, -1, 0, 1, 2]            # where the slit pupils look: far left ... far right
-    sheet = np.zeros((8, 42 * 5, 4), np.uint8); glow = np.zeros_like(sheet)
-    for i, sh in enumerate(shifts):
-        rgba, em = eyes(sh)
-        a = (rgba * 255 + 0.5).astype(np.uint8)
-        sheet[:, i * 42:(i + 1) * 42] = a
-        g = a.copy(); g[~em] = 0
-        glow[:, i * 42:(i + 1) * 42] = g
-    Image.fromarray(sheet, 'RGBA').save(f'{out}/hud/wyrm_eyes.png', optimize=True)
-    Image.fromarray(glow, 'RGBA').save(f'{out}/hud/wyrm_eyes_emissive.png', optimize=True)
-    json.dump(hash_atlas('wyrm_eyes.png', [f'look{sh:+d}' for sh in shifts], 42, 8),
-              open(f'{out}/hud/wyrm_eyes.json', 'w'), indent=1)
+    # the eyes: look-2 ... look+2 plus The Gaze's wide/half/shut frames (since v1.6 they live in trial_art.py,
+    # so both scripts write the same, complete file)
+    from trial_art import hud_eyes
+    hud_eyes(out)
     HEART = [".##.##.", "#hh####", "#h#####", ".#####.", "..###..", "...#..."]
     hearts = np.zeros((6, 14, 4), np.uint8)
     for f, full in enumerate((True, False)):

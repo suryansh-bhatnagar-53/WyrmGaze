@@ -65,7 +65,7 @@ This project is built to show real algorithms, not just to look good:
 | Fairness | An automated **maze validator** proves every maze is reachable, has a fair timer and stays winnable under every challenge |
 | Maze design | Each maze is measured as a graph (**loops = edges − nodes + 1**, dead-end lengths) and checked against its difficulty tier |
 | Lighting | One **fragment shader** lights every pixel: baked light + the hero's torch (with **raycast** wall shadows) + lava light, stepped with **ordered dithering** |
-| Loading | Each maze's art and sound load while you play the one before, and the climb down the ladder between mazes doubles as the loading screen; the first screen needs about 440 KB |
+| Loading | Each maze's art and sound load while you play the one before, and the climb down the ladder between mazes doubles as the loading screen; the first screen needs about 460 KB |
 
 The game rules live in plain TypeScript with no engine code, so they are unit-tested directly. Phaser only draws, plays sound and reads input.
 
@@ -184,7 +184,7 @@ colour = brighter of (colour × level, glowing pixel)
 
 Each cave has its own music and ambience, and footsteps that match its floor (water has its own splash). The rest of the sound follows the game: an alert when a hunter shouts, the last ten seconds ticking, the Wyrm's roar as the vents open, and the music speeding up into a "lava panic".
 
-The first screen needs only the code, the sprites and a list of sounds, about **440 KB**. Each maze's art and sound load while you play the one before it, and only the files the game uses are published.
+The first screen needs only the code, the sprites and a list of sounds, about **460 KB**. Each maze's art and sound load while you play the one before it, and only the files the game uses are published.
 
 ### Down the ladder *(built, between Milestones 3 and 4)*
 

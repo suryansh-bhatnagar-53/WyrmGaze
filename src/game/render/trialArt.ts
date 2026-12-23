@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
 
 /**
- * Shapes the final trials draw in code until asset pack v1.6 brings their art (sprites/trial,
- * hud/runes, the eyes' new frames). Each is a small canvas texture made once per game.
+ * What the final trials still draw in code (their sprites are asset pack v1.6's sprites/trial,
+ * hud/runes and the eyes' Gaze frames): effects with no pixel art, such as soft glows (made once
+ * per game as a small canvas texture) and rings.
  */
 
 /**
@@ -30,31 +31,6 @@ export function makeSoftGlowTexture(scene: Phaser.Scene): void {
   texture.refresh();
   // Stretched when drawn, so smooth it (the game is pixelArt otherwise).
   texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
-}
-
-/**
- * A pixel-art texture from a rule: `colorAt(x, y)` gives each pixel's CSS colour, or null for a
- * clear one. For 16 × 16 sprites drawn in code.
- */
-export function makePixelTexture(
-  scene: Phaser.Scene,
-  key: string,
-  size: number,
-  colorAt: (x: number, y: number) => string | null,
-): void {
-  if (scene.textures.exists(key)) return;
-  const texture = scene.textures.createCanvas(key, size, size);
-  if (!texture) return;
-  const context = texture.getContext();
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const color = colorAt(x, y);
-      if (color === null) continue;
-      context.fillStyle = color;
-      context.fillRect(x, y, 1, 1);
-    }
-  }
-  texture.refresh();
 }
 
 /** A ring that grows from a point and fades (a pickup, the gate opening). */

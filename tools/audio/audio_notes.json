@@ -1,91 +1,100 @@
 {
-  "music": {
-    "mossy": "music/1_mossy",
-    "fungal": "music/2_fungal",
-    "bones": "music/3_bones",
-    "crystal": "music/4_crystal",
-    "flooded": "music/5_flooded",
-    "mines": "music/6_mines",
-    "forge": "music/7_forge",
-    "ante": "music/8_ante"
-  },
-  "ambience": {
-    "mossy": "sfx/amb_mossy_loop",
-    "fungal": "sfx/amb_fungal_loop",
-    "bones": "sfx/amb_bones_loop",
-    "crystal": "sfx/amb_crystal_loop",
-    "flooded": "sfx/amb_flooded_loop",
-    "mines": "sfx/amb_mines_loop",
-    "forge": "sfx/amb_forge_loop",
-    "ante": "sfx/amb_ante_loop"
-  },
-  "footsteps": {
-    "stone": [
-      "mossy",
-      "fungal",
-      "crystal",
-      "flooded"
-    ],
-    "sand": [
-      "bones"
-    ],
-    "dirt": [
-      "mines"
-    ],
-    "water": [
-      "flooded water tiles"
-    ],
-    "obsidian": [
-      "forge"
-    ],
-    "tile": [
-      "ante"
-    ],
-    "variants": 3,
-    "pattern": "sfx/step_{surface}_{1-3}"
-  },
-  "lava_sequence": [
-    "sfx/timer_warning_tick (last 10 s, once per second)",
-    "sfx/time_up_wyrm_roar",
-    "sfx/lava_vents_open",
-    "sfx/lava_flow_loop (loop while lava spreads)",
-    "sfx/lava_spread_{1-3} (per tile)",
-    "sfx/death_lava"
+ "music": {
+  "mossy": "music/1_mossy",
+  "fungal": "music/2_fungal",
+  "bones": "music/3_bones",
+  "crystal": "music/4_crystal",
+  "flooded": "music/5_flooded",
+  "mines": "music/6_mines",
+  "forge": "music/7_forge",
+  "ante": "music/8_ante"
+ },
+ "ambience": {
+  "mossy": "sfx/amb_mossy_loop",
+  "fungal": "sfx/amb_fungal_loop",
+  "bones": "sfx/amb_bones_loop",
+  "crystal": "sfx/amb_crystal_loop",
+  "flooded": "sfx/amb_flooded_loop",
+  "mines": "sfx/amb_mines_loop",
+  "forge": "sfx/amb_forge_loop",
+  "ante": "sfx/amb_ante_loop"
+ },
+ "footsteps": {
+  "stone": [
+   "mossy",
+   "fungal",
+   "crystal",
+   "flooded"
   ],
-  "run": [
-    "sfx/heart_lost",
-    "sfx/respawn_at_entry",
-    "sfx/wall_bump",
-    "sfx/maze_clear",
-    "sfx/game_over",
-    "sfx/chapter_complete_fanfare"
+  "sand": [
+   "bones"
   ],
-  "verdict": [
-    "sfx/verdict_more_hunters",
-    "sfx/verdict_fewer_hunters",
-    "sfx/verdict_no_change"
+  "dirt": [
+   "mines"
   ],
-  "enemy_alert": {
-    "bat": "sfx/alert_bat",
-    "spore": "sfx/alert_spore",
-    "rat": "sfx/alert_rat",
-    "golem": "sfx/alert_golem",
-    "eel": "sfx/alert_eel",
-    "kobold": "sfx/alert_kobold",
-    "imp": "sfx/alert_imp",
-    "drake": "sfx/alert_drake"
-  },
-  "ui": [
-    "sfx/ui_move",
-    "sfx/ui_select",
-    "sfx/ui_back"
+  "water": [
+   "flooded water tiles"
   ],
-  "formats": "each name exists as .ogg (Chrome/Firefox/Edge) and .mp3 (Safari)",
-  "looping": "music/*, sfx/amb_*_loop and sfx/lava_flow_loop are seamless: loop with Web Audio (AudioBufferSourceNode.loop = true)",
-  "suggested_volume": {
-    "music": 0.6,
-    "ambience": 0.4,
-    "sfx": 0.8
-  },
-  "lava_panic": "when vents open: music playbackRate ~1.12, duck ambience"
+  "obsidian": [
+   "forge"
+  ],
+  "tile": [
+   "ante"
+  ],
+  "variants": 3,
+  "pattern": "sfx/step_{surface}_{1-3}"
+ },
+ "lava_sequence": [
+  "sfx/timer_warning_tick (last 10 s, once per second)",
+  "sfx/time_up_wyrm_roar",
+  "sfx/lava_vents_open",
+  "sfx/lava_flow_loop (loop while lava spreads)",
+  "sfx/lava_spread_{1-3} (per tile)",
+  "sfx/death_lava"
+ ],
+ "run": [
+  "sfx/heart_lost",
+  "sfx/respawn_at_entry",
+  "sfx/wall_bump",
+  "sfx/maze_clear",
+  "sfx/game_over",
+  "sfx/chapter_complete_fanfare"
+ ],
+ "verdict": [
+  "sfx/verdict_more_hunters",
+  "sfx/verdict_fewer_hunters",
+  "sfx/verdict_no_change"
+ ],
+ "enemy_alert": {
+  "bat": "sfx/alert_bat",
+  "spore": "sfx/alert_spore",
+  "rat": "sfx/alert_rat",
+  "golem": "sfx/alert_golem",
+  "eel": "sfx/alert_eel",
+  "kobold": "sfx/alert_kobold",
+  "imp": "sfx/alert_imp",
+  "drake": "sfx/alert_drake"
+ },
+ "ui": [
+  "sfx/ui_move",
+  "sfx/ui_select",
+  "sfx/ui_back"
+ ],
+ "formats": "each name exists as .ogg (Chrome/Firefox/Edge) and .mp3 (Safari)",
+ "looping": "music/*, sfx/amb_*_loop and sfx/lava_flow_loop are seamless: loop with Web Audio (AudioBufferSourceNode.loop = true)",
+ "suggested_volume": {
+  "music": 0.6,
+  "ambience": 0.4,
+  "sfx": 0.8
+ },
+ "lava_panic": "when vents open: music playbackRate ~1.12, duck ambience",
+ "trials": {
+  "gaze_warning": "The Gaze: start it exactly as the 1 s warning starts; it cuts off sharp at 1.0 s, when the eyes open",
+  "gaze_spotted": "The Gaze: the hero started a step while the eyes were open (once per opening)",
+  "lights_out": "Lights Out: as the maze fades to dark",
+  "drake_step_1..3": "Lights Out: one per step of an unseen drake, picked at random; dry and centred, so set volume by BFS distance and pan by x",
+  "rune_pickup": "Sealed Gate: a rune taken",
+  "gate_unseal": "Sealed Gate: the last rune taken, with the seal-breaking frames",
+  "beam_reveal": "Lava Rush: as the beam lands on the exit"
+ }
 }

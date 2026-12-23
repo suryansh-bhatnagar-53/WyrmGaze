@@ -22,15 +22,39 @@ export interface AtlasFile {
   readonly frames: string;
 }
 
-/** The atlases. All tiny (about 8 KB together), so BootScene loads them before "Press any key". */
+/**
+ * The atlases. All tiny (about 21 KB together), so BootScene loads them before "Press any key", and
+ * every scene can count on them.
+ */
 export const ATLASES = {
   actors: { key: 'actors', image: 'assets/sprites/actors.png', frames: 'assets/sprites/actors.json' },
   /** The glowing pixels of each actor (eyes, flames), same frames as `actors`, drawn on top with ADD. */
   actorsGlow: { key: 'actors-glow', image: 'assets/sprites/actors_emissive.png', frames: 'assets/sprites/actors.json' },
+  /** look-2 … look+2, and for The Gaze wide-2 … wide+2, half and shut (pack v1.6). */
   wyrmEyes: { key: 'wyrm-eyes', image: 'assets/hud/wyrm_eyes.png', frames: 'assets/hud/wyrm_eyes.json' },
   hearts: { key: 'hearts', image: 'assets/hud/hearts.png', frames: 'assets/hud/hearts.json' },
   lava: { key: 'lava', image: 'assets/tiles/lava.png', frames: 'assets/tiles/lava.json' },
+  // Milestone 4, pack v1.6 (ASSETS.md, "Final trials").
+  /** Sealed Gate: the rune stones, the exit's seal and its breaking (TRIAL_FRAMES). */
+  trial: { key: 'trial', image: 'assets/sprites/trial.png', frames: 'assets/sprites/trial.json' },
+  trialGlow: { key: 'trial-glow', image: 'assets/sprites/trial_emissive.png', frames: 'assets/sprites/trial.json' },
+  /** Sealed Gate's rune counter in the HUD, beside the hearts: `full`, `empty`. */
+  runes: { key: 'runes', image: 'assets/hud/runes.png', frames: 'assets/hud/runes.json' },
+  /** The Wyrm's coin: `eye`, `flame` (the faces) and `edge0` … `edge2` (coinTossTimeline.ts's CoinFrame). */
+  coin: { key: 'coin', image: 'assets/sprites/coin.png', frames: 'assets/sprites/coin.json' },
+  coinGlow: { key: 'coin-glow', image: 'assets/sprites/coin_emissive.png', frames: 'assets/sprites/coin.json' },
 } as const satisfies Record<string, AtlasFile>;
+
+/**
+ * sprites/trial's frames: one rune stone per rune, in order (three different glyphs), the seal over
+ * the exit, and its breaking, played once at UNSEAL_FPS when the last rune is taken.
+ */
+export const TRIAL_FRAMES = {
+  runes: ['rune0', 'rune1', 'rune2'],
+  seal: 'exit_seal',
+  unseal: ['exit_unseal0', 'exit_unseal1', 'exit_unseal2', 'exit_unseal3'],
+} as const;
+export const UNSEAL_FPS = 10;
 
 /** The audio list (music, ambience, effects and footstep surfaces). Loaded by BootScene, about 3 KB. */
 export const AUDIO_LIST_FILE = 'assets/audio/audio.json';
@@ -185,7 +209,7 @@ export const SFX = {
   coinFlip: 'coin_flip',
   coinSpin: 'coin_spin_loop',
   coinLand: 'coin_land',
-  // Milestone 4, the final trial (stand-ins until asset pack v1.6: PLACEHOLDER_SFX).
+  // Milestone 4, the final trial (pack v1.6).
   beamReveal: 'beam_reveal',
   runePickup: 'rune_pickup',
   gateUnseal: 'gate_unseal',
@@ -194,27 +218,8 @@ export const SFX = {
   lightsOut: 'lights_out',
 } as const;
 
-/** Lights Out: a hunter's footstep in the dark, one of three at random. */
+/** Lights Out: a hunter's footstep in the dark, one of three at random (dry and centred: the game sets volume and pan). */
 export const DRAKE_STEP_SFX = ['drake_step_1', 'drake_step_2', 'drake_step_3'] as const;
-
-/**
- * Milestone 4's new sounds, by the names asset pack v1.6 will give them, each with an existing
- * sound to play until v1.6 is here. A sound is still loaded and played under its own name, only
- * from the stand-in's files, so nothing else changes when the real one arrives.
- * assets.test.ts fails once the pack has a sound that is still listed here: then delete the line.
- */
-export const PLACEHOLDER_SFX: Readonly<Record<string, string>> = {
-  beam_reveal: 'respawn_at_entry',
-  rune_pickup: 'ui_select',
-  gate_unseal: 'ladder_land',
-  gaze_warning: 'timer_warning_tick',
-  gaze_spotted: 'wyrm_laugh',
-  lights_out: 'wall_bump',
-  // The Forge's obsidian steps: the hero walks the Antechamber on 'tile', so the drakes sound different.
-  drake_step_1: 'step_obsidian_1',
-  drake_step_2: 'step_obsidian_2',
-  drake_step_3: 'step_obsidian_3',
-};
 
 /** One of these plays for each ring the lava spreads (not for each tile). */
 export const LAVA_SPREAD_SFX = ['lava_spread_1', 'lava_spread_2', 'lava_spread_3'] as const;
@@ -328,11 +333,9 @@ export function shippedFiles(mazes: readonly MazeAssetInfo[], list: AudioList, d
 // ---------------------------------------------------------------------------
 // Helpers.
 
-/** An effect's files: its own, or its stand-in's while the pack doesn't have it yet (PLACEHOLDER_SFX). */
+/** An effect's files, from audio.json's sfx table; its key in the audio cache is its name. */
 function effect(list: AudioList, name: string): SoundFile {
-  const standIn = PLACEHOLDER_SFX[name];
-  const source = list.sfx[name] === undefined && standIn !== undefined ? standIn : name;
-  return { key: name, files: audioFiles(lookUp(list.sfx, source, 'sfx')) };
+  return { key: name, files: audioFiles(lookUp(list.sfx, name, 'sfx')) };
 }
 
 function lookUp(table: Readonly<Record<string, string>>, key: string, what: string): string {

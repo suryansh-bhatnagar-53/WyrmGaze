@@ -1,8 +1,20 @@
 // The Gaze on screen (src/game/gazeTimeline.ts): the red edge and the HUD eyes' frames, driven by
 // the real rules' state tick by tick. Suryansh's D4: a soft pulse, never a flash.
 import { describe, expect, it } from 'vitest';
+import type { EnemyType } from '../../src/core/enemy';
+import { gazeTimingOf } from '../../src/core/trials/finalTrial';
 import { createTheGaze, gazeTiming, type TheGaze } from '../../src/core/trials/theGaze';
-import { OPEN_EDGE_ALPHA, SPOTTED_EDGE_ALPHA, gazeEdgeAlpha, gazeEyeFrame, spottedPulse } from '../../src/game/gazeTimeline';
+import { msToTicks } from '../../src/core/tuning';
+import { CARD_DEMOS, startDemo } from '../../src/game/cardDemos';
+import { allEnemyTypes, challengeById, demoMazeById } from '../../src/game/content';
+import {
+  GAZE_WARNING_SOUND_MS,
+  OPEN_EDGE_ALPHA,
+  SPOTTED_EDGE_ALPHA,
+  gazeEdgeAlpha,
+  gazeEyeFrame,
+  spottedPulse,
+} from '../../src/game/gazeTimeline';
 
 const TIMING = gazeTiming({ firstWarningMs: 7000, warningMs: 1000, openMs: 2000, cycleMs: 10000 });
 
@@ -65,5 +77,17 @@ describe("the HUD eyes' frame", () => {
     expect(gazeEyeFrame('warning', '-2')).toBe('half');
     expect(gazeEyeFrame('open', '-2')).toBe('wide-2');
     expect(gazeEyeFrame('open', '+0')).toBe('wide+0');
+  });
+});
+
+describe('the warning sound', () => {
+  // gaze_warning starts in the tick the warning starts and cuts off sharp as the eyes open, so the
+  // warning must last exactly as long as the sound: in the maze and in the card's demo.
+  it('lasts exactly as long as the warning (1.0 s), in the maze and in the demo', () => {
+    const maze = gazeTimingOf(challengeById('the-gaze'));
+    expect(maze.warningTicks).toBe(msToTicks(GAZE_WARNING_SOUND_MS));
+    const demo = startDemo('the-gaze', demoMazeById(CARD_DEMOS['the-gaze'].mazeId), allEnemyTypes()[0] as EnemyType, challengeById);
+    if (demo.trial.kind !== 'the-gaze') throw new Error('not The Gaze');
+    expect(demo.trial.rules.timing.warningTicks).toBe(msToTicks(GAZE_WARNING_SOUND_MS));
   });
 });

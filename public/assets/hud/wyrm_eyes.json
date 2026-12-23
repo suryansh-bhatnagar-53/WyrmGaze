@@ -99,12 +99,152 @@
     "w": 42,
     "h": 8
    }
+  },
+  "wide-2": {
+   "frame": {
+    "x": 210,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "sourceSize": {
+    "w": 42,
+    "h": 8
+   }
+  },
+  "wide-1": {
+   "frame": {
+    "x": 252,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "sourceSize": {
+    "w": 42,
+    "h": 8
+   }
+  },
+  "wide+0": {
+   "frame": {
+    "x": 294,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "sourceSize": {
+    "w": 42,
+    "h": 8
+   }
+  },
+  "wide+1": {
+   "frame": {
+    "x": 336,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "sourceSize": {
+    "w": 42,
+    "h": 8
+   }
+  },
+  "wide+2": {
+   "frame": {
+    "x": 378,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "sourceSize": {
+    "w": 42,
+    "h": 8
+   }
+  },
+  "half": {
+   "frame": {
+    "x": 420,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "sourceSize": {
+    "w": 42,
+    "h": 8
+   }
+  },
+  "shut": {
+   "frame": {
+    "x": 462,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 42,
+    "h": 8
+   },
+   "sourceSize": {
+    "w": 42,
+    "h": 8
+   }
   }
  },
  "meta": {
   "image": "wyrm_eyes.png",
   "size": {
-   "w": 210,
+   "w": 504,
    "h": 8
   },
   "scale": "1"

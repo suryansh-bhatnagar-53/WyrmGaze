@@ -9,7 +9,7 @@
  * lava losing the race).
  *
  * Where a demo differs from the trial in the Antechamber, it is said below (DEMO_HUNTER_SIGHT,
- * DEMO_GAZE_MS, DEMO_RUNE_PLACEMENT): a 15 × 7 maze is too small for some of the real numbers.
+ * DEMO_GAZE_SHUT_MS, DEMO_RUNE_PLACEMENT): a 15 × 7 maze is too small for some of the real numbers.
  */
 import { autopilotInput, createAutopilot, routeThrough, type Autopilot } from '../core/autopilot';
 import { challengeParam, type ChallengeDef } from '../core/challenge';
@@ -77,11 +77,14 @@ export const DEMO_HUNTER_SIGHT = 0;
 export const DOZING_STEP_MS = 60 * 60 * 1000;
 
 /**
- * The Gaze's demo keeps the real warning (1 s) and opening (2 s), but the first warning comes at
- * 1 s instead of 7 s and the cycle is 5 s instead of 10 s: 7 s of shut eyes is more walking than
- * a 15 × 7 maze has room for.
+ * The Gaze's demo takes the real warning (1 s) and opening (2 s) from challenges.json and shortens
+ * only the time the eyes stay shut: 1.5 s instead of 7 s, before the first warning and between
+ * openings alike. So the card shows the real rhythm: walk while they are shut, stop at the
+ * warning, stand still while they are open. Why 1.5 s: the hero walks 1.3 s, then 1.5 s, about
+ * 20 of the route's 24 steps, before its mistake in the second opening. At 2 s it would reach the
+ * exit before the second opening.
  */
-export const DEMO_GAZE_MS = { firstWarningMs: 1000, cycleMs: 5000 } as const;
+export const DEMO_GAZE_SHUT_MS = 1500;
 /** How long into the second opening The Gaze's hero stands still before its mistake. */
 export const DEMO_GAZE_MISTAKE_TICKS = msToTicks(500);
 
@@ -182,10 +185,14 @@ function demoTrial(card: CardTrial, challengeById: (id: ChallengeId) => Challeng
       return challengeTrial('lights-out', challengeById('lights-out'));
     case 'the-gaze': {
       const def = challengeById('the-gaze');
+      const warningMs = challengeParam(def, 'warningMs');
+      const openMs = challengeParam(def, 'openMs');
+      // As in the maze: shut, warning, open, then round again; only "shut" is the demo's own.
       const timing = gazeTiming({
-        ...DEMO_GAZE_MS,
-        warningMs: challengeParam(def, 'warningMs'),
-        openMs: challengeParam(def, 'openMs'),
+        firstWarningMs: DEMO_GAZE_SHUT_MS,
+        warningMs,
+        openMs,
+        cycleMs: DEMO_GAZE_SHUT_MS + warningMs + openMs,
       });
       return { kind: 'the-gaze', rules: createTheGaze(timing) };
     }

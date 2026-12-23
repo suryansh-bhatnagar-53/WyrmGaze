@@ -6,8 +6,8 @@ import {
   COIN_REST_Y,
   coinPose,
   cuesBetween,
+  eyesBlinkFrame,
   eyesLook,
-  eyesShut,
   FLIP_AT_MS,
   HALF_TURN_MS,
   HEARTBEAT_STOP_MS,
@@ -101,12 +101,14 @@ describe('the coin toss: the eyes', () => {
     expect([...looks].sort((a, b) => a - b)).toEqual([-2, -1, 0, 1, 2]);
   });
 
-  it('never blink until the coin has landed and the heartbeat stopped, then blink once', () => {
-    for (const ms of TIMES.filter((t) => t < HEARTBEAT_STOP_MS)) expect(eyesShut(ms)).toBe(false);
-    const shut = TIMES.filter((t) => eyesShut(t));
-    expect(shut.length).toBeGreaterThan(0);
-    expect(Math.min(...shut)).toBeGreaterThan(LAND_AT_MS);
-    // One blink: the shut moments are all in a row.
-    expect((shut[shut.length - 1] ?? 0) - (shut[0] ?? 0)).toBeLessThan(200);
+  it('never blink until the coin has landed and the heartbeat stopped, then blink once: half, shut, half', () => {
+    for (const ms of TIMES.filter((t) => t < HEARTBEAT_STOP_MS)) expect(eyesBlinkFrame(ms)).toBeNull();
+    const blinking = TIMES.filter((t) => eyesBlinkFrame(t) !== null);
+    expect(blinking.length).toBeGreaterThan(0);
+    expect(Math.min(...blinking)).toBeGreaterThan(LAND_AT_MS);
+    // One blink: the moments are all in a row, and the frames go half, shut, half.
+    expect((blinking[blinking.length - 1] ?? 0) - (blinking[0] ?? 0)).toBeLessThan(200);
+    const frames = blinking.map((t) => eyesBlinkFrame(t)).filter((frame, i, all) => frame !== all[i - 1]);
+    expect(frames).toEqual(['half', 'shut', 'half']);
   });
 });

@@ -58,7 +58,7 @@ export function createTrialView(
     case 'lavaRush':
       return createLavaRushView(scene, layout, sim.maze.exit, options.frame, play);
     case 'sealed-gate':
-      return createSealedGateView(scene, trial.rules, layout, sim.maze.exit, play);
+      return createSealedGateView(scene, trial.rules, layout, sim.maze.exit, litMaze, play);
     case 'the-gaze':
       return createGazeView(scene, trial.rules, options.frame, play);
     case 'lights-out':

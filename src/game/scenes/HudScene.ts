@@ -7,7 +7,6 @@ import { STARTING_HEARTS } from '../../core/tuning';
 import { ATLASES } from '../assets/manifest';
 import { isMuted } from '../audio/mute';
 import { COLORS, GAME_WIDTH, HUD_HEIGHT } from '../display';
-import { RUNE_COLOR } from '../render/sealedGateView';
 import { createWyrmEyes, type WyrmEyes } from '../render/wyrmEyes';
 import { SceneKey } from '../sceneKeys';
 import { addText } from '../ui/text';
@@ -23,8 +22,7 @@ export interface HudSceneData {
 
 /** Hearts (7 × 6 px) sit 9 px apart, as in the art pipeline's HUD. */
 const HEART_SPACING = 9;
-/** Sealed Gate's runes, under the hearts: 7 × 7 squares until v1.6's hud/runes `empty` / `full`. */
-const RUNE_SIZE = 7;
+/** Sealed Gate's runes (hud/runes, 7 × 7: `empty`, `full` once taken), in a row under the hearts. */
 const RUNE_ROW_Y = 21;
 
 /**
@@ -38,7 +36,7 @@ export class HudScene extends Phaser.Scene {
   private sim!: MazeSim;
   private trial: FinalTrial | null = null;
   private hearts: Phaser.GameObjects.Image[] = [];
-  private runeMarks: Phaser.GameObjects.Rectangle[] = [];
+  private runeMarks: Phaser.GameObjects.Image[] = [];
   private eyes!: WyrmEyes;
   private huntersLabel!: Phaser.GameObjects.Text;
   private stepsLabel!: Phaser.GameObjects.Text;
@@ -61,8 +59,7 @@ export class HudScene extends Phaser.Scene {
     this.runeMarks = [];
     if (data.trial?.kind === 'sealed-gate') {
       data.trial.rules.runes.forEach((_rune, i) => {
-        const mark = this.add.rectangle(8 + i * HEART_SPACING, RUNE_ROW_Y, RUNE_SIZE, RUNE_SIZE).setOrigin(0);
-        this.runeMarks.push(mark.setStrokeStyle(1, RUNE_COLOR));
+        this.runeMarks.push(this.add.image(8 + i * HEART_SPACING, RUNE_ROW_Y, ATLASES.runes.key, 'empty').setOrigin(0));
       });
     }
 
@@ -115,7 +112,9 @@ export class HudScene extends Phaser.Scene {
 
     if (this.trial?.kind === 'sealed-gate') {
       this.trial.rules.runes.forEach((rune, i) => {
-        this.runeMarks[i]?.setFillStyle(RUNE_COLOR, rune.taken ? 1 : 0);
+        const mark = this.runeMarks[i];
+        const frame = rune.taken ? 'full' : 'empty';
+        if (mark && mark.frame.name !== frame) mark.setFrame(frame);
       });
     }
 

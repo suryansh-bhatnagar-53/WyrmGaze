@@ -41,8 +41,15 @@ export function spottedPulse(ticksSinceSeen: number | null): number {
 }
 
 /**
- * The eyes' frame in the HUD. Asset pack v1.6 adds `shut`, `half` and `wide-2` … `wide+2` to the
- * eyes atlas; `look` is the usual frame's look index ('-2' … '+2', towards the hero).
+ * The length of `gaze_warning` (ASSETS.md: exactly 1.0 s). It starts in the tick the warning
+ * starts and cuts off sharp as the eyes open, so the warning must last exactly this long (tested).
+ */
+export const GAZE_WARNING_SOUND_MS = 1000;
+
+/**
+ * The eyes' frame in The Gaze (the eyes atlas, pack v1.6): `shut`, `half` for the warning, and
+ * `wide-2` … `wide+2` when open; `look` is the usual frame's look index ('-2' … '+2', towards the
+ * hero).
  */
 export function gazeEyeFrame(phase: GazePhase, look: string): string {
   if (phase === 'shut') return 'shut';

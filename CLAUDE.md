@@ -127,7 +127,8 @@ npm run preview      serve dist/ locally
 3. **Seeded randomness** for maze order, enemy wandering, rune-key placement and the coin toss.
    Never call `Math.random()` inside `core/`.
 4. **One Phaser scene per screen** (section 6), with Pause and Options as overlays, **plus one
-   invisible `AssetScene` that owns loading and music** (it runs for the whole game).
+   invisible `AssetScene` that owns loading and music** (it runs for the whole game), **plus helper
+   scenes that run beside a screen** (the HUD, a card's demo).
 5. **Content as data.** Mazes are text grids in JSON; environments, enemy types and challenges are
    JSON too. **Shortest path and par are computed with BFS when a maze loads**, never typed by hand.
 6. **Challenges and enemy abilities are plug-ins** using a few hooks: `onMazeStart`, `onTick`,
@@ -149,10 +150,12 @@ anything from `game/`, and may not use `Math.random`, `Date.now`, `window`, `doc
 ```
 .github/workflows/deploy.yml  CI: npm ci -> typecheck -> lint -> test -> build -> deploy to Pages
 docs/screenshots/             images for the README
-ASSETS.md                     the asset pack's own notes (pack v1.4): what each file is, the lighting formula,
-                              the ladder transition
+ASSETS.md                     the asset pack's own notes (pack v1.6): what each file is, the lighting formula,
+                              the ladder transition, the title screen, the final trials' art and sounds
 public/assets/                the asset pack: GENERATED OUTPUT, never hand-edited (section 10)
-  sprites/ hud/ tiles/        atlases (png + Phaser JSON hash): actors (+ emissive), Wyrm's eyes, hearts, lava
+  sprites/ hud/ tiles/        atlases (png + Phaser JSON hash): actors (+ emissive), Wyrm's eyes (with The Gaze's
+                              frames), hearts, lava; since v1.6 sprites/trial (+ emissive), sprites/coin (+ emissive),
+                              hud/runes
   mazes/                      <id>.albedo/.light/.emissive/.receive.png per maze, from tools/art/render_mazes.py
                               (<id>.preview.png too: git-ignored, never shipped)
   demos/                      the same four layers for the cards' 15 × 7 demo mazes (240 × 112), from the same
@@ -161,6 +164,8 @@ public/assets/                the asset pack: GENERATED OUTPUT, never hand-edite
   ladder/                     the ladder between mazes: shaft strip and bottom piece, hero climb frames (+ glow),
                               torch flames, ladder.json (every number of the scene)
   logo/                       the SURYABIT GAMES logo: not used until Milestone 5, not shipped
+  title/                      the title screen (pack v1.5: background loop video, poster, wordmark, eyes, title.json):
+                              not used until Milestone 5, not shipped (a test checks)
 scripts/publicFiles.js        Node helpers for vite.config.ts and the tests: read public/ files, readMazeDefs(),
                               readDemoDefs(), shipOnly() (the Vite plugin that copies only the listed files to
                               dist/); .d.ts for TypeScript
@@ -224,10 +229,10 @@ src/
     content.ts                every maze in data/mazes/ (import.meta.glob); mazeById(), mazePool(), caveFor(),
                               allMazes(), allEnemyTypes(), allEnvironments(), mazeAssetInfoFor(), allChallenges(),
                               challengeById(); the demo mazes in data/demos/: demoMazeById(), allDemoMazes()
-    assets/manifest.ts        every asset path and key in one place: ATLASES, bootFiles() (the first load), maze
-                              and demo layers, the ladder's files and sounds, SFX names, PLACEHOLDER_SFX (stand-ins until
-                              pack v1.6), audio.json reader, shippedFiles() (what goes in dist/). Type-only
-                              imports, because vite.config.ts and Node tests import it too (no Phaser)
+    assets/manifest.ts        every asset path and key in one place: ATLASES, TRIAL_FRAMES and UNSEAL_FPS (Sealed
+                              Gate's sprites), bootFiles() (the first load), maze and demo layers, the ladder's
+                              files and sounds, SFX names, audio.json reader, shippedFiles() (what goes in dist/).
+                              Type-only imports, because vite.config.ts and Node tests import it too (no Phaser)
     assets/mazeArtLedger.ts   each maze's art in tries: loading / ready / retry / failed, which files failed, the
                               10 s request time-out, 2 failed tries in a row = placeholder (no Phaser,
                               unit-tested); AssetScene feeds it the loader's events
@@ -242,13 +247,14 @@ src/
     lavaRushTimeline.ts       Lava Rush on screen, from the sim's clock: beamStrength(), beamAppearsOn(),
                               countdownDigit() (no Phaser, unit-tested)
     gazeTimeline.ts           The Gaze on screen: gazeEdgeAlpha() (the red edge, a soft pulse when seen),
-                              gazeEyeFrame() (no Phaser, unit-tested)
+                              gazeEyeFrame(), GAZE_WARNING_SOUND_MS (the warning lasts as long as its sound; no
+                              Phaser, unit-tested)
     lightsOutTimeline.ts      Lights Out: lightsOutDarkness() (the fade), hunterVisibility(), drakeStepVolume(),
                               drakeStepPan() (no Phaser, unit-tested)
     judgementTimeline.ts      the Judgement screen as data: markerStops(), MOOD_ZONES, moodPosition(),
                               judgementReveal() (when each chip and the outcome show); no Phaser, unit-tested
     coinTossTimeline.ts       the coin toss as data: COIN_CUES (the sounds' order), coinPose() (where the coin is,
-                              which face), eyesLook(), eyesShut(); no Phaser, unit-tested
+                              which frame of sprites/coin), eyesLook(), eyesBlinkFrame(); no Phaser, unit-tested
     cardText.ts               the cards' words (D11): cardText() (title, the Wyrm's words, the rule line),
                               pickedByFor(); no Phaser, unit-tested
     cardDemos.ts              the cards' looping demos: CARD_DEMOS (maze, seed, drakes, script), startDemo(),
@@ -275,10 +281,11 @@ src/
                               createTrialView() picks the trial's own view; TrialViewOptions: the frame its
                               overlays cover (the play area, or a demo's box) and whether it plays sounds
     render/wyrmEyes.ts        createWyrmEyes(): the Wyrm's eyes looking towards the hero, The Gaze's shut / half /
-                              wide (placeholders until pack v1.6); the HUD's (2×) and The Gaze demo's (1×)
-    render/trialArt.ts        the trials' shapes drawn in code until pack v1.6; TRIAL_OVERLAY_DEPTH
+                              wide frames; the HUD's (2×) and The Gaze demo's (1×)
+    render/trialArt.ts        what the trials still draw in code (soft glows, rings); TRIAL_OVERLAY_DEPTH
     render/lavaRushView.ts    Lava Rush: the beam over the exit (drawn in code) and the big 5-4-3-2-1 digits
-    render/sealedGateView.ts  Sealed Gate: the runes and the seal over the exit; RUNE_COLOR (also the HUD's)
+    render/sealedGateView.ts  Sealed Gate: the rune stones (1 px bob) and the seal over the exit, lit like the actors
+                              with their glow added; the seal breaks once at 10 fps
     render/gazeView.ts        The Gaze: the red edge round the maze, its two sounds (the eyes: wyrmEyes.ts)
     render/lightsOutView.ts   Lights Out: darkens the lit maze, the drakes' steps; a fallback darkness without
                               the shader
@@ -325,13 +332,13 @@ private/                      git-ignored: never committed
 | Title | New Game · Continue (greyed with no save) · Options · Exit | Intro / Options overlay / Thanks |
 | Intro | intro video; hold Space ~1 s to skip | Maze 1 of a new run (no ladder: the intro ends with the hero falling into it) |
 | Ladder | the hero climbs down a torch-lit shaft, lands and fades into the maze, with "MAZE n/6" and the cave's name; also the loading screen (section 10, "The ladder"). Enter or Space skips to the fade once the next maze has loaded | Maze |
-| Maze + Hud | a maze; the HUD is a parallel scene drawn on top. The run (`core/run.ts`) travels in the scene data from screen to screen | Verdict / Judgement / ChapterComplete / GameOver |
+| Maze + Hud | a maze; the HUD is a helper scene drawn on top (architecture rule 4). The run (`core/run.ts`) travels in the scene data from screen to screen | Verdict / Judgement / ChapterComplete / GameOver |
 | Pause (overlay) | Resume (3-2-1 countdown) · Options · Quit to title; Esc resumes; hiding the tab pauses | Maze / Options / Title |
 | Options (overlay) | Audio, Display, Gameplay, Accessibility, Data | back to Title or Pause |
 | Verdict | after mazes 1–4: the Wyrm's words + the real hunter change after the clamp (the Wyrm taunts instead when the cap or floor stops it) | Ladder, then the next Maze |
 | Judgement | after the Forge: five verdict chips (the Forge's revealed last), the mood bar fills, then laugh / "meh" / coin toss; Enter during the reveal shows it all | ChallengeCard / LavaRushCard / CoinToss |
 | CoinToss | the Wyrm's eyes stare while the coin flies up, spins and lands: eye sigil = challenge, flame sigil = Lava Rush; Enter during the toss lands it at once | a card |
-| ChallengeCard, LavaRushCard + CardDemo | the trial's name, the Wyrm's words (by how it was picked), one rule line, a looping live demo (CardDemo, a parallel scene like the HUD), Replay (R), Ready (Enter) | Ladder, then Maze 6 (final trial) |
+| ChallengeCard, LavaRushCard + CardDemo | the trial's name, the Wyrm's words (by how it was picked), one rule line, a looping live demo (CardDemo, a helper scene like the HUD), Replay (R), Ready (Enter) | Ladder, then Maze 6 (final trial) |
 | GameOver | BURNED or CAUGHT; the first reveal of steps against par (each cleared maze, then the fatal one); Try again · Title; Esc = Title | Ladder, then Maze 1 of a new run (no intro) / Title |
 | ChapterComplete | steps against par for all 6 mazes | Title |
 | Thanks | "Exit" in the browser (a page can't close its own tab) | Title |
@@ -751,8 +758,10 @@ sees. Lose distance = detect + 3.
   and sways from side to side (18 half turns of 144 ms: a face catches the light about 7 times a
   second), and `coin_land` as it drops onto its spot showing the run's coin, at about 3.6 s. The
   eyes follow the coin and never blink until it has landed; the heartbeat stops 0.3 s after the
-  landing and the eyes blink once 0.3 s after that. The coin's faces are drawn in code until pack
-  v1.6 (`sprites/coin`: `eye`, `flame`, `edge0..2`). Enter during the toss lands it at once.
+  landing and the eyes blink once 0.3 s after that (`half`, `shut`, `half`, 50 ms each). The coin is
+  pack v1.6's `sprites/coin` at 2×: the spin plays `eye`, `edge0`, `edge1`, `edge2`, `edge1`,
+  `edge0`, `flame`, … (24 ms a frame), and its glowing sigils (`coin_emissive`) are added on top.
+  Enter during the toss lands it at once.
 
 **Cards:**
 - A **challenge card** shows a name, one rule line, a looping demo, Replay (R) and Ready (Enter).
@@ -816,8 +825,10 @@ sees. Lose distance = detect + 3.
   - **The Gaze:** two drakes doze (an hour a tile) in the far top corridor. The hero walks while the
     eyes are shut and stands still from each warning, so the first opening passes; half a second into
     the second opening it takes a step: seen, both drakes charge, and the demo starts again before
-    they arrive. Timing: first warning at 1 s and a 5 s cycle (real warning 1 s and opening 2 s; the
-    Antechamber's 7 s and 10 s don't fit a small maze). The eyes sit on the top wall row at 1×.
+    they arrive. Timing: the real warning (1 s) and opening (2 s) from `challenges.json`; only the
+    shut time is the demo's own, 1.5 s instead of 7 s, before the first warning and between openings
+    alike (`DEMO_GAZE_SHUT_MS`; at 2 s the hero would reach the exit before the second opening). The
+    eyes sit on the top wall row at 1×.
   - **Lights Out:** the real trial. Two drakes wander in a wing joined to the maze only through the
     entry's safe zone (which hunters never enter); the hero stands in the dark for 2.5 s, so a drake
     is seen stepping out of the dark into the torch light, then walks to the glowing exit.
@@ -858,17 +869,22 @@ sees. Lose distance = detect + 3.
   the rules and the maze's rune stream picks one (`pickRunePair()`). On the Antechamber (shortest
   58) that is a walk of 78–118 steps: 1,776 pairs of the about 7,700 that meet the distance rules
   (23%), listed in about 20 ms as the maze starts. An empty list would be a content error; the
-  trial validator checks it never is. On screen: the
-  runes glow where they lie (drawn in code), the seal sits on the exit and flares while the hero
-  stands on it, and the HUD shows the runes held under the hearts.
+  trial validator checks it never is. On screen (pack v1.6, `sprites/trial`): a rune stone on
+  each rune's tile (`rune0`, `rune1`: a different glyph each), floating with a 1 px bob, its glyph
+  shimmering slowly; the seal (`exit_seal`) on the exit, which flares while the hero stands on it;
+  when the last rune is taken, `exit_unseal0..3` once at 10 fps, then nothing. Stones and seal are
+  lit like the actors (the light where they lie, never below 0.62) with their glowing pixels added
+  on top. The HUD shows the runes held under the hearts (`hud/runes`: `empty`, `full`).
 - **The Gaze** (`core/trials/theGaze.ts`): a fixed cycle from the maze's start: shut 7 s, warning
   1 s (`gaze_warning`), open 2 s, then every 10 s (warnings at 7, 17, 27 s …). **Starting a step**
   while the eyes are open is seen (`onPlayerStep`, which runs before `onTick` updates the eyes, so a
   step started in the tick they open, or already under way, is safe). Being seen recruits every
   hunter a shout could (alive, wandering or searching, not cooling down) wherever it is
-  (`recruitAll()`), plays `gaze_spotted`, and happens **once per opening**. On screen: the HUD eyes
-  are shut, half open or wide (placeholders: the usual frame squashed or stretched and tinted red
-  until pack v1.6), and a faint red edge round the maze fades in while they are open and swells
+  (`recruitAll()`), plays `gaze_spotted`, and happens **once per opening**. `gaze_warning` is
+  exactly 1.0 s: it starts in the tick the warning starts and cuts off as the eyes open, so the
+  warning must stay exactly 1 s (`GAZE_WARNING_SOUND_MS`, tested). On screen: the HUD eyes show the
+  eyes atlas's `shut`, `half` (the warning) and `wide-2` … `wide+2` (open, looking at the hero; pack
+  v1.6), and a faint red edge round the maze fades in while they are open and swells
   once, over 0.25 s and back over 0.75 s, when the hero is seen (`gazeTimeline.ts`; a test checks it
   never changes by more than 0.04 a tick).
 - **Lights Out** (`core/trials/lightsOut.ts`: no hooks, the rules are unchanged): the maze appears
@@ -1261,12 +1277,11 @@ Rules settled after the original brief, with the date they were decided:
   - **Small calls (open to change):**
     - The demos: drakes see nothing (detect 0); The Gaze's drakes doze in the far corridor; Lights
       Out's wing joins the maze only through the safe zone; Sealed Gate has no drakes; Lava Rush's
-      hero sets off at "4"; The Gaze's demo uses a 1 s first warning and a 5 s cycle; demo runes 4
-      steps apart with a 6–40 step detour; sound on the first run and after Replay only; no white
-      flash on a demo's clear; The Gaze demo's eyes at 1× on the top wall row.
-    - `CardDemoScene` is a parallel scene beside the card, like the HUD beside a maze. Architecture
-      rule 4 names one scene per screen plus AssetScene, so whether rule 4 should mention parallel
-      scenes is for Suryansh.
+      hero sets off at "4"; demo runes 4 steps apart with a 6–40 step detour; sound on the first run
+      and after Replay only; no white flash on a demo's clear; The Gaze demo's eyes at 1× on the top
+      wall row. (The Gaze demo's timing changed after Suryansh's review: next entry.)
+    - `CardDemoScene` is a helper scene beside the card, like the HUD beside a maze. (Approved
+      after Suryansh's review, and architecture rule 4 reworded: next entry.)
     - The Judgement's timing: chips every 0.45 s, the Forge's after 1 s, 0.3 s slides, 0.7 s before
       the outcome.
     - The coin: about 7 shimmers a second (to match `coin_spin_loop`; see the Milestone 5 note on
@@ -1274,6 +1289,34 @@ Rules settled after the original brief, with the date they were decided:
     - `lavaRush.test.ts` has a 30 s time-out (it plays hundreds of starts on the real rules).
   - **The Wyrm's and coin-toss sounds now load and ship** with the common sounds (`wyrm_laugh`,
     `wyrm_meh`, `heartbeat_loop`, `coin_flip`, `coin_spin_loop`, `coin_land`).
+  - Committed as `e375d98`.
+- **2026-12-23, after Suryansh's Milestone 4 review:**
+  - **Helper scenes approved:** architecture rule 4 now reads "one scene per screen, plus
+    AssetScene, plus helper scenes that run beside a screen (the HUD, a card's demo)".
+  - **The Gaze demo teaches the real rhythm:** the real warning (1 s) and opening (2 s), and only
+    the shut time shortened, to one number used before the first warning and between openings
+    (`DEMO_GAZE_SHUT_MS`, 1.5 s). Before, the warning and opening were already real, but the eyes
+    stayed shut 1 s before the first warning and 2 s between openings. 1.5 s, not 2 s: the hero's
+    walking time (1.3 s, then 1.5 s) stays the same as before, and at 2 s it would reach the exit
+    before the second opening (the rule test fails). A test pins the rhythm; seeds 1–300 still all
+    pass.
+- **2026-12-23, asset pack v1.6** (Suryansh: swap the stand-ins for the real art and sounds under
+  the same names; section 10):
+  - **Stand-ins gone:** `PLACEHOLDER_SFX` and the test that said when to remove each line; the
+    eyes' squashed placeholders; the rune, seal and coin textures drawn in code.
+  - **Boot loads the three new atlases** (`trial`, `coin`, `runes`, with the two glow layers; about
+    8 KB), so a trial never waits for its art. The first-load guard on files besides the code went
+    from 20 KB to 30 KB (about 25 KB now).
+  - **Rune stones and the seal are lit like the actors** (tinted by the light where they lie, glow
+    added on top), so in Lights Out they sink into the dark with everything else.
+  - **The coin's blink is `half`, `shut`, `half`** (50 ms each), the eyes atlas's own frames.
+    `CoinPose.side` is gone: the frame name says it.
+  - **`gaze_warning` starts with the warning:** checked in the browser on The Gaze's demo, the
+    sound at 792 ms and the `half` frame at 793 ms (one frame apart); 1,000 ms long, decoded.
+  - **Kept in code** (effects, not pixel art): the seal's soft violet glow (it flares and turns gold
+    as before) and the ring when a rune is taken.
+  - **First load measured** on the production build: 457 KB of compressed bodies, 464 KB with
+    headers, of the 600 KB budget.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -1281,10 +1324,12 @@ Rules settled after the original brief, with the date they were decided:
 ## 10. Art and audio
 
 Milestones 0–3A used placeholder boxes. Since **Milestone 3B** the game uses Suryansh's asset pack
-(v1.4 since the ladder; `ASSETS.md` describes every file), made by the Python pipeline in `tools/`.
-v1.3's title theme is in the repo but not loaded or shipped until Milestone 5 uses it. Its Wyrm's
-and coin-toss sounds load with the common sounds since Milestone 4 (the Judgement, the coin toss and
-the challenge card; `wyrm_laugh` also stands in for `gaze_spotted`).
+(v1.6 since 2026-12-23; `ASSETS.md` describes every file), made by the Python pipeline in `tools/`.
+v1.3's title theme and v1.5's title screen (`public/assets/title/`, with three OFL fonts in
+`tools/art/fonts/`) are in the repo but not loaded or shipped until Milestone 5 uses them. v1.3's
+Wyrm's and coin-toss sounds load with the common sounds since Milestone 4, and v1.6 brought the
+judgement's and the final trials' own art and sounds (below), so nothing in Milestone 4 is a
+stand-in any more.
 
 **The pack is generated output. Never hand-edit its PNGs, JSON or audio.** If something in it is
 wrong or missing, tell Suryansh, who fixes the pack. Re-running `tools/art/render_mazes.py` (with
@@ -1374,28 +1419,23 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
   0.3 s later; maze clear; the lava death. Pause pauses the lava loop and the ambience.
 - **Screens:** menu move / select / back on every menu; verdict stingers (more, fewer, same
   hunters); the Game Over and Chapter Complete stingers.
-- **Stand-in sounds (Milestone 4):** the new sounds are played by the names asset pack v1.6 will
-  give them (`gaze_warning`, `gaze_spotted`, `lights_out`, `drake_step_1..3`, `rune_pickup`,
-  `gate_unseal`, `beam_reveal`). Until v1.6 arrives, `PLACEHOLDER_SFX` in `manifest.ts` loads each
-  under its own name from an existing sound's files: `beam_reveal` ← `respawn_at_entry`,
-  `rune_pickup` ← `ui_select`, `gate_unseal` ← `ladder_land`, `gaze_warning` ← `timer_warning_tick`,
-  `gaze_spotted` ← `wyrm_laugh`, `lights_out` ← `wall_bump`, `drake_step_1..3` ← `step_obsidian_1..3`
-  (the Forge's floor, so the drakes don't sound like the hero on the Antechamber's tile).
-  `assets.test.ts` fails once the pack has a sound that still has a stand-in: then delete its line.
-  `playSfx()` takes a pan (−1 … 1) for the drakes' steps.
-- **The trials' art is drawn in code until pack v1.6** (`render/trialArt.ts`), and the names v1.6
-  will use are kept for it: `sprites/trial` `rune0..2`, `exit_seal`, `exit_unseal0..3`; `hud/runes`
-  `empty` / `full`; the eyes atlas's `shut`, `half`, `wide-2` … `wide+2` (HudScene uses those frames
-  as soon as the atlas has them).
+- **The final trials' sounds (pack v1.6; ASSETS.md, "Final trials"):** `gaze_warning` (exactly
+  1.0 s, started with the warning), `gaze_spotted`, `lights_out`, `drake_step_1..3` (dry and
+  centred: the game sets volume and pan; `playSfx()` takes a pan, −1 … 1), `rune_pickup`,
+  `gate_unseal`, `beam_reveal`. Until v1.6 each played from an existing sound's files under its own
+  name (`PLACEHOLDER_SFX`, removed on 2026-12-23 with the test that said when).
+- **The final trials' art (pack v1.6):** the eyes atlas's `shut`, `half`, `wide-2` … `wide+2` (the
+  HUD at 2×, The Gaze's demo at 1×, the coin toss at 4×); `sprites/trial` (`rune0..2`, `exit_seal`,
+  `exit_unseal0..3`, + `trial_emissive`); `hud/runes` (`empty`, `full`); `sprites/coin` (`eye`,
+  `flame`, `edge0..2`, + `coin_emissive`). Their glow layers (emissive) share the frames JSON and are
+  drawn on top with ADD, like the actors'. All three atlases load in Boot (about 8 KB). Still drawn
+  in code (`render/trialArt.ts` and the views), because they are effects, not pixel art:
   - **Lava Rush's beam** (`render/lavaRushView.ts`): two small canvas textures (a shaft, a round
-    glow) stretched over the exit with the ADD blend, so the camera's bloom catches them.
-  - **Sealed Gate:** a cyan diamond per rune with a soft glow (ADD), a violet slab with a cross over
-    the exit; a ring when a rune is taken, and the seal swells and fades 0.3 s later when the last one
-    is (`rune_pickup`, then `gate_unseal`). In the HUD, two 7 × 7 squares under the hearts.
+    glow) stretched over the exit with the ADD blend, so the camera's bloom catches them; the
+    countdown's digits are text.
+  - **Sealed Gate:** a ring when a rune is taken, and a soft violet glow under the seal (it flares
+    while the hero stands on the sealed exit; gold, fading, as the seal breaks).
   - **The Gaze:** a red edge texture (clear in the middle) over the play area, under the HUD.
-  - **The coin** (CoinTossScene): each sigil drawn in code (an eye, a flame) on a 24 × 24 coin at 2×,
-    and the edge frames as the face squashed (0.7, 0.4, 0.12), until v1.6's `sprites/coin`. The big
-    eyes' blink is the usual frame squashed until v1.6's `shut`.
   - Everything a trial draws over the actors (beam, digits, red edge, Lights Out's fallback) is at
     `TRIAL_OVERLAY_DEPTH`; runes and the seal are made before the actors, so they walk over them.
 - **Lights Out in the shader:** two more uniforms do the darkness (`uDarkness`, faded in by the
@@ -1405,11 +1445,14 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
 
 **Loading and what ships:**
 - Boot loads the atlases and `audio.json` before "Press any key" (`bootFiles()`; first load budget:
-  **at most 600 KB compressed** before that screen; 439 KB measured with the ladder, the JS bundle
-  433 KB of it). `AssetScene` then loads the ladder (art, `ladder.json`, its sounds; about 90 KB of
-  images), the common sounds, and each maze's four layers, music, ambience, alert and footsteps:
-  maze 1's during the Intro, the next maze's after the current one's. Other caves' music and
-  ambience are released from memory.
+  **at most 600 KB compressed** before that screen. Measured after pack v1.6 on the production
+  build (`npm run preview`, gzip like GitHub Pages): 23 requests, 457 KB of compressed bodies,
+  464 KB with headers, the JS bundle 444 KB of it; `assets.test.ts` keeps the files besides the
+  code under 30 KB, about 25 KB now). A frames JSON shared by an atlas and its glow is requested
+  twice (Phaser loads one per atlas key; about 0.7 KB compressed in all). `AssetScene` then
+  loads the ladder (art, `ladder.json`, its sounds; about 90 KB of images), the common sounds, and
+  each maze's four layers, music, ambience, alert and footsteps: maze 1's during the Intro, the
+  next maze's after the current one's. Other caves' music and ambience are released from memory.
 - **A failed file is tried again:** a sound the next time its maze is prefetched, a ladder file the
   next time a ladder is wanted, a maze's art (`assets/mazeArtLedger.ts`) the next time it is
   prefetched or entered, or at once if a maze or the ladder is waiting for it on screen.
@@ -1445,12 +1488,17 @@ other 9 challenges and the other 5 enemy abilities.
 | 1 | **Vertical slice:** one maze + loader, BFS shortest path and par with tests, movement with one queued input, one enemy type (wander, detect, shout, chase with ramp and cap, search, safe zone), timer, lava flood fill that kills everyone, hearts + respawn invulnerability, HUD with tracking eyes, placeholder boxes and beeps. **Gate:** playtest "is running and escaping fun?" | Done (2026-12-19); gate passed 2026-12-21, tag `v0.1-slice` |
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
 | 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | Done (2026-12-22): 3A `ba6414e`, 3B `355d7b9`, then the maze-art fix `c822915` and the amphibious eel `c41876b`; tag `v0.3-content` |
-| 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Built (2026-12-23), all 13 steps; waiting for Suryansh's hand test. Checkpoints `5984fd0` (steps 1–3), `99c495d` (steps 4–8), then steps 9–13 |
+| 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Built (2026-12-23), all 13 steps; waiting for Suryansh's hand test. Checkpoints `5984fd0` (steps 1–3), `99c495d` (steps 4–8), steps 9–13 `e375d98`, then asset pack v1.6 (real art and sounds) |
 | 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | Not started |
 
 **Notes for Milestone 5:**
 - **Reduce flashes** (Options → Accessibility): the coin's ~7 shimmers a second should be dimmed or
   slowed (common guidance is no more than 3 flashes a second).
+  - Slowing the spin would also fix a smaller problem: a spin frame lasts 24 ms, so below about
+    42 fps some frames are never drawn. In a throttled browser tab running at 34 fps, a face was
+    sometimes skipped. At 60 fps every frame shows (`coinTossTimeline.test.ts` checks the order).
+- **Credits** (ASSETS.md): pack v1.5's title wordmark uses New Rocker and Cinzel (SIL Open Font
+  License 1.1, licences in `tools/art/fonts/`); credit them on a Credits screen if there is one.
 
 After the first push, Suryansh must set **Settings → Pages → Source: GitHub Actions** once, or the
 deploy job fails.

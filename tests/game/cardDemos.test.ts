@@ -3,11 +3,15 @@ import { distanceAt, UNREACHABLE } from '../../src/core/bfs';
 import { isOpenTile } from '../../src/core/maze';
 import type { SimEvent } from '../../src/core/mazeSim';
 import { currentTile, drawnPosition, isMoving } from '../../src/core/mover';
+import { gazeTimingOf } from '../../src/core/trials/finalTrial';
 import { LAVA_RUSH_BURN_TICK, LAVA_RUSH_TIMER_TICKS } from '../../src/core/trials/lavaRush';
 import { huntersInEarshot } from '../../src/core/trials/lightsOut';
+import type { GazeTiming } from '../../src/core/trials/theGaze';
+import { msToTicks } from '../../src/core/tuning';
 import {
   CARD_DEMOS,
   DEMO_GAZE_MISTAKE_TICKS,
+  DEMO_GAZE_SHUT_MS,
   DEMO_GRID,
   MAX_DEMO_TICKS,
   demoOver,
@@ -82,6 +86,20 @@ describe('card demos: every demo', () => {
 });
 
 describe('card demos: each shows its rule', () => {
+  it("The Gaze's demo has the real warning and opening; only the shut time is shorter, the same every time round", () => {
+    const run = startDemo('the-gaze', demoMazeById(CARD_DEMOS['the-gaze'].mazeId), drake, challengeById);
+    if (run.trial.kind !== 'the-gaze') throw new Error('not The Gaze');
+    const real = gazeTimingOf(challengeById('the-gaze'));
+    const demo = run.trial.rules.timing;
+    expect(demo.warningTicks).toBe(real.warningTicks);
+    expect(demo.openTicks).toBe(real.openTicks);
+    const shutBetween = (timing: GazeTiming): number => timing.cycleTicks - timing.warningTicks - timing.openTicks;
+    expect(demo.firstWarningTicks).toBe(msToTicks(DEMO_GAZE_SHUT_MS));
+    expect(shutBetween(demo)).toBe(demo.firstWarningTicks);
+    expect(shutBetween(real), 'the maze does the same: shut as long before the first warning as between').toBe(real.firstWarningTicks);
+    expect(demo.firstWarningTicks).toBeLessThan(real.firstWarningTicks);
+  });
+
   it('The Gaze: the hero stands still through the first opening, then moves in the second and every drake comes', () => {
     const run = startDemo('the-gaze', demoMazeById(CARD_DEMOS['the-gaze'].mazeId), drake, challengeById);
     if (run.trial.kind !== 'the-gaze') throw new Error('not The Gaze');

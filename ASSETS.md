@@ -1,4 +1,8 @@
-# WyrmGaze asset pack v1.4 (Milestones 3B, 4 and the ladder transition)
+# WyrmGaze asset pack v1.6 (Milestones 3B, 4, 5 and the ladder transition)
+
+**Changes in v1.6:** the art and sounds for the Wyrm's judgement and the final trials (Milestone 4), replacing Claude Code's stand-ins: the HUD eyes gain `wide-2` … `wide+2`, `half` and `shut`; new `sprites/trial` (rune stones, the exit seal and its breaking), `sprites/coin` and `hud/runes`; nine sounds (`gaze_warning`, `gaze_spotted`, `lights_out`, `drake_step_1..3`, `rune_pickup`, `gate_unseal`, `beam_reveal`). New scripts `tools/art/trial_art.py` and `tools/audio/sfx_trials.py`. The five `look` eye frames are byte-identical to before. See "Final trials" below.
+
+**Changes in v1.5:** the title screen for Milestone 5: `public/assets/title/` (a 12 s background loop video, its poster frame, the wordmark, the Wyrm's eyes, `title.json`), `tools/art/title_bg.py`, and three fonts in `tools/art/fonts/` with their licences. See "Title screen" below. Nothing else changed.
 
 **Changes in v1.4:** the ladder transition between mazes: `public/assets/ladder/` (art + `ladder.json`) and five sounds (`ladder_step_1..3`, `torch_crackle_loop`, `ladder_land`). See "Ladder transition" below.
 
@@ -18,17 +22,22 @@ The scripts in `tools/` are code and fall under the repo's MIT licence.
 |---|---|---|
 | `public/assets/sprites/actors.png` + `.json` | hero, bat, spore, rat, golem, eel, kobold, imp, drake | 16×16 each, 1 frame each, Phaser JSON-hash atlas |
 | `public/assets/sprites/actors_emissive.png` | same layout, only the glowing pixels (eyes, torch flame, fire) | for the glow pass |
-| `public/assets/hud/wyrm_eyes.png` + `.json` + `_emissive.png` | the Wyrm's eyes, frames `look-2` … `look+2` (pupils look left … right) | 42×8 each, drawn at 2× in the HUD |
+| `public/assets/hud/wyrm_eyes.png` + `.json` + `_emissive.png` | the Wyrm's eyes: `look-2` … `look+2` (pupils look left … right), and for The Gaze `wide-2` … `wide+2`, `half`, `shut` | 42×8 each, drawn at 2× in the HUD |
 | `public/assets/hud/hearts.png` + `.json` | frames `full`, `empty` | 7×6 each |
+| `public/assets/hud/runes.png` + `.json` | Sealed Gate's rune counter: frames `full`, `empty` | 7×7 each |
+| `public/assets/sprites/trial.png` + `.json` + `_emissive.png` | `rune0` … `rune2` (rune stones), `exit_seal`, `exit_unseal0` … `exit_unseal3` | 16×16 each |
+| `public/assets/sprites/coin.png` + `.json` + `_emissive.png` | the Wyrm's coin: `eye`, `flame`, `edge0` … `edge2` | 24×24 each, drawn at 2× |
 | `public/assets/tiles/lava.png` + `.json` | frames `lava0` … `lava7`, seamless | 16×16 each, play at ~8 fps |
 | `public/assets/logo/suryabit_logo.png` | SURYABIT GAMES boot logo (still) | 480×270 |
 | `public/assets/logo/suryabit_logo_flicker.png` + `.json` | 4-frame torch flicker of the same logo | 480×270 each; durations in `meta.frameDurationsMs` |
-| `public/assets/audio/…` + `audio.json` | the title theme, 8 music tracks, 8 ambience loops, 58 effects, each as `.ogg` and `.mp3` | see Audio |
+| `public/assets/audio/…` + `audio.json` | the title theme, 8 music tracks, 8 ambience loops, 67 effects, each as `.ogg` and `.mp3` | see Audio |
 | `public/assets/ladder/` | the ladder transition: shaft strip, shaft bottom, hero climb frames, torch flames, `ladder.json` | see Ladder transition |
+| `public/assets/title/` | the title screen: `title_bg_loop.mp4`, `title_bg_poster.png`, `title_wordmark.png`, `title_eyes.png` + `.json`, `title.json` | see Title screen |
 | `public/assets/mazes/` | **not in the pack yet.** Generate it from the real maze files (next section). | 4 PNG layers per maze |
-| `tools/art/` | `render_mazes.py`, `export_sprites.py`, `logo8.py` and the modules they use | Python 3.10+ |
+| `tools/art/` | `render_mazes.py`, `export_sprites.py`, `trial_art.py`, `title_bg.py`, `ladder.py`, `logo8.py` and the modules they use | Python 3.10+ |
 | `tools/audio/` | the scripts that synthesised all the audio, plus `audio_notes.json` (human notes on every file) | |
-| `tools/requirements.txt` | `numpy`, `scipy`, `pillow` | |
+| `tools/art/fonts/` | New Rocker (the wordmark), Cinzel Bold (the subtitle), Pixelify Sans (preview only), each with its licence | SIL Open Font License 1.1 |
+| `tools/requirements.txt` | `numpy`, `scipy`, `pillow` (`title_bg.py` also needs `ffmpeg` on the PATH for the video) | |
 
 Every sprite faces **right**; use `flipX` for left. The 16×16 hero is the in-game hero (the 16×24 one is intro-only).
 
@@ -97,7 +106,7 @@ How much of this is built in 3B, and how much waits for Milestone 5 polish, is C
   - `wyrm_meh` (1.9 s): when it's bored, before the Lava Rush card
   - coin toss: start `heartbeat_loop` when the coin toss screen opens; `coin_flip` as the coin leaves; `coin_spin_loop` while it spins; `coin_land` when it lands, then stop the heartbeat
 - `loops` lists what loops: music, `title`, ambience, `lava_flow_loop`, `coin_spin_loop`, `heartbeat_loop`.
-- `sfx.<name>` for all 58 effects: alerts per enemy, the lava sequence, `enemy_burn` (a hunter caught by the lava), run events, verdict stingers, UI, footsteps.
+- `sfx.<name>` for all 67 effects: alerts per enemy, the lava sequence, `enemy_burn` (a hunter caught by the lava), run events, verdict stingers, UI, footsteps.
 - Footsteps: `step_<surface>_<1-3>` (pick a variant at random). `footsteps.byCave` maps cave → surface, and water tiles use `water`.
 - **Rules from the plan:**
   - one music track at a time: the old one fades out over 0.8 s, then the new one fades in over 1 s
@@ -120,10 +129,47 @@ The hero climbs down a ladder in a torch-lit shaft, lands, and the scene fades i
 - **Bloom** on the flames is optional (the maze camera already has it).
 - `tools/art/ladder.py export` rebuilds the art; `tools/audio/sfx_ladder.py` rebuilds the sounds; `tools/art/ladder_preview.py` renders the preview video.
 
+## Title screen
+
+Approved by Suryansh on 22 Dec (version 2, without the Slayer). The Wyrm's head looms out of the dark over a lava chasm, its horns framing the wordmark; embers rise, mist drifts, a cold shaft of light falls from the ceiling, and twice a loop it breathes smoke from its glowing nostrils. Every number is in `title.json`; everything is in game pixels (480×270).
+
+- **Layers, back to front:**
+  1. `title_bg_loop.mp4`: the background, **with the wordmark and subtitle already in it**. 12 s, 30 fps, muted, loops with no seam (the last frame leads straight into the first). It is 960×540 so each game pixel is a 2×2 block (the video's colour compression would smear single pixels); show it at scale 0.5, with pixel-sharp filtering.
+  2. the eyes from `title_eyes` at the `x`, `y` given for each eye in `title.json`. They follow the mouse: pick the frame `<side>_look_<ix>_<iy>` from the formula in `title.json` (21 frames per eye, the pupil moves 2 px per step). With no mouse yet, use `_look_+0_+0`. A soft glow on them is optional.
+  3. a blink every 4–9 s (random): draw the overlays `lid1`, `lid2`, `shut`, `lid2`, `lid1` on top of the current look frame, 70 ms each.
+  4. the menu and the hint: centred at x 240, first item at y 205, 13 px apart, hint at y 260. This is lower than the menu is now (y 130): there it would sit on the Wyrm's glowing nostrils. The menu font is Milestone 5's choice; the preview used Cinzel Bold 12 px with a 1 px dark outline.
+- **Loading:** don't put the video in the first load. Show `title_bg_poster.png` at once, start loading the video, and swap it in when it can play through (cross-fade about 0.3 s). If it fails or autoplay is refused, the poster stays: the title is complete without the video. Muted video may autoplay; the title theme plays from `audio.json → title` as before.
+- `title_wordmark.png` is the same wordmark and subtitle on transparent (at x 104, y 10), for other screens such as the Chapter Complete screen.
+- `tools/art/title_bg.py export` rebuilds everything here; `preview <out.mp4>` renders the 24 s preview with the eyes following a pretend cursor, a sample menu and the title theme.
+- **Fonts:** New Rocker (Pablo Impallari, Brenda Gallo, Rodrigo Fuenzalida) and Cinzel (The Cinzel Project Authors) are under the SIL Open Font License 1.1, which allows using them in a game, including a paid one. The licence files are in `tools/art/fonts/`; credit them on a Credits screen if there is one.
+
+## Final trials (Milestone 4)
+
+`python tools/art/trial_art.py` rebuilds the art below; `python sfx_trials.py` (from `tools/audio/`) rebuilds the sounds.
+
+- **HUD eyes for The Gaze** (same atlas as the normal eyes, so the HUD only switches frame names):
+  - shut phase: `shut`, a thin glowing slit
+  - the 1 s warning: `half`, the upper lids half down (pupils centred)
+  - open: `wide<shift>`, a taller opening with a hotter iris and a taller slit pupil; `<shift>` follows the hero exactly like `look<shift>`
+  - a blink anywhere can use `half`, `shut`, `half`
+- **Sealed Gate** (`sprites/trial`):
+  - `rune0`, `rune1`, `rune2`: rune stones with three different cyan glyphs and a faint cyan halo. Use one per rune in order. They float: bob them 1 px.
+  - `exit_seal`: a violet ring with a lock glyph, laid over the exit stairs; its middle is see-through.
+  - `exit_unseal0` … `3`: flare, gold cracks, flying fragments, fading sparks. Play once at 10 fps when the last rune is taken, then draw nothing.
+  - `hud/runes`: `full` / `empty`, beside the hearts like them.
+- **The coin** (`sprites/coin`, 24×24, drawn at 2×): `eye` (crimson eye sigil) and `flame` (orange flame sigil) are the two faces. `edge0` … `edge2` turn towards edge-on and show no sigil, so the spin plays `eye, edge0, edge1, edge2, edge1, edge0, flame, …` in either direction. The sigils are in the emissive layer.
+- **Sounds** (`sfx.*`, notes in `audio_notes.json → trials`):
+  - `gaze_warning` (exactly 1.0 s): start it when the warning starts; it cuts off sharp as the eyes open
+  - `gaze_spotted` (0.85 s): the Wyrm's snarl when the hero moves under the open eyes
+  - `lights_out` (1.25 s): as the maze goes dark
+  - `drake_step_1..3` (about 0.15 s): unseen drakes in Lights Out; dry and centred, so the game sets the volume and pan
+  - `rune_pickup` (0.6 s), `gate_unseal` (1.3 s): a rune taken, and the last one taken
+  - `beam_reveal` (1.6 s): Lava Rush's beam landing on the exit
+- These replace the stand-ins under the same names, so no code change is needed beyond removing the stand-in lines.
+
 ## Not in this pack yet
 
 - Preview PNGs are for people only: git-ignore them and never ship them.
-- Art for Sealed Gate's rune keys and for the challenge-card demos (Milestone 4).
 - The intro (Milestone 5).
 - Walk and idle animation frames. Sprites have 1 frame for now; bob them 1 px while they move. Extra frames are a Should-have.
 - Eva, Lynx and Fang (Chapter 2): the source is in `tools/art/chapter2_bosses.py`, and it isn't used by Chapter 1.

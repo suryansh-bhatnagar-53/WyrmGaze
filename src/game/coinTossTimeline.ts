@@ -7,8 +7,9 @@
  * eyes follow the coin and never blink until it has landed.
  *
  * The coin flies up from below the screen, spins high up while swaying from side to side, and
- * drops onto its spot. Its frames carry asset pack v1.6's names (`sprites/coin`: eye, flame,
- * edge0–2); until then the scene draws them in code.
+ * drops onto its spot. Its frames are asset pack v1.6's `sprites/coin`: the faces `eye` and
+ * `flame`, and `edge0` … `edge2` turning edge-on (no sigil), so a spin plays
+ * eye, edge0, edge1, edge2, edge1, edge0, flame, … (ASSETS.md).
  */
 import type { FinalTrialMode } from '../core/runShape';
 
@@ -27,9 +28,11 @@ export const SPIN_FROM_MS = FLIP_AT_MS + RISE_MS;
 export const LAND_AT_MS = FLIP_AT_MS + HALF_TURNS * HALF_TURN_MS;
 export const FALL_FROM_MS = LAND_AT_MS - FALL_MS;
 export const HEARTBEAT_STOP_MS = LAND_AT_MS + 300;
-/** The stare is over: one blink. */
+/** The stare is over: one blink, `half`, `shut`, `half` (ASSETS.md), 50 ms each. */
 export const BLINK_AT_MS = HEARTBEAT_STOP_MS + 300;
-export const BLINK_MS = 150;
+const BLINK_FRAMES = ['half', 'shut', 'half'] as const;
+const BLINK_FRAME_MS = 50;
+export const BLINK_MS = BLINK_FRAMES.length * BLINK_FRAME_MS;
 
 export type CoinCue = 'heartbeatStart' | 'flip' | 'spinStart' | 'land' | 'heartbeatStop';
 
@@ -68,27 +71,25 @@ export interface CoinPose {
   /** Pixels from the middle of the screen. */
   readonly x: number;
   readonly y: number;
+  /** sprites/coin's frame: a face, or the coin turning edge-on. */
   readonly frame: CoinFrame;
-  /** The sigil the frame shows, or is turning from or towards (for the edge frames). */
-  readonly side: CoinSide;
   readonly landed: boolean;
 }
 
-const TURN: readonly CoinFrame[] = ['eye', 'edge0', 'edge1', 'edge2', 'edge1', 'edge0'];
+/** One half turn, counted back from a face: k = 0 is the face, then 1–5 frames before it. */
+const TURN = ['face', 'edge0', 'edge1', 'edge2', 'edge1', 'edge0'] as const;
 
 export function coinPose(ms: number, result: FinalTrialMode): CoinPose {
   const landedSide = sideFor(result);
-  if (ms < FLIP_AT_MS) return { visible: false, x: 0, y: COIN_START_Y, frame: landedSide, side: landedSide, landed: false };
-  if (ms >= LAND_AT_MS) return { visible: true, x: 0, y: COIN_REST_Y, frame: landedSide, side: landedSide, landed: true };
+  if (ms < FLIP_AT_MS) return { visible: false, x: 0, y: COIN_START_Y, frame: landedSide, landed: false };
+  if (ms >= LAND_AT_MS) return { visible: true, x: 0, y: COIN_REST_Y, frame: landedSide, landed: true };
 
   // The spin, counted back from the landing so it always ends on the result: k frames before it.
+  // Each half turn of 6 frames ends on a face, the result and the other sigil in turn.
   const k = Math.ceil((LAND_AT_MS - ms) / SPIN_FRAME_MS);
-  const nearSide = Math.floor(k / 6) % 2 === 0 ? landedSide : otherSide(landedSide);
-  const step = k % 6;
-  const side = step <= 3 ? nearSide : otherSide(nearSide);
-  const turn = TURN[step] ?? 'eye';
-  const frame = turn === 'eye' ? side : turn;
-  return { visible: true, x: coinX(ms), y: coinY(ms), frame, side, landed: false };
+  const face = Math.floor(k / 6) % 2 === 0 ? landedSide : otherSide(landedSide);
+  const turn = TURN[k % 6] ?? 'face';
+  return { visible: true, x: coinX(ms), y: coinY(ms), frame: turn === 'face' ? face : turn, landed: false };
 }
 
 /** Which way the eyes look, −2 … +2: towards the coin's side of the screen. */
@@ -98,9 +99,13 @@ export function eyesLook(ms: number, result: FinalTrialMode): number {
   return Math.max(-2, Math.min(2, Math.round((2 * x) / COIN_SWAY_PX))) || 0;
 }
 
-/** Shut only for the one blink after the landing: until then they stare. */
-export function eyesShut(ms: number): boolean {
-  return ms >= BLINK_AT_MS && ms < BLINK_AT_MS + BLINK_MS;
+/**
+ * The eyes atlas frame of the one blink after the landing (`half`, `shut`, `half`), or null when
+ * the eyes are open: until then they stare.
+ */
+export function eyesBlinkFrame(ms: number): 'half' | 'shut' | null {
+  if (ms < BLINK_AT_MS) return null;
+  return BLINK_FRAMES[Math.floor((ms - BLINK_AT_MS) / BLINK_FRAME_MS)] ?? null;
 }
 
 function otherSide(side: CoinSide): CoinSide {
