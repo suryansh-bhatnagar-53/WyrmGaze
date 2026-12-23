@@ -97,7 +97,16 @@ It succeeds if a player finishes a run and immediately wants another.
   before every draw; unknown uniforms are ignored. `outTexCoord` has y = 0 at the **bottom**. It
   throws with the Canvas renderer, so check `renderer.type === Phaser.WEBGL` first.
 - **Bloom:** `Phaser.Actions.AddEffectBloom(camera, { threshold, blurRadius, blendAmount })`
-  (additive by default). Cameras are rebuilt every time a scene starts, so it never stacks.
+  (additive by default; `blendMode` picks another, e.g. `Phaser.BlendModes.SCREEN`). Cameras are
+  rebuilt every time a scene starts, so it never stacks. It is a `ParallelFilters` in
+  `camera.filters.external.list`, whose `blend.blendMode` can be changed live (how the SCREEN trial
+  compared the two on the same frame).
+- **Uniform arrays** in a Shader object: WebGL names an array after its first element, so
+  `setUniform('uEnemyLight[0]', float32Array)` sets the whole `uniform vec4 uEnemyLight[6]`.
+- **Layers** (`this.add.layer()`, then `layer.add(obj)`): a bucket that sets draw order, drawn where it
+  sits in the scene's list; its blend mode is `SKIP_CHECK`, so each child keeps its own. Every change
+  of blend mode between two draws starts a new batch on the GPU, so a pool of added (ADD) images and
+  a pool of normal ones go in two Layers rather than mixed in the scene's list (`particleView.ts`).
 - `textures.createCanvas(key, w, h)` returns `CanvasTexture | null`; after drawing on its context,
   call `refresh()` to upload it. `setFilter(Phaser.Textures.FilterMode.LINEAR)` smooths one texture
   even with `pixelArt: true`.
@@ -188,8 +197,9 @@ ASSETS.md                     the asset pack's own notes (pack v1.9.1): what eac
                               fonts, the UI kit, the particles (with a per-cave table), the logo sting and the intro
 public/assets/                the asset pack: GENERATED OUTPUT, never hand-edited (section 10)
   sprites/ hud/ tiles/        atlases (png + Phaser JSON hash): actors (+ emissive), Wyrm's eyes (with The Gaze's
-                              frames), hearts, lava; since v1.6 sprites/trial (+ emissive), sprites/coin (+ emissive),
-                              hud/runes; since v1.7 sprites/hatchling (+ emissive: The Gaze's bow)
+                              frames; + emissive, drawn since phase 6), hearts, lava; since v1.6 sprites/trial
+                              (+ emissive), sprites/coin (+ emissive), hud/runes; since v1.7 sprites/hatchling
+                              (+ emissive: The Gaze's bow)
   mazes/                      <id>.albedo/.light/.emissive/.receive.png per maze, from tools/art/render_mazes.py
                               (<id>.preview.png too: git-ignored, never shipped); obsidian-forge-open.* (the Forge's
                               open layout) from tools/art/render_open_layouts.py
@@ -204,7 +214,8 @@ public/assets/                the asset pack: GENERATED OUTPUT, never hand-edite
                               OFL-Cinzel.txt (shipped with them, never loaded)
   ui/                         pack v1.8's UI kit (kit.png + .json + _emissive): the Options overlay's panel, slider,
                               toggles, arrows, key caps and flame cursor since phase 4; loaded in Boot, shipped
-  sprites/particles*          pack v1.8's particles: not used until phase 6, not shipped
+  sprites/particles*          pack v1.8's particles (8 × 8 frames, + emissive): drawn since phase 6, loaded in Boot,
+                              shipped
   ladder/                     the ladder between mazes: shaft strip and bottom piece, hero climb frames (+ glow),
                               torch flames, ladder.json (every number of the scene)
   logo/                       the SURYABIT GAMES logo: the flicker atlas (4 frames; their durations in its JSON's
@@ -359,6 +370,12 @@ src/
     titleScreen.ts            the title's rules: readTitleSpec() (title.json), TITLE_MENU_LAYOUT, eyeFrame() (the
                               eyes follow the cursor), blinkOverlay(), nextBlinkDelayMs(), continueChoice() (none /
                               new run / Chapter 2 is coming), newGameAsksFirst(); no Phaser, unit-tested
+    particles.ts              the particles as data (phase 6): PARTICLE_KINDS (frames, motion, life, fade),
+                              CAVE_PARTICLES (ASSETS.md's per-cave table), LAVA_PARTICLES, BURN_BURST,
+                              glowingWallTiles() (the Forge's pits from its emissive art), createParticles()
+                              (prewarmed), stepParticles(), addLava(), burnBurst(), particlePosition() (motion as a
+                              function of age), particleFrame(), particleFade(), dustAppearance(); seeded; no Phaser,
+                              unit-tested
     scenes/                   one file per screen (19 scenes with CardDemo, section 6); MazeScene runs the fixed step;
                               LadderScene draws ladderMoment(); IntroScene plays the intro video with its soundtrack
                               and cues (introTimeline.ts); AssetScene (invisible, launched by Boot, runs
@@ -374,21 +391,30 @@ src/
     input/debugKeys.ts        dev-only keys, the dev readout, the frame-time readout and the end-screen line
                               with C to copy (section 8)
     render/light.ts           the lighting formula as plain functions (falloff, ray, dither, quantise, sprite
-                              tint, the lava light grid, Lights Out's darkness); no Phaser, unit-tested; the
-                              shader repeats it in GLSL
-    render/mazeLighting.ts    createLitMaze(): the lit maze as one Shader object; the lava light grid on the CPU;
-                              setDarkness() (Lights Out)
+                              tint, the lava light grid, Lights Out's darkness; since phase 6 the soft shadows:
+                              wallDistanceField(), softRayVisibility(), softLightAt(); the hunters' lights:
+                              ENEMY_LIGHTS, carriedLightPosition(); the vignette: vignetteAlpha()); no Phaser,
+                              unit-tested; the shader repeats it in GLSL
+    render/mazeLighting.ts    createLitMaze(): the lit maze as one Shader object (soft shadows from the wall
+                              distance texture, up to 6 hunters' lights as uniform arrays); the lava light grid on
+                              the CPU; lightAt() (the same sum at one point, for sprites and particles), glowAt()
+                              (Lights Out's glow near the exit, for particles), setEnemyLights(), setDarkness()
+                              (Lights Out); addVignette(); readPixels()
     render/mazeView.ts        layoutFor(), tileCenter(); drawPlaceholderMaze(): the cave palette blocks, the
                               fallback when the maze art fails to load
     render/lavaView.ts        animated lava tiles (lava0-7 at 8 fps, staggered) and the crust line
     render/actorView.ts       atlas sprites: shadows, lit tint, glow pass, flip, bob, blink; "!" / "?" / "z"
-                              marks, noise ring, burn flash; a bowing hatchling's frames (sprites/hatchling)
+                              marks, noise ring, burn flash; a bowing hatchling's frames (sprites/hatchling);
+                              enemyLights(): where each living hunter's light is this frame (none while bowed)
+    render/particleView.ts    createParticleView(): draws particles.ts's particles (two image pools in two
+                              Layers: the glowing ones added, dust and smoke lit); addLava(), burn()
     render/trialView.ts       TrialView: what maze 6's trial draws and plays (afterTick, update, hunterVisibility,
                               hunterPose);
                               createTrialView() picks the trial's own view; TrialViewOptions: the frame its
                               overlays cover (the play area, or a demo's box) and whether it plays sounds
     render/wyrmEyes.ts        createWyrmEyes(): the Wyrm's eyes looking towards the hero, The Gaze's shut / half /
-                              wide frames; the HUD's (2×) and The Gaze demo's (1×)
+                              wide frames, with their glow layer added on top (phase 6); the HUD's (2×) and The
+                              Gaze demo's (1×)
     render/trialArt.ts        what the trials still draw in code (soft glows, rings); TRIAL_OVERLAY_DEPTH
     render/cameraEffects.ts   shakeCamera() and flashCamera(), and for the intro's cues shakeCameraPixels() (up to n
                               game pixels, holding or fading) and flashScreen() (a given strength, holding or
@@ -447,7 +473,9 @@ tests/game/                   unit tests for pure game/ helpers (only files with
                               assets.test.ts checks the pack against the code (every file, frame and sound,
                               the ladder's too), what ships and the first load, and the Forge's two layouts'
                               art pixel by pixel (pngPixels.ts: a small PNG reader, not a test); light.test.ts checks the
-                              lighting formula; mazeArtLedger.test.ts checks maze art loading, failure, retry
+                              lighting formula (since phase 6 the soft shadows: radius 0 gives the hard shadow,
+                              a penumbra across a shadow's edge; the hunters' lights; the vignette);
+                              mazeArtLedger.test.ts checks maze art loading, failure, retry
                               and the time-out; ladderTimeline.test.ts checks the ladder's timeline;
                               lavaRushTimeline.test.ts the Lava Rush beam, vents' glow, study line and countdown;
                               gazeTimeline.test.ts the red edge (never a flash), eye frames and bow frames; lightsOutTimeline.test.ts the fade,
@@ -471,7 +499,10 @@ tests/game/                   unit tests for pure game/ helpers (only files with
                               the start and the skip hint; assets.test.ts also checks the intro ships, its MP4
                               streams (index before the pictures) and its cues file;
                               comfort.test.ts and typewriter.test.ts the comfort and text speed rules; the reduced
-                              coin, red edge and beam in their timelines' tests
+                              coin, red edge and beam in their timelines' tests; particles.test.ts every particle
+                              rule (frames exist, each cave's emitters, where each kind is born, the Forge's pits
+                              in the real art, the caps over 12 s in every maze with lava, motions, fades, the
+                              dust's light, the same particles for the same seed)
 tools/                        maze text -> JSON converter; art/ and audio/: the Python pipeline (from the pack);
                               art/render_open_layouts.py is the repo's own (not the pack's): it renders open layouts
                               with render_mazes.py unchanged, fed the base grid's pits and prop tiles
@@ -1911,6 +1942,7 @@ Rules settled after the original brief, with the date they were decided:
     - **Vite's chunk-size warning limit went from 1,700 to 1,750 kB** (`vite.config.ts`): the intro's
       code took the bundle to 1,703 kB (465 kB gzipped). The limit only silences a warning; the
       first-load budget (600 KB compressed) is the real check, measured again before the tag.
+      (Suryansh, after the hand test: never raise it again; Notes for Milestone 5, "the bundle".)
     - **Small calls (open to change):**
       - The hint shows while loading, always while the skip key is held, and for 4 s after the video
         starts or any key is pressed (then fades over 0.4 s).
@@ -1952,6 +1984,64 @@ Rules settled after the original brief, with the date they were decided:
       AudioContext's clock, as Phaser's `seek` does). Over one 10 s window the two clocks agreed to
       0.012%, so it looks like small video hiccups adding up, not a steady skew. It stays inside the
       0.2 s margin, so `soundtrackFix()` never acted.
+  - **Checkpoint E (phase 6: lighting and particles):** the approved plan's six steps, built as
+    section 10, "Lighting" and "Particles".
+    - **Soft shadows** from one per-pixel distance field, in the shader and on the CPU. Built pixel
+      by pixel, the field took about 140 ms (measured in Node); it now finds each tile's neighbours of
+      the other kind once: 13–17 ms, once, as the maze starts.
+    - **The hunters' lights** (ASSETS.md's table), **the vignette** and **the HUD eyes' glow** (the
+      coin toss's eyes too).
+    - **Particles** with a cap per emitter, the Forge's pits read from its emissive art, prewarmed and
+      seeded; the two image pools in two Layers, so added and normal images don't alternate.
+    - **Bloom: the screen blend was tried and not kept** (the plan: keep it only if it looks better).
+      Switched live on two frames in a row of Fungal Grotto with lava: mean brightness 42.6 (additive)
+      against 41.6 (screen) out of 255, near-white pixels 90 against 75 of 111,360; magnified side by
+      side, no difference could be seen. The cost is the same either way (only the blend differs).
+    - **Small calls (open to change):**
+      - Dust shows only where it is lit: unseen below a light of 0.45, fully there at 0.75.
+      - Embers sway 2 px; glints blink twice a second; fireflies weave 6 px about every 3 s; a
+        burn's sparks spread wider (1.4 rad) than the lava's (0.5).
+      - No particles in the card demos or in an unlit maze; no vignette in the demos.
+      - A bowed hatchling (`bow1`) carries no light; the hunters' lights go out with Lights Out's
+        darkness.
+      - The vignette: 0.22 in the corners, starting 55% of the way out.
+      - The coin toss's eyes get the glow layer too.
+      - The lava light keeps its hard shadows.
+    - **Frame time.** Measured on the dev build, the same Intel UHD laptop as 3B, but not the same
+      way: the browser pane, hidden on the desktop, ran the game at about one frame a second, so a
+      timer called Phaser's frame function itself (about 90 times a second, no vsync), timing each
+      frame on the CPU and with WebGL timer queries. A fixed test loop took 118–234 ms at different
+      times this session, so the machine's speed varied by about 2×: not directly comparable with 3B.
+      In ms:
+
+      | Case | CPU median | CPU p99 | CPU worst | GPU median | GPU worst |
+      |---|---|---|---|---|---|
+      | Fungal Grotto (110 spores) | 1.8 | 3.8 | 4.6 | 2.2 | 6.9 |
+      | Kobold Mines, 6 kobolds (240 dust motes, each lit by 7 lights) | 1.9 | 3.4 | 3.8 | 3.0 | 8.7 |
+      | Obsidian Forge, 6 imps, open layout, before the lava | 1.6 | 3.2 | 4.0 | 2.7 | 9.2 |
+      | the Forge from key 4 to the burn, two runs | 1.7 | 4.3–4.6 | 12.0 | 2.0–2.2 | 22 |
+      | Lights Out (the Antechamber) | 2.1 | 4.6 | 6.1 | 3.1 | 8.6 |
+
+      - **Over 8 ms in five Forge frames** of the two runs: 12.0 and 11.2 ms about half a second after
+        key 4, before the vents opened (10 ms of the 11.2 outside the maze's update and the render,
+        11 ms of the 12.0 in the render); 9.8 ms in the lava, 6.6 ms of it the lava light's update
+        (3B's code, unchanged; 1–1.5 ms in its other frames, 2.5 ms at most); 8.7 ms as the vents
+        opened; 8.3 ms. Profiled by wrapping the views' `update` and timing Phaser's
+        `PRE_STEP`, `PRE_RENDER` and `POST_RENDER`: the particles' own work was 0.3 ms a frame
+        (median), 2.7 ms at most. Suryansh checks the `[DEV] worst` readout on a visible tab.
+      - **The GPU timer's worst values** aren't trusted alone: a still Game Over screen read up to
+        3.7 ms against a median of 0.2, so other work on the GPU shows up in them. The medians (2–3 ms)
+        are close to 3B's 2.6 ms.
+      - **A maze's first frame takes 20–41 ms** (the lit maze, the distance field, the first particle
+        images): one dropped frame as the maze appears.
+    - **Checked in the browser** (`?seed=4` with key 1 on mazes 1–4, `?trial=lights`, `?trial=rush`;
+      the save backed up and put back): Fungal's spores; Bone Hollow's soft shadow edges, the vignette
+      and drifting dust; Flooded's eels with their lights on the river; Kobold Mines' headlamps, each
+      lighting a pool round its kobold, dust only where lit; the Forge's embers over its pits with 6
+      imps in the open layout; Lights Out dark but for the torch, the exit and the glints near it.
+      No console errors. Not checked in the browser: a burn's burst up close, the eyes' glow up close
+      (HUD and coin toss), Crystal Veins and Mossy Entrance (seed 4 doesn't visit them), lava sparks
+      up close.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -1967,7 +2057,7 @@ judgement's and the final trials' own art and sounds (below), and v1.7 The Gaze'
 (`sprites/hatchling`, `hatchlings_bow`), so nothing in Milestone 4 is a stand-in any more. v1.8
 brought Milestone 5's bitmap fonts (used since phase 2, below), the UI kit, the particles and two
 sounds (`logo_sting`, used by the logo since phase 3, and `ui_slider_tick`); the kit and the slider
-tick are used by Options since phase 4, and the particles wait for phase 6. v1.9.1 brought the intro
+tick are used by Options since phase 4, and the particles since phase 6 (below). v1.9.1 brought the intro
 (its video, poster, cues and soundtrack; used since phase 5, below).
 
 **Fonts (pack v1.8, Milestone 5 phase 2; `ui/text.ts`, ASSETS.md "Fonts").** Every text is a Phaser
@@ -2021,26 +2111,82 @@ move every torch and prop.
   game's own light. `light.ts` and the GLSL must stay in step (`light.test.ts` checks the CPU side,
   including the Bayer formula against the matrix).
 - **Torch:** colour (1, 0.68, 0.36), radius 96 px, intensity 1.15, falloff `(1 − d/r)^1.6`, in the
-  hand at (+12, +2) from the sprite's corner (+4 facing left). Hard tile shadows: a ray of 48
-  samples through a 29×15 wall mask; the tiles at both ends never block.
+  hand at (+12, +2) from the sprite's corner (+4 facing left). Soft shadows since phase 6 (below);
+  until then hard tile shadows: a ray of 48 samples through a 29×15 wall mask, the tiles at both
+  ends never blocking.
 - **Lava light:** every lava tile with (x + y) even, colour (1, 0.42, 0.12), radius 60, intensity
   0.55. Added up on the CPU in 4 px cells (lava only grows, so each tile's light is added once)
   and uploaded as a small LINEAR texture. **At most one lava light per frame**
-  (`LAVA_LIGHTS_PER_FRAME`): a whole ring at once was a 5 ms spike.
+  (`LAVA_LIGHTS_PER_FRAME`): a whole ring at once was a 5 ms spike. Its shadows stay hard (the
+  wall mask ray), since each tile's light is worked out once.
+- **Soft shadows (Milestone 5, phase 6):** a light is a disc of `LIGHT_SOURCE_RADIUS` (2 px, a
+  flame's size), not a point. Along the same 48 samples, the cone from the disc to the lit point
+  has radius `2 × (1 − t)` at sample `t`, and the point sees `min(smoothstep(−cone, cone, d))`, where
+  `d` is the distance from the sample to the nearest wall (negative inside one). So shadows start
+  sharp at the wall that casts them and soften with distance. `d` comes from a per-pixel field
+  (`wallDistanceField()`, clamped to ±16 px, built once as the maze starts and also uploaded as a
+  texture for the shader). With a radius of 0 it gives exactly the hard answer (tested on 400 rays).
+  The torch and the hunters' lights use it, in the shader and on the CPU (`softLightAt()`).
+- **The hunters' lights (phase 6, ASSETS.md's table; `ENEMY_LIGHTS` by spriteKey):** each hunter
+  carries a small light, added like the torch (× receive, soft shadows), mirrored with its sprite:
+
+  | Sprite | At (from its corner, facing right) | Colour | Radius | Intensity |
+  |---|---|---|---|---|
+  | kobold | (8, 1) | (1, 0.75, 0.4) | 44 | 0.7 |
+  | imp | (8, 3) | (1, 0.5, 0.2) | 44 | 0.7 |
+  | golem | (8, 6) | (0.4, 0.9, 1) | 34 | 0.5 |
+  | eel | (12, 1) | (1, 0.9, 0.4) | 30 | 0.55 |
+  | spore | (8, 5) | (0.4, 1, 0.85) | 28 | 0.4 |
+  | bat | (8, 6) | (1, 0.2, 0.25) | 16 | 0.3 |
+  | rat | (12, 7) | (1, 0.2, 0.2) | 14 | 0.3 |
+  | drake | (8, 5) | (1, 0.8, 0.3) | 16 | 0.25 |
+
+  Up to 6 (`MAX_ENEMY_LIGHTS`, 2 × the largest base), sent to the shader as uniform arrays every
+  frame. In Lights Out each is × (1 − darkness), so it goes out with the baked light and the drakes
+  outside the torch stay hidden. A bowed hatchling (`bow1`) carries none.
+- **Vignette (phase 6):** a black overlay, alpha `0.22 × smoothstep(0.55, 1, r)` with `r` the
+  elliptical distance from the play area's centre (1 at the middle of each edge): clear over the
+  middle, 0.22 in the corners. Over the actors and particles, under the trials' overlays. Mazes only.
+- **The HUD eyes' glow (phase 6):** `hud/wyrm_eyes_emissive.png`, the same frame added on top, in the
+  HUD, The Gaze's demo and the coin toss.
 - **Sprites:** tinted by the light where they stand (stepped like the maze, never below 0.62), an
   additive pass with their emissive frames, a shadow ellipse (not under a hunter in water: eels
   swim, so an eel on land has one), a 1 px bob while moving.
 - **Lava tiles:** `lava0`–`lava7` at 8 fps, each tile starting on frame `(x + y) % 8`, with a 1 px
   crust in `#3a1a18` where lava meets dry floor.
-- **Bloom:** Phaser's built-in bloom on the maze camera, threshold 0.85 (additive, not the screen
-  blend ASSETS.md describes; a custom bloom is Milestone 5).
+- **Bloom:** Phaser's built-in bloom on the maze camera, threshold 0.85, additive. ASSETS.md
+  describes a screen blend; phase 6 tried it (decisions log, Checkpoint E) and kept additive, since
+  the two look the same at this strength.
 - **Fallbacks:** the Canvas renderer draws the maze unlit (colours plus glowing pixels, no bloom).
   If a maze's art fails to load twice in a row, that maze draws its placeholder palette blocks, and
   in dev builds the console says which maze and which files (`[WyrmGaze dev] <maze>: maze art failed
   to load 2 times in a row (last try: ...)`). A failed maze is tried again the next time it is asked
   for (below).
-- **Milestone 5:** soft shadows, enemy lights (the table in ASSETS.md), a custom bloom, vignette, the
-  HUD eyes' glow layer, particles.
+
+**Particles (Milestone 5, phase 6; ASSETS.md "Particles").** `particles.ts` (no Phaser, tested)
+decides everything; `render/particleView.ts` only draws it.
+- **Kinds** (`PARTICLE_KINDS`): dust, firefly, spore, sparkle, drip, ripple, ember, smoke, glint, spark
+  and the burst's spark, each with its frames in `sprites/particles`, a motion (still, drift, wander,
+  rise, fall, arc), a life and a fade. A particle's position is a function of its age (no speed kept
+  from frame to frame), so stepping is cheap and the same seed always gives the same particles.
+- **Per cave** (`CAVE_PARTICLES`, ASSETS.md's table, each emitter with a rate and a cap): Mossy dust
+  and fireflies, Fungal spores, Bone dust, Crystal sparkles on the walls beside the floor, Flooded
+  drips under wall tops and ripples on the water, Kobold dust, the Forge's embers (60% from its lava
+  pits, 40% anywhere, at most 170) and smoke from the pits, the Antechamber's glints.
+- **Lava, in any cave** (`LAVA_PARTICLES`): sparks off its front (0.3 a tile a second, at most 80),
+  embers off every lava tile (1, at most 120), smoke (1 in 8, at most 30). A burning hunter: 6 sparks
+  and a puff of smoke, once (`BURN_BURST`).
+- **The Forge's pits** come from its emissive art (`glowingWallTiles()`, read once as it starts): a
+  wall tile with more than 40% of its pixels glowing (a channel above 64). 26 in the base art, 21 in
+  the open one (tested on the real files).
+- **Prewarmed:** each emitter starts with rate × life particles (up to its cap), so a cave never starts
+  empty and then fills up.
+- **Drawn:** the glowing kinds from the particles' emissive layer, added, × `glowAt()` (in Lights Out
+  only near the exit, like the maze's glow); dust from the base layer, lit: unseen below a light of
+  0.45, fully there at 0.75, tinted light × (1, 0.95, 0.85); smoke tinted like a sprite. Two pools of
+  images, made as needed and reused, in two Layers (Phaser notes). Over the actors, under the
+  vignette. Not in the card demos, and not in an unlit maze (Canvas renderer, placeholder blocks).
+- **Time:** stepped by the frame's time, at most 0.1 s at once; seeded from the maze's seed.
 
 **HUD:** the Wyrm's eyes are 5 frames (`look-2` … `look+2`) at 2×, picked by which fifth of the
 maze's width the hero is in; hearts use the `full` and `empty` frames.
@@ -2191,6 +2337,17 @@ Combat or attacks, items, the dragon fight · Chapters 2–5 · mobile touch con
 mid-chapter saves, leaderboards, accounts, any server · procedural mazes, the 30-maze pool · the
 other 9 challenges and the other 5 enemy abilities.
 
+**For the Android build (after the browser release; architecture rule 8):**
+- **Saving:** `storage/saveStorage.ts` is the adapter: the APK can keep the save its own way behind
+  its two calls.
+- **Exit:** in the browser it shows the Thanks screen (a page can't close its tab); the APK can really
+  quit.
+- **The intro's soundtrack** (Suryansh, 2026-12-23): decoded, it holds about **65 MB** while the
+  intro plays (stereo, 44.1 kHz, 32-bit samples in Web Audio; about 71 MB if resampled to 48 kHz),
+  released when the intro ends. That is a lot of memory for one track on a phone: the Android build
+  should consider streaming it (from an audio element or the platform's media player) instead of
+  decoding it whole. No change in the browser build.
+
 ## 12. Milestones (stop after each for confirmation)
 
 | # | Milestone | Status |
@@ -2200,7 +2357,7 @@ other 9 challenges and the other 5 enemy abilities.
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
 | 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | Done (2026-12-22): 3A `ba6414e`, 3B `355d7b9`, then the maze-art fix `c822915` and the amphibious eel `c41876b`; tag `v0.3-content` |
 | 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Done (2026-12-23), tag `v0.4-judgement`. Checkpoints `5984fd0` (steps 1–3), `99c495d` (steps 4–8), steps 9–13 `e375d98`, then asset pack v1.6 (real art and sounds) `b97d8f1`, then The Gaze's reverence and Lava Rush's study time (from the playtest) `c4dc431`, then asset pack v1.7 and Lava Rush on every route `b41763c`, then the Forge's openings for extra hunters `7c53687`, then the polish after the hand test (the rising hold, README facts) |
-| 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | In progress (plan approved 2026-12-23; checkpoints A–F). Checkpoint A: saves, settings and the audio mix `9ae69ea`, then the fonts (asset pack v1.8) `ab47c2d`. Checkpoint B: the logo, the disclaimer, the title and its menu `17be227`. Checkpoint C: Options (every setting, key rebinding, the comfort settings, text speed) `f81d2c9`. Checkpoint D: the intro (asset pack v1.9.1) |
+| 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | In progress (plan approved 2026-12-23; checkpoints A–F). Checkpoint A: saves, settings and the audio mix `9ae69ea`, then the fonts (asset pack v1.8) `ab47c2d`. Checkpoint B: the logo, the disclaimer, the title and its menu `17be227`. Checkpoint C: Options (every setting, key rebinding, the comfort settings, text speed) `f81d2c9`. Checkpoint D: the intro (asset pack v1.9.1) `f23a777`, then M in the intro `d398bf3`. Checkpoint E: lighting and particles |
 
 **Notes for Milestone 5:**
 - **Reduce flashes** (Options → Accessibility): the coin's ~7 shimmers a second should be dimmed or
@@ -2223,6 +2380,10 @@ other 9 challenges and the other 5 enemy abilities.
   dev readout (CPU time from `PRE_STEP` to `POST_RENDER`) probably can't see it: measure with the
   browser's performance panel or frame-to-frame times over several seconds, in the worst case (the
   Forge, 6 imps, lava everywhere), in a visible tab.
+- **Phase 7, the bundle** (Suryansh, after Checkpoint D): **never raise Vite's
+  `chunkSizeWarningLimit` again** (it went from 1,700 to 1,750 kB for the intro). If the warning comes
+  back, or before deciding anything about the bundle's size, first look at what is actually in it:
+  which modules, and how big each is. A tool for that would be a new dev dependency, so ask first.
 
 After the first push, Suryansh must set **Settings → Pages → Source: GitHub Actions** once, or the
 deploy job fails.

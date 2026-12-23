@@ -141,6 +141,7 @@ export class CardDemoScene extends Phaser.Scene {
       this.trialView.hunterPose,
     );
     litMaze?.setTorch(this.actorView.torch());
+    litMaze?.setEnemyLights(this.actorView.enemyLights());
     litMaze?.update();
     this.lavaView.update(this.time.now);
     if (this.eyes && run.trial.kind === 'the-gaze') {

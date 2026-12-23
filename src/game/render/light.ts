@@ -74,7 +74,10 @@ export function rayIsClear(
   return true;
 }
 
-/** How strongly a light reaches a point: falloff × intensity, or 0 if a wall is in the way. */
+/**
+ * How strongly a light reaches a point: falloff × intensity, or 0 if a wall is in the way (a hard
+ * shadow). The lava light uses this; the torch and the hunters' lights use softLightAt().
+ */
 export function lightAt(
   light: PointLight,
   lightAtPoint: { readonly x: number; readonly y: number },
@@ -85,6 +88,193 @@ export function lightAt(
   if (distance >= light.radius) return 0;
   if (!rayIsClear(lightAtPoint, point, isWall)) return 0;
   return falloff(distance, light.radius) * light.intensity;
+}
+
+// ---------------------------------------------------------------------------
+// Soft wall shadows (Milestone 5, phase 6). A light is a small disc, LIGHT_SOURCE_RADIUS across, not
+// a point. Seen from a lit pixel, the lines to the disc's edge make a cone: no width at the pixel,
+// the disc's width at the light. Walking the ray from the light to the pixel, wherever a wall comes
+// inside that cone, it hides part of the disc. How far each point on the ray is from the nearest wall
+// comes from a distance field, made once per maze (wallDistanceField()), so a soft shadow takes the
+// same RAY_SAMPLES as a hard one. Near the pixel the cone is thin, so a shadow starts sharp at the
+// wall that casts it and softens with distance, as real shadows do.
+
+/** The radius of a light's disc, in pixels: the size of a torch flame. */
+export const LIGHT_SOURCE_RADIUS = 2;
+
+/**
+ * The distance field only needs to be right near walls (the cone is at most LIGHT_SOURCE_RADIUS
+ * wide), so it stops at one tile: anything further from a wall counts as one tile away.
+ */
+export const WALL_DISTANCE_RANGE = TILE_SIZE;
+
+/**
+ * For every pixel of a maze, the distance from its centre to the nearest wall tile, in pixels:
+ * positive on open tiles, negative inside walls (to the nearest open tile), clamped to
+ * ±WALL_DISTANCE_RANGE. Outside the maze counts as wall.
+ */
+export interface WallDistances {
+  readonly width: number;
+  readonly height: number;
+  /** Row by row, `width × height` values. */
+  readonly values: Float32Array;
+}
+
+export function wallDistanceField(
+  widthTiles: number,
+  heightTiles: number,
+  isWall: (tileX: number, tileY: number) => boolean,
+): WallDistances {
+  const width = widthTiles * TILE_SIZE;
+  const height = heightTiles * TILE_SIZE;
+  const values = new Float32Array(width * height);
+  const wallAt = (x: number, y: number): boolean => x < 0 || y < 0 || x >= widthTiles || y >= heightTiles || isWall(x, y);
+  for (let tileY = 0; tileY < heightTiles; tileY++) {
+    for (let tileX = 0; tileX < widthTiles; tileX++) {
+      const inWall = wallAt(tileX, tileY);
+      // Anything within one tile of a pixel lies in the 3 × 3 tiles round its own, so only those of
+      // the other kind matter (found once per tile: per pixel, the field took about 140 ms to build).
+      const others: { left: number; top: number }[] = [];
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (wallAt(tileX + dx, tileY + dy) !== inWall) others.push({ left: (tileX + dx) * TILE_SIZE, top: (tileY + dy) * TILE_SIZE });
+        }
+      }
+      for (let py = tileY * TILE_SIZE; py < (tileY + 1) * TILE_SIZE; py++) {
+        for (let px = tileX * TILE_SIZE; px < (tileX + 1) * TILE_SIZE; px++) {
+          const x = px + 0.5;
+          const y = py + 0.5;
+          let nearest = WALL_DISTANCE_RANGE;
+          for (const { left, top } of others) {
+            const outX = Math.max(left - x, 0, x - (left + TILE_SIZE));
+            const outY = Math.max(top - y, 0, y - (top + TILE_SIZE));
+            nearest = Math.min(nearest, Math.sqrt(outX * outX + outY * outY));
+          }
+          values[py * width + px] = inWall ? -nearest : nearest;
+        }
+      }
+    }
+  }
+  return { width, height, values };
+}
+
+/** The field's value at a maze pixel (the pixel's own value: the shader reads it the same way). */
+export function wallDistanceAt(field: WallDistances, x: number, y: number): number {
+  const px = Math.floor(x);
+  const py = Math.floor(y);
+  if (px < 0 || py < 0 || px >= field.width || py >= field.height) return -WALL_DISTANCE_RANGE;
+  return field.values[py * field.width + px] ?? -WALL_DISTANCE_RANGE;
+}
+
+/** GLSL's smoothstep(): 0 below edge0, 1 above edge1, a smooth S between. */
+export function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * How much of a light's disc a point sees, 0 to 1. The same RAY_SAMPLES points as rayIsClear(), and
+ * the same rule that the tiles at both ends never block; at each other point, the cone's radius there
+ * (the disc's at the light, none at the point) against the distance to the nearest wall. With a disc
+ * of radius 0 it gives exactly rayIsClear()'s answer, 1 or 0 (tested).
+ */
+export function softRayVisibility(
+  from: { readonly x: number; readonly y: number },
+  to: { readonly x: number; readonly y: number },
+  field: WallDistances,
+  sourceRadius = LIGHT_SOURCE_RADIUS,
+): number {
+  const fromX = Math.floor(from.x / TILE_SIZE);
+  const fromY = Math.floor(from.y / TILE_SIZE);
+  const toX = Math.floor(to.x / TILE_SIZE);
+  const toY = Math.floor(to.y / TILE_SIZE);
+  let visible = 1;
+  for (let i = 0; i < RAY_SAMPLES; i++) {
+    const t = i / (RAY_SAMPLES - 1);
+    const x = from.x + (to.x - from.x) * t;
+    const y = from.y + (to.y - from.y) * t;
+    const tileX = Math.floor(x / TILE_SIZE);
+    const tileY = Math.floor(y / TILE_SIZE);
+    if ((tileX === fromX && tileY === fromY) || (tileX === toX && tileY === toY)) continue;
+    const cone = Math.max(sourceRadius * (1 - t), 0.001);
+    visible = Math.min(visible, smoothstep(-cone, cone, wallDistanceAt(field, x, y)));
+    if (visible <= 0) return 0;
+  }
+  return visible;
+}
+
+/** lightAt() with a soft shadow: falloff × intensity × how much of the light's disc the point sees. */
+export function softLightAt(
+  light: PointLight,
+  lightAtPoint: { readonly x: number; readonly y: number },
+  point: { readonly x: number; readonly y: number },
+  field: WallDistances,
+): number {
+  const distance = Math.hypot(point.x - lightAtPoint.x, point.y - lightAtPoint.y);
+  if (distance >= light.radius) return 0;
+  return falloff(distance, light.radius) * light.intensity * softRayVisibility(lightAtPoint, point, field);
+}
+
+// ---------------------------------------------------------------------------
+// The hunters' lights (ASSETS.md, "Enemy lights"; Milestone 5, phase 6): each hunter carries a small
+// light, added like the torch (× receive, with soft shadows). They fade out with Lights Out's
+// darkness, so its drakes stay hidden outside the torch light.
+
+export interface CarriedLight {
+  /** From the sprite's top-left corner, facing right (mirrored when it faces left, like the torch). */
+  readonly offset: { readonly x: number; readonly y: number };
+  readonly light: PointLight;
+}
+
+/** By the hunter's spriteKey (its frame in the actors atlas). */
+export const ENEMY_LIGHTS: Readonly<Record<string, CarriedLight>> = {
+  kobold: { offset: { x: 8, y: 1 }, light: { color: [1.0, 0.75, 0.4], radius: 44, intensity: 0.7 } },
+  imp: { offset: { x: 8, y: 3 }, light: { color: [1.0, 0.5, 0.2], radius: 44, intensity: 0.7 } },
+  golem: { offset: { x: 8, y: 6 }, light: { color: [0.4, 0.9, 1.0], radius: 34, intensity: 0.5 } },
+  eel: { offset: { x: 12, y: 1 }, light: { color: [1.0, 0.9, 0.4], radius: 30, intensity: 0.55 } },
+  spore: { offset: { x: 8, y: 5 }, light: { color: [0.4, 1.0, 0.85], radius: 28, intensity: 0.4 } },
+  bat: { offset: { x: 8, y: 6 }, light: { color: [1.0, 0.2, 0.25], radius: 16, intensity: 0.3 } },
+  rat: { offset: { x: 12, y: 7 }, light: { color: [1.0, 0.2, 0.2], radius: 14, intensity: 0.3 } },
+  drake: { offset: { x: 8, y: 5 }, light: { color: [1.0, 0.8, 0.3], radius: 16, intensity: 0.25 } },
+};
+
+/** The most hunters a maze can hold (2 × the largest base, 3): the shader has room for this many lights. */
+export const MAX_ENEMY_LIGHTS = 6;
+
+/** A light where it is now, in maze pixels. */
+export interface PlacedLight {
+  readonly at: { readonly x: number; readonly y: number };
+  readonly light: PointLight;
+}
+
+/** Where a hunter's light is, for a sprite whose top-left corner is at (x, y): mirrored when it faces left. */
+export function carriedLightPosition(
+  carried: CarriedLight,
+  spriteX: number,
+  spriteY: number,
+  facingLeft: boolean,
+): { x: number; y: number } {
+  return { x: spriteX + (facingLeft ? TILE_SIZE - carried.offset.x : carried.offset.x), y: spriteY + carried.offset.y };
+}
+
+// ---------------------------------------------------------------------------
+// The vignette (Milestone 5, phase 6): a subtle darkening towards the play area's corners, drawn as
+// a black overlay with this alpha. Clear over the middle, then a smooth rise to VIGNETTE.strength at
+// the corners (Phaser's own Vignette filter darkens from the very centre, which is too much here).
+
+export const VIGNETTE = {
+  /** The overlay's alpha in the corners. */
+  strength: 0.22,
+  /** Clear inside this share of the way from the centre to a corner (an ellipse with the area's shape). */
+  inner: 0.55,
+} as const;
+
+/** The vignette's alpha at (x, y) in an area `width` × `height`: 0 in the middle, VIGNETTE.strength in the corners. */
+export function vignetteAlpha(x: number, y: number, width: number, height: number): number {
+  const across = (x - width / 2) / (width / 2);
+  const down = (y - height / 2) / (height / 2);
+  const fromCentre = Math.hypot(across, down) / Math.SQRT2;
+  return VIGNETTE.strength * smoothstep(VIGNETTE.inner, 1, fromCentre);
 }
 
 /**

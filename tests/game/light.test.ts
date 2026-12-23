@@ -1,13 +1,19 @@
 // The lighting formula (src/game/render/light.ts). The maze shader repeats it in GLSL
 // (src/game/render/mazeLighting.ts), so these tests pin down what both must do.
 import { describe, expect, it } from 'vitest';
+import { allEnemyTypes, allMazes } from '../../src/game/content';
 import {
+  ENEMY_LIGHTS,
   LAVA_LIGHT,
+  MAX_ENEMY_LIGHTS,
   SPRITE_MIN_LIGHT,
   TORCH,
+  VIGNETTE,
+  WALL_DISTANCE_RANGE,
   addLavaTileLight,
   bakedLightInDarkness,
   bayer4,
+  carriedLightPosition,
   createLavaLightGrid,
   falloff,
   glowKeptInDarkness,
@@ -15,8 +21,13 @@ import {
   lightAt,
   quantise,
   rayIsClear,
+  softLightAt,
+  softRayVisibility,
   spriteTint,
   torchPosition,
+  vignetteAlpha,
+  wallDistanceAt,
+  wallDistanceField,
 } from '../../src/game/render/light';
 
 /** The art pipeline's matrix (tools/art/scene.py, BAYER), indexed [y][x]. */
@@ -78,6 +89,109 @@ describe('rays and walls', () => {
     expect(rayIsClear(from, { x: 56, y: 8 }, isWall)).toBe(true);
     expect(lightAt(TORCH, from, { x: 56, y: 8 }, isWall)).toBeCloseTo(falloff(32, TORCH.radius) * TORCH.intensity, 10);
     expect(lightAt(TORCH, from, { x: 24 + 96, y: 8 }, isWall)).toBe(0);
+  });
+});
+
+describe('soft shadows (the light is a disc of LIGHT_SOURCE_RADIUS, not a point)', () => {
+  const room = wallDistanceField(5, 3, isWall);
+
+  it('the wall distances: positive in the open, negative inside walls, outside the maze counts as wall', () => {
+    // The pixel (30, 24) has its centre 1.5 px left of the wall tile (2, 1), which starts at x 32.
+    expect(wallDistanceAt(room, 30, 24)).toBeCloseTo(1.5, 5);
+    // The wall tile's middle pixel: 7.5 px from the open tiles to its right and below.
+    expect(wallDistanceAt(room, 40, 24)).toBeCloseTo(-7.5, 5);
+    // The corner pixel (0, 0): 0.5 px from the edge of the maze.
+    expect(wallDistanceAt(room, 0, 0)).toBeCloseTo(0.5, 5);
+    expect(wallDistanceAt(room, -1, 5)).toBe(-WALL_DISTANCE_RANGE);
+  });
+
+  it('stop at one tile: anything further from a wall counts as one tile away', () => {
+    const big = wallDistanceField(7, 7, () => false);
+    expect(wallDistanceAt(big, 3 * 16 + 8, 3 * 16 + 8)).toBe(WALL_DISTANCE_RANGE);
+  });
+
+  it('with a point light (radius 0) give exactly the hard shadow, 1 or 0', () => {
+    const maze = (x: number, y: number): boolean => (x + 2 * y) % 5 === 0;
+    const field = wallDistanceField(8, 6, maze);
+    for (let i = 0; i < 400; i++) {
+      const from = { x: (i * 37) % 128, y: (i * 53) % 96 };
+      const to = { x: (i * 71 + 13) % 128, y: (i * 29 + 7) % 96 };
+      expect(softRayVisibility(from, to, field, 0), `${JSON.stringify(from)} → ${JSON.stringify(to)}`).toBe(rayIsClear(from, to, maze) ? 1 : 0);
+    }
+  });
+
+  it('a wall square in the way still hides the light; far from walls it is all there', () => {
+    expect(softRayVisibility({ x: 24, y: 24 }, { x: 56, y: 24 }, room)).toBe(0);
+    expect(softLightAt(TORCH, { x: 24, y: 24 }, { x: 56, y: 24 }, room)).toBe(0);
+    expect(softRayVisibility({ x: 8, y: 8 }, { x: 72, y: 8 }, room)).toBe(1);
+    expect(softLightAt(TORCH, { x: 24, y: 8 }, { x: 56, y: 8 }, room)).toBeCloseTo(falloff(32, TORCH.radius) * TORCH.intensity, 10);
+  });
+
+  it("have a penumbra: across a shadow's edge the light comes back gradually, not at once", () => {
+    // A light just below-left of the wall (2, 1); down the room's right-hand column, the wall's
+    // bottom-right corner (48, 32) casts the edge at about y 29. Close to the light, the wall cuts a
+    // wide cone, so the edge is soft (a few pixels); with a point light it is one step.
+    const light = { x: 28, y: 34 };
+    const seen: number[] = [];
+    for (let y = 0; y < 48; y++) seen.push(softRayVisibility(light, { x: 76, y }, room));
+    expect(seen.filter((v) => v > 0.05 && v < 0.95).length).toBeGreaterThanOrEqual(3);
+    expect(seen[0]).toBe(0);
+    expect(seen[47]).toBe(1);
+    seen.forEach((v, y) => expect(v, `y ${y}`).toBeGreaterThanOrEqual(seen[y - 1] ?? 0));
+    const hard = seen.map((_, y) => softRayVisibility(light, { x: 76, y }, room, 0));
+    expect(hard.every((v) => v === 0 || v === 1)).toBe(true);
+  });
+});
+
+describe("the hunters' lights (ASSETS.md's table)", () => {
+  it('every enemy type carries one, small and dimmer than the torch, held inside its sprite', () => {
+    for (const type of allEnemyTypes()) {
+      const carried = ENEMY_LIGHTS[type.spriteKey];
+      expect(carried, type.spriteKey).toBeDefined();
+      if (!carried) continue;
+      expect(carried.light.radius).toBeGreaterThan(0);
+      expect(carried.light.radius).toBeLessThan(TORCH.radius);
+      expect(carried.light.intensity).toBeLessThan(TORCH.intensity);
+      for (const value of [carried.offset.x, carried.offset.y]) expect(value >= 0 && value <= 16).toBe(true);
+    }
+    expect(ENEMY_LIGHTS.kobold).toEqual({ offset: { x: 8, y: 1 }, light: { color: [1.0, 0.75, 0.4], radius: 44, intensity: 0.7 } });
+  });
+
+  it('the shader has room for every hunter a maze can hold (2 × its base)', () => {
+    expect(MAX_ENEMY_LIGHTS).toBe(Math.max(...allMazes().map((maze) => 2 * maze.baseEnemyCount)));
+  });
+
+  it('is mirrored with the sprite when it faces left, like the torch', () => {
+    const eel = ENEMY_LIGHTS.eel;
+    if (!eel) throw new Error('no eel light');
+    expect(carriedLightPosition(eel, 32, 16, false)).toEqual({ x: 44, y: 17 });
+    expect(carriedLightPosition(eel, 32, 16, true)).toEqual({ x: 36, y: 17 });
+  });
+});
+
+describe('the vignette', () => {
+  const [w, h] = [480, 240];
+  it('is clear over the middle and VIGNETTE.strength in the corners', () => {
+    expect(vignetteAlpha(w / 2, h / 2, w, h)).toBe(0);
+    expect(vignetteAlpha(w * 0.7, h * 0.6, w, h)).toBe(0);
+    for (const [x, y] of [
+      [0, 0],
+      [w, 0],
+      [0, h],
+      [w, h],
+    ] as const) {
+      expect(vignetteAlpha(x, y, w, h)).toBeCloseTo(VIGNETTE.strength, 10);
+    }
+  });
+
+  it('is the same on all four sides and never darker than its corners', () => {
+    for (let i = 0; i < 200; i++) {
+      const x = (i * 37) % w;
+      const y = (i * 53) % h;
+      const alpha = vignetteAlpha(x, y, w, h);
+      expect(vignetteAlpha(w - x, h - y, w, h)).toBeCloseTo(alpha, 10);
+      expect(alpha).toBeLessThanOrEqual(VIGNETTE.strength);
+    }
   });
 });
 

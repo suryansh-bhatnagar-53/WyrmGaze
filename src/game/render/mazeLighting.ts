@@ -8,22 +8,32 @@ import {
   LAVA_LIGHT,
   LIGHT_LEVELS,
   LIGHT_MAX,
+  LIGHT_SOURCE_RADIUS,
+  MAX_ENEMY_LIGHTS,
   RAY_SAMPLES,
   TORCH,
+  WALL_DISTANCE_RANGE,
   addLavaTileLight,
   bakedLightInDarkness,
   createLavaLightGrid,
+  glowKeptInDarkness,
   isLavaLightTile,
   lavaLightAt,
-  lightAt,
+  softLightAt,
+  vignetteAlpha,
+  wallDistanceField,
   type LavaLightGrid,
+  type PlacedLight,
   type Rgb,
+  type WallDistances,
 } from './light';
 import type { MazeLayout } from './mazeView';
 
 /** Textures this module makes for each maze (one maze is on screen at a time, so the keys are reused). */
-const WALLS_KEY = 'maze-walls';
+const WALL_DISTANCE_KEY = 'maze-wall-distance';
 const LAVA_LIGHT_KEY = 'maze-lava-light';
+/** The vignette is the same for every maze (the play area's size), so it is made once per game. */
+const VIGNETTE_KEY = 'maze-vignette';
 
 /**
  * Lava lights added per frame, at most. Each one costs about 0.7 ms of raycasts (measured in the
@@ -53,6 +63,11 @@ export interface LitMaze {
   /** Where the hero's torch is, in maze pixels. Call every frame. */
   setTorch(at: Point): void;
   /**
+   * The hunters' lights where they are now (ActorView.enemyLights()), at most MAX_ENEMY_LIGHTS. Call
+   * every frame. They fade out with Lights Out's darkness.
+   */
+  setEnemyLights(lights: readonly PlacedLight[]): void;
+  /**
    * Lights Out: 0 = the maze's own light, 1 = only the ambient, the torch, the lava, and glowing
    * pixels near the exit (light.ts, "Lights Out"). Ignored unless the maze was made with a DarkMode.
    */
@@ -63,6 +78,8 @@ export interface LitMaze {
   update(): void;
   /** The light at a maze pixel, for tinting a sprite standing there ([1, 1, 1] when unlit). */
   lightAt(at: Point): Rgb;
+  /** How much glow shows at a maze pixel: 1, except where Lights Out's darkness puts it out (the particles'). */
+  glowAt(at: Point): number;
   /** Frees the textures it made. Call when the maze ends. */
   destroy(): void;
 }
@@ -102,7 +119,10 @@ export function createLitMaze(
   }
   const isWall = (x: number, y: number): boolean =>
     x >= 0 && y >= 0 && x < grid.width && y < grid.height && wallMask[y * grid.width + x] === 1;
-  const walls = makeWallTexture(scene, grid, isWall);
+  // The soft shadows' distance to the nearest wall, per pixel: on the CPU for the sprites' light, and
+  // as a texture for the shader (once, as the maze starts: 13–17 ms in Node on the test laptop).
+  const wallDistances = wallDistanceField(grid.width, grid.height, isWall);
+  const wallDistanceTexture = makeWallDistanceTexture(scene, wallDistances);
   const lavaGrid = createLavaLightGrid(widthPx, heightPx);
   const lavaTexture = makeTexture(scene, LAVA_LIGHT_KEY, lavaGrid.width, lavaGrid.height);
   // The lava light is stored per 4 px cell; LINEAR filtering blends the cells into a smooth glow.
@@ -116,22 +136,31 @@ export function createLitMaze(
   const ambient = dark?.ambient ?? 0;
   // Lava tiles whose light hasn't been added yet, oldest first.
   const pendingLava: Point[] = [];
+  // The hunters' lights, as the shader takes them: x, y, radius, intensity (radius 0 = no light) and
+  // the colour. Filled every frame by setEnemyLights().
+  let enemyLights: readonly PlacedLight[] = [];
+  const enemyLightData = new Float32Array(MAX_ENEMY_LIGHTS * 4);
+  const enemyColorData = new Float32Array(MAX_ENEMY_LIGHTS * 3);
+  /** Lights Out's darkness puts the hunters' lights out with the baked light. */
+  const enemyLightShare = (): number => 1 - darkness;
 
   const shader = scene.add
     .shader(
       {
         name: 'WyrmGazeLitMaze',
         fragmentSource: FRAGMENT_SHADER,
-        initialUniforms: { uAlbedo: 0, uLight: 1, uEmissive: 2, uReceive: 3, uWalls: 4, uLava: 5 },
-        // Runs before every draw: the torch moves, and in Lights Out the darkness fades in.
+        initialUniforms: { uAlbedo: 0, uLight: 1, uEmissive: 2, uReceive: 3, uWallDistance: 4, uLava: 5 },
+        // Runs before every draw: the torch and the hunters move, and in Lights Out the darkness fades in.
         setupUniforms: (setUniform: (name: string, value: unknown) => void) => {
           setUniform('uMazePixels', [widthPx, heightPx]);
-          setUniform('uMazeTiles', [grid.width, grid.height]);
           setUniform('uTorch', [torch.x, torch.y]);
           setUniform('uDarkness', darkness);
           setUniform('uAmbient', ambient);
           setUniform('uExitTile', [dark?.exit.x ?? 0, dark?.exit.y ?? 0]);
           setUniform('uExitGlowTiles', dark?.exitGlowTiles ?? 0);
+          // WebGL names a uniform array after its first element.
+          setUniform('uEnemyLight[0]', enemyLightData);
+          setUniform('uEnemyColor[0]', enemyColorData);
         },
       },
       layout.left,
@@ -143,7 +172,7 @@ export function createLitMaze(
         mazeLayerKey(mazeId, 'light'),
         mazeLayerKey(mazeId, 'emissive'),
         mazeLayerKey(mazeId, 'receive'),
-        WALLS_KEY,
+        WALL_DISTANCE_KEY,
         LAVA_LIGHT_KEY,
       ],
     )
@@ -154,6 +183,17 @@ export function createLitMaze(
 
     setTorch(at: Point): void {
       torch = at;
+    },
+
+    setEnemyLights(lights: readonly PlacedLight[]): void {
+      enemyLights = lights.slice(0, MAX_ENEMY_LIGHTS);
+      const share = enemyLightShare();
+      enemyLightData.fill(0);
+      enemyColorData.fill(0);
+      enemyLights.forEach(({ at, light }, i) => {
+        enemyLightData.set([at.x, at.y, share > 0 ? light.radius : 0, light.intensity * share], i * 4);
+        enemyColorData.set(light.color, i * 3);
+      });
     },
 
     setDarkness(value: number): void {
@@ -177,21 +217,61 @@ export function createLitMaze(
     // tiles, where it is 1.
     lightAt(at: Point): Rgb {
       const index = (Math.floor(at.y) * widthPx + Math.floor(at.x)) * 4;
-      const torchLight = lightAt(TORCH, torch, at, isWall);
+      const torchLight = softLightAt(TORCH, torch, at, wallDistances);
       const lavaLight = lavaLightAt(lavaGrid, at.x, at.y);
-      const channel = (c: 0 | 1 | 2): number => {
+      const light: [number, number, number] = [0, 1, 2].map((c) => {
         const baked = ((bakedLight[index + c] ?? 0) / 255) * BAKED_LIGHT_SCALE;
-        return bakedLightInDarkness(baked, ambient, darkness) + torchLight * TORCH.color[c] + lavaLight * LAVA_LIGHT.color[c];
-      };
-      return [channel(0), channel(1), channel(2)];
+        return bakedLightInDarkness(baked, ambient, darkness) + torchLight * (TORCH.color[c] ?? 0) + lavaLight * (LAVA_LIGHT.color[c] ?? 0);
+      }) as [number, number, number];
+      const share = enemyLightShare();
+      if (share > 0) {
+        for (const enemy of enemyLights) {
+          const strength = softLightAt(enemy.light, enemy.at, at, wallDistances) * share;
+          if (strength <= 0) continue;
+          for (let c = 0; c < 3; c++) light[c] = (light[c] ?? 0) + strength * (enemy.light.color[c] ?? 0);
+        }
+      }
+      return light;
+    },
+
+    glowAt(at: Point): number {
+      if (!dark) return 1;
+      return glowKeptInDarkness(Math.floor(at.x / TILE_SIZE), Math.floor(at.y / TILE_SIZE), dark.exit, dark.exitGlowTiles, darkness);
     },
 
     destroy(): void {
       shader.destroy();
-      walls.destroy();
+      wallDistanceTexture.destroy();
       lavaTexture.destroy();
     },
   };
+}
+
+/**
+ * The vignette (light.ts vignetteAlpha()): a black overlay over the play area, clear in the middle and
+ * darker towards the corners. Drawn above the maze, the actors and the particles, below the trials'
+ * overlays. Its texture is made once (the play area never changes size).
+ */
+export function addVignette(
+  scene: Phaser.Scene,
+  area: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  depth: number,
+): Phaser.GameObjects.Image {
+  if (!scene.textures.exists(VIGNETTE_KEY)) {
+    const texture = scene.textures.createCanvas(VIGNETTE_KEY, area.width, area.height);
+    if (texture) {
+      const context = texture.getContext();
+      const image = context.createImageData(area.width, area.height);
+      for (let y = 0; y < area.height; y++) {
+        for (let x = 0; x < area.width; x++) {
+          image.data[(y * area.width + x) * 4 + 3] = Math.round(vignetteAlpha(x + 0.5, y + 0.5, area.width, area.height) * 255);
+        }
+      }
+      context.putImageData(image, 0, 0);
+      texture.refresh();
+    }
+  }
+  return scene.add.image(area.x, area.y, VIGNETTE_KEY).setOrigin(0).setDepth(depth);
 }
 
 /** The Canvas renderer has no shaders: colours plus glowing pixels, no lighting. */
@@ -204,10 +284,12 @@ function createUnlitMaze(scene: Phaser.Scene, mazeId: string, layout: MazeLayout
   return {
     lit: false,
     setTorch: () => undefined,
+    setEnemyLights: () => undefined,
     setDarkness: () => undefined,
     addLava: () => undefined,
     update: () => undefined,
     lightAt: () => [1, 1, 1],
+    glowAt: () => 1,
     destroy(): void {
       albedo.destroy();
       glow.destroy();
@@ -215,20 +297,21 @@ function createUnlitMaze(scene: Phaser.Scene, mazeId: string, layout: MazeLayout
   };
 }
 
-/** One pixel per tile, white for a wall: the shader's raycast reads it. */
-function makeWallTexture(
-  scene: Phaser.Scene,
-  grid: Grid,
-  isWall: (x: number, y: number) => boolean,
-): Phaser.Textures.CanvasTexture {
-  const texture = makeTexture(scene, WALLS_KEY, grid.width, grid.height);
+/**
+ * The wall distances, one texel per maze pixel, for the shader's soft rays: the red channel holds
+ * −WALL_DISTANCE_RANGE … +WALL_DISTANCE_RANGE as 0 … 255 (steps of 1/8 px). Every pixel centre is at
+ * least 0.5 px from a tile's edge, so a wall pixel never rounds to an open one.
+ */
+function makeWallDistanceTexture(scene: Phaser.Scene, field: WallDistances): Phaser.Textures.CanvasTexture {
+  const texture = makeTexture(scene, WALL_DISTANCE_KEY, field.width, field.height);
   const context = texture.getContext();
-  context.fillStyle = '#000';
-  context.fillRect(0, 0, grid.width, grid.height);
-  context.fillStyle = '#fff';
-  for (let y = 0; y < grid.height; y++) {
-    for (let x = 0; x < grid.width; x++) if (isWall(x, y)) context.fillRect(x, y, 1, 1);
-  }
+  const image = context.createImageData(field.width, field.height);
+  field.values.forEach((distance, index) => {
+    image.data[index * 4] = Math.round((distance / WALL_DISTANCE_RANGE / 2 + 0.5) * 255);
+    // Opaque, so the browser keeps the red value exactly (see writeLavaTexture()).
+    image.data[index * 4 + 3] = 255;
+  });
+  context.putImageData(image, 0, 0);
   texture.refresh();
   return texture;
 }
@@ -254,8 +337,8 @@ function writeLavaTexture(texture: Phaser.Textures.CanvasTexture, grid: LavaLigh
   texture.refresh();
 }
 
-/** A loaded texture's pixels, as RGBA bytes. */
-function readPixels(scene: Phaser.Scene, key: string): Uint8ClampedArray {
+/** A loaded texture's pixels, as RGBA bytes (the baked light here; the Forge's emissive layer for its particles). */
+export function readPixels(scene: Phaser.Scene, key: string): Uint8ClampedArray {
   const source = scene.textures.get(key).getSourceImage() as CanvasImageSource & { width: number; height: number };
   const canvas = document.createElement('canvas');
   canvas.width = source.width;
@@ -268,14 +351,17 @@ function readPixels(scene: Phaser.Scene, key: string): Uint8ClampedArray {
 
 /**
  * The maze's lighting, per pixel, in GLSL. The same steps as light.ts (keep them in step):
- *   L = light × 2 + (torch + lava light) × receive
+ *   L = light × 2 + (torch + hunters' lights + lava light) × receive
  *   q = floor(clamp(L, 0, 1.6) × 7 + bayer4x4) / 7
  *   colour = max(albedo × q, emissive)
- * Lights Out (uDarkness above 0): light × 2 fades to the flat uAmbient (bakedLightInDarkness), and
- * the emissive fades out except near the exit (glowKeptInDarkness). At 0 both change nothing.
+ * The torch and the hunters' lights cast soft shadows (light.ts softRayVisibility(), reading the wall
+ * distances from uWallDistance); the lava light comes from the CPU's grid (hard shadows, smoothed by
+ * its 4 px cells). Lights Out (uDarkness above 0): light × 2 fades to the flat uAmbient
+ * (bakedLightInDarkness), and the emissive fades out except near the exit (glowKeptInDarkness); the
+ * hunters' lights arrive already faded (setEnemyLights()). At 0 nothing changes.
  * outTexCoord runs 0 to 1 across the maze with y = 0 at the bottom (WebGL's way), so the maze
- * pixel, counted from the top-left, flips y. The maze's size is two uniforms (uMazePixels,
- * uMazeTiles), so one shader draws any size of maze.
+ * pixel, counted from the top-left, flips y. The maze's size is a uniform (uMazePixels), so one
+ * shader draws any size of maze.
  */
 const FRAGMENT_SHADER = `
 #pragma phaserTemplate(shaderName)
@@ -290,7 +376,7 @@ uniform sampler2D uAlbedo;
 uniform sampler2D uLight;
 uniform sampler2D uEmissive;
 uniform sampler2D uReceive;
-uniform sampler2D uWalls;
+uniform sampler2D uWallDistance;
 uniform sampler2D uLava;
 uniform vec2 uTorch;
 uniform float uDarkness;
@@ -298,7 +384,9 @@ uniform float uAmbient;
 uniform vec2 uExitTile;
 uniform float uExitGlowTiles;
 uniform vec2 uMazePixels;
-uniform vec2 uMazeTiles;
+// The hunters' lights: x, y, radius (0 = none), intensity; and their colours.
+uniform vec4 uEnemyLight[${MAX_ENEMY_LIGHTS}];
+uniform vec3 uEnemyColor[${MAX_ENEMY_LIGHTS}];
 varying vec2 outTexCoord;
 
 const float TILE = ${TILE_SIZE}.0;
@@ -311,22 +399,42 @@ const float BAKED_LIGHT_SCALE = ${BAKED_LIGHT_SCALE.toFixed(1)};
 const float LIGHT_LEVELS = ${LIGHT_LEVELS.toFixed(1)};
 const float LIGHT_MAX = ${LIGHT_MAX.toFixed(1)};
 const int RAY_SAMPLES = ${RAY_SAMPLES};
+const float LIGHT_SOURCE_RADIUS = ${LIGHT_SOURCE_RADIUS.toFixed(1)};
+const float WALL_DISTANCE_RANGE = ${WALL_DISTANCE_RANGE.toFixed(1)};
+const int MAX_ENEMY_LIGHTS = ${MAX_ENEMY_LIGHTS};
 
-bool isWall(vec2 tile) {
-  vec2 uv = vec2((tile.x + 0.5) / uMazeTiles.x, 1.0 - (tile.y + 0.5) / uMazeTiles.y);
-  return texture2D(uWalls, uv).r > 0.5;
+// light.ts wallDistanceAt(): the distance to the nearest wall at a maze pixel (negative inside one).
+float wallDistance(vec2 at) {
+  vec2 pixel = floor(at);
+  vec2 uv = vec2((pixel.x + 0.5) / uMazePixels.x, 1.0 - (pixel.y + 0.5) / uMazePixels.y);
+  return (texture2D(uWallDistance, uv).r * 2.0 - 1.0) * WALL_DISTANCE_RANGE;
 }
 
-// light.ts rayIsClear(): the tiles at either end never block.
-bool rayIsClear(vec2 from, vec2 to) {
+// light.ts softRayVisibility(): how much of the light's disc the point sees. The tiles at either end
+// never block; elsewhere a wall inside the cone from the point to the disc hides part of it.
+float rayVisibility(vec2 from, vec2 to) {
   vec2 fromTile = floor(from / TILE);
   vec2 toTile = floor(to / TILE);
+  float visible = 1.0;
   for (int i = 0; i < RAY_SAMPLES; i++) {
-    vec2 tile = floor(mix(from, to, float(i) / float(RAY_SAMPLES - 1)) / TILE);
+    float t = float(i) / float(RAY_SAMPLES - 1);
+    vec2 at = mix(from, to, t);
+    vec2 tile = floor(at / TILE);
     if (tile == fromTile || tile == toTile) continue;
-    if (isWall(tile)) return false;
+    float cone = max(LIGHT_SOURCE_RADIUS * (1.0 - t), 0.001);
+    visible = min(visible, smoothstep(-cone, cone, wallDistance(at)));
+    if (visible <= 0.0) break;
   }
-  return true;
+  return visible;
+}
+
+// light.ts softLightAt(), without the colour.
+float softLight(vec2 lightAt, float radius, float intensity, vec2 point) {
+  float d = distance(point, lightAt);
+  if (d >= radius) return 0.0;
+  float visible = rayVisibility(lightAt, point);
+  if (visible <= 0.0) return 0.0;
+  return pow(1.0 - d / radius, FALLOFF_POWER) * intensity * visible;
 }
 
 // light.ts bayer4(): the 4 x 4 ordered-dither matrix / 16, built from the 2 x 2 one.
@@ -344,9 +452,10 @@ void main() {
   vec2 centre = pixel + 0.5;
 
   vec3 added = texture2D(uLava, uv).r * BAKED_LIGHT_SCALE * LAVA_COLOR;
-  float distanceToTorch = distance(centre, uTorch);
-  if (distanceToTorch < TORCH_RADIUS && rayIsClear(uTorch, centre)) {
-    added += pow(1.0 - distanceToTorch / TORCH_RADIUS, FALLOFF_POWER) * TORCH_INTENSITY * TORCH_COLOR;
+  added += softLight(uTorch, TORCH_RADIUS, TORCH_INTENSITY, centre) * TORCH_COLOR;
+  for (int i = 0; i < MAX_ENEMY_LIGHTS; i++) {
+    vec4 enemy = uEnemyLight[i];
+    if (enemy.z > 0.0) added += softLight(enemy.xy, enemy.z, enemy.w, centre) * uEnemyColor[i];
   }
   vec3 baked = mix(texture2D(uLight, uv).rgb * BAKED_LIGHT_SCALE, vec3(uAmbient), uDarkness);
   vec3 light = baked + added * texture2D(uReceive, uv).r;

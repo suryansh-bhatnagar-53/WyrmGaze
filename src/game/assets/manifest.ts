@@ -23,8 +23,9 @@ export interface AtlasFile {
 }
 
 /**
- * The atlases. All tiny (about 12 KB over the wire together, the UI kit about 1.5 KB of it), so
- * BootScene loads them before "Press any key", and every scene can count on them.
+ * The atlases. All tiny (about 14 KB over the wire together: the UI kit about 1.5 KB of it, the eyes'
+ * glow and the particles about 2 KB), so BootScene loads them before "Press any key", and every scene
+ * can count on them.
  */
 export const ATLASES = {
   actors: { key: 'actors', image: 'assets/sprites/actors.png', frames: 'assets/sprites/actors.json' },
@@ -53,6 +54,13 @@ export const ATLASES = {
   uiKit: { key: 'ui-kit', image: 'assets/ui/kit.png', frames: 'assets/ui/kit.json' },
   /** Only `cursor0` / `cursor1` glow. */
   uiKitGlow: { key: 'ui-kit-glow', image: 'assets/ui/kit_emissive.png', frames: 'assets/ui/kit.json' },
+  // Milestone 5 phase 6 (lighting and particles).
+  /** The eyes' glowing pixels, same frames as `wyrmEyes`, added on top (render/wyrmEyes.ts). */
+  wyrmEyesGlow: { key: 'wyrm-eyes-glow', image: 'assets/hud/wyrm_eyes_emissive.png', frames: 'assets/hud/wyrm_eyes.json' },
+  /** Pack v1.8's particles, 8 × 8 each (particles.ts PARTICLE_KINDS): dust and smoke are drawn from this. */
+  particles: { key: 'particles', image: 'assets/sprites/particles.png', frames: 'assets/sprites/particles.json' },
+  /** Every particle but dust and smoke glows: drawn from this layer, added. */
+  particlesGlow: { key: 'particles-glow', image: 'assets/sprites/particles_emissive.png', frames: 'assets/sprites/particles.json' },
 } as const satisfies Record<string, AtlasFile>;
 
 /**

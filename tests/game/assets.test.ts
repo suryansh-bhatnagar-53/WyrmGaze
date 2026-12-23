@@ -113,12 +113,20 @@ describe('the shipped files (what the build copies into dist/)', () => {
     for (const sound of ladderSounds(audioList)) for (const file of sound.files) expect(shipped).toContain(file);
   });
 
-  it('leave out what the game never loads: previews, the still logo, the eye glow, and pack v1.8 parts not used yet', () => {
+  it('leave out what the game never loads: previews and the still logo', () => {
     expect(shipped.filter((file) => file.endsWith('.preview.png'))).toEqual([]);
     expect(shipped).not.toContain('assets/logo/suryabit_logo.png');
-    expect(shipped).not.toContain('assets/hud/wyrm_eyes_emissive.png');
-    // The particles (phase 6).
-    expect(shipped.filter((file) => file.includes('/particles'))).toEqual([]);
+  });
+
+  it("include the eyes' glow and the particles, both layers each (phase 6)", () => {
+    for (const file of [
+      'assets/hud/wyrm_eyes_emissive.png',
+      'assets/sprites/particles.png',
+      'assets/sprites/particles_emissive.png',
+      'assets/sprites/particles.json',
+    ]) {
+      expect(shipped).toContain(file);
+    }
   });
 
   it("include the UI kit (both layers, one JSON) and the slider's tick (Options, phase 4)", () => {

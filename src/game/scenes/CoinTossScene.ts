@@ -36,6 +36,8 @@ export class CoinTossScene extends Phaser.Scene {
   private run!: RunState;
   private elapsedMs = 0;
   private eyes!: Phaser.GameObjects.Image;
+  /** The eyes' glowing pixels, added on top (phase 6), as in the HUD (render/wyrmEyes.ts). */
+  private eyesGlow!: Phaser.GameObjects.Image;
   private coin!: Phaser.GameObjects.Image;
   /** The coin's sigils (its emissive layer), added on top, as the actors' glow is. */
   private coinGlow!: Phaser.GameObjects.Image;
@@ -55,6 +57,10 @@ export class CoinTossScene extends Phaser.Scene {
     drawPlaceholder(this, { title: 'THE COIN TOSS', hint: 'Eye sigil: a challenge     Flame sigil: Lava Rush' });
 
     this.eyes = this.add.image(GAME_WIDTH / 2, EYES_Y, ATLASES.wyrmEyes.key, 'look+0').setScale(EYES_SCALE);
+    this.eyesGlow = this.add
+      .image(GAME_WIDTH / 2, EYES_Y, ATLASES.wyrmEyesGlow.key, 'look+0')
+      .setScale(EYES_SCALE)
+      .setBlendMode(Phaser.BlendModes.ADD);
     // Where the coin will land, so the eyes have something to stare at before the flip.
     this.add.ellipse(GAME_WIDTH / 2, COIN_REST_Y + 22, 36, 6, 0x000000, 0.6);
     this.coin = this.add.image(GAME_WIDTH / 2, 0, ATLASES.coin.key, 'eye').setScale(COIN_SCALE).setVisible(false);
@@ -136,7 +142,9 @@ export class CoinTossScene extends Phaser.Scene {
 
     const look = eyesLook(this.elapsedMs, this.run.coin);
     const eyeFrame = eyesBlinkFrame(this.elapsedMs) ?? `look${look >= 0 ? '+' : ''}${look}`;
-    if (this.eyes.frame.name !== eyeFrame) this.eyes.setFrame(eyeFrame);
+    for (const layer of [this.eyes, this.eyesGlow]) {
+      if (layer.frame.name !== eyeFrame) layer.setFrame(eyeFrame);
+    }
   }
 
   private stopLoops(): void {

@@ -141,5 +141,7 @@ describe('every on-screen string uses only glyphs its font has', () => {
     ];
     expect(strings.length).toBeGreaterThan(500);
     expect(problemsIn(strings, allowed)).toEqual([]);
-  });
+    // It parses every game file with TypeScript's parser, so it grows with the game: about 1.5 s alone,
+    // but over Vitest's default 5 s with the whole suite running beside it on a slow laptop.
+  }, 20_000);
 });

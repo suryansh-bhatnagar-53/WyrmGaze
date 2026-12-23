@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { pointAt, tileAt, type Point } from '../../core/grid';
 import type { LayoutKind, Maze } from '../../core/maze';
 import { createMazeSim, secondsLeft, setTimeLeft, tick, type MazeSim, type SimEvent } from '../../core/mazeSim';
+import { currentTile } from '../../core/mover';
 import { attemptReadout, judgementReadout, mazeReadout, verdictReadout } from '../../core/readout';
 import {
   afterClear,
@@ -17,7 +18,7 @@ import type { DeathCause } from '../../core/runShape';
 import { devClearSteps } from '../../core/scoring';
 import { finalTrial, type FinalTrial } from '../../core/trials/finalTrial';
 import { TICK_MS } from '../../core/tuning';
-import { SFX, alertSfx, ambienceKey, mazeArtId, musicKey } from '../assets/manifest';
+import { SFX, alertSfx, ambienceKey, mazeArtId, mazeLayerKey, musicKey } from '../assets/manifest';
 import { MAZE_ART_TRIES } from '../assets/mazeArtLedger';
 import { enableMuteKey } from '../audio/mute';
 import { playLavaSpread, playSfx, playStep, startLoop, type GameSound } from '../audio/sfx';
@@ -30,8 +31,9 @@ import { createActorView, type ActorView } from '../render/actorView';
 import { flashCamera, shakeCamera } from '../render/cameraEffects';
 import { createLavaView, type LavaView } from '../render/lavaView';
 import type { Rgb } from '../render/light';
-import { MAZE_BLOOM, createLitMaze, type DarkMode, type LitMaze } from '../render/mazeLighting';
+import { MAZE_BLOOM, addVignette, createLitMaze, readPixels, type DarkMode, type LitMaze } from '../render/mazeLighting';
 import { drawPlaceholderMaze, layoutFor } from '../render/mazeView';
+import { createParticleView, type ParticleView } from '../render/particleView';
 import { TRIAL_OVERLAY_DEPTH } from '../render/trialArt';
 import { createTrialView, type TrialView } from '../render/trialView';
 import { SceneKey } from '../sceneKeys';
@@ -104,6 +106,8 @@ export class MazeScene extends Phaser.Scene {
   private litMaze: LitMaze | null = null;
   /** What the final trial draws and plays (render/trialView.ts); null for mazes 1–5. */
   private trialView: TrialView | null = null;
+  /** The cave's particles; null when the maze is drawn unlit (placeholder blocks, or Canvas). */
+  private particleView: ParticleView | null = null;
   private loadingText: Phaser.GameObjects.BitmapText | null = null;
   private lavaLoop: GameSound | null = null;
   private footsteps: { readonly land: string; readonly water: string } | null = null;
@@ -130,6 +134,7 @@ export class MazeScene extends Phaser.Scene {
     this.litMaze = null;
     this.trial = null;
     this.trialView = null;
+    this.particleView = null;
     this.lavaLoop = null;
     this.loadingText = null;
   }
@@ -190,7 +195,15 @@ export class MazeScene extends Phaser.Scene {
       this.trialView?.hunterPose,
     );
     litMaze?.setTorch(this.actorView.torch());
+    litMaze?.setEnemyLights(this.actorView.enemyLights());
     litMaze?.update();
+    if (litMaze) {
+      this.particleView?.update(
+        delta,
+        (at) => litMaze.lightAt(at),
+        (at) => litMaze.glowAt(at),
+      );
+    }
     this.lavaView.update(this.time.now);
     // Inside the DEV check so a production build doesn't build the text every frame (or contain it).
     if (import.meta.env.DEV) this.showReadout(mazeReadout(this.sim, this.run));
@@ -231,6 +244,25 @@ export class MazeScene extends Phaser.Scene {
       this.trialView = createTrialView(this, this.trial, this.sim, layout, this.litMaze, { frame: PLAY_AREA, sound: true });
     }
     this.actorView = createActorView(this, this.sim, layout);
+    // Lit like the maze, so only with the lit maze (not over placeholder blocks or on Canvas).
+    if (this.litMaze?.lit) {
+      const artId = mazeArtId(maze.id, maze.layout);
+      this.particleView = createParticleView(this, {
+        environmentId: environment.id,
+        grid: maze.grid,
+        layout,
+        // Read only by a cave whose particles rise from its lava pits (the Forge).
+        readEmissive: () => ({
+          width: maze.grid.width * TILE_SIZE,
+          height: maze.grid.height * TILE_SIZE,
+          channels: 4,
+          data: readPixels(this, mazeLayerKey(artId, 'emissive')),
+        }),
+        seed: currentMazeSeed(this.run),
+      });
+    }
+    // Above the actors and particles (and anything later at depth 0), below the trials' overlays.
+    addVignette(this, PLAY_AREA, TRIAL_OVERLAY_DEPTH - 1);
     this.movement = createMovementInput(this);
     // Filters (bloom) need WebGL.
     if (this.renderer.type === Phaser.WEBGL) Phaser.Actions.AddEffectBloom(this.cameras.main, MAZE_BLOOM);
@@ -305,6 +337,7 @@ export class MazeScene extends Phaser.Scene {
           if (!burnPlayed) playSfx(this, SFX.enemyBurn);
           burnPlayed = true;
           this.actorView.showBurn(event.hunterId);
+          this.burnParticles(event.hunterId);
           break;
         case 'heartLost':
           playSfx(this, SFX.heartLost);
@@ -354,6 +387,13 @@ export class MazeScene extends Phaser.Scene {
   private addLava(tiles: readonly Point[]): void {
     this.lavaView.addTiles(tiles);
     this.litMaze?.addLava(tiles);
+    this.particleView?.addLava(tiles);
+  }
+
+  /** A burning hunter's sparks and smoke, from the tile it stood on. */
+  private burnParticles(hunterId: string): void {
+    const hunter = this.sim.hunters.find((candidate) => candidate.id === hunterId);
+    if (hunter) this.particleView?.burn(currentTile(hunter));
   }
 
   /**

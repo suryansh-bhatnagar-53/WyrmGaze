@@ -22,7 +22,7 @@ import {
 import type { CardTrial } from '../../src/game/cardText';
 import { allDemoMazes, allEnemyTypes, allMazes, challengeById, demoMazeById, mazePool } from '../../src/game/content';
 import { hunterVisibility, lightsOutDarkness } from '../../src/game/lightsOutTimeline';
-import { TORCH, lightAt, torchPosition, type Rgb } from '../../src/game/render/light';
+import { TORCH, softLightAt, torchPosition, wallDistanceField, type Rgb } from '../../src/game/render/light';
 
 /** display.ts's TILE_SIZE (display.ts imports Phaser, so a Node test can't). */
 const TILE_SIZE = 16;
@@ -168,6 +168,7 @@ describe('card demos: each shows its rule', () => {
   it('Lights Out: a drake hidden in the dark is drawn when it stands in the torch light, its steps are heard, and the hero gets out', () => {
     const maze = demoMazeById(CARD_DEMOS['lights-out'].mazeId);
     const isWall = (x: number, y: number): boolean => !isOpenTile(maze.grid, { x, y });
+    const wallDistances = wallDistanceField(maze.grid.width, maze.grid.height, isWall);
     let facingLeft = false;
     let hiddenInTheDark = false;
     let drawnAfterHidden = false;
@@ -177,7 +178,8 @@ describe('card demos: each shows its rule', () => {
       if (run.trial.kind !== 'lights-out' || run.sim.status !== 'playing') return;
       const darkness = lightsOutDarkness(run.sim.elapsedTicks);
       // The light at a drake, as the lit maze works it out in the dark (mazeLighting.ts lightAt):
-      // the flat ambient plus the torch. The hero faces the way it last went left or right.
+      // the flat ambient plus the torch, with its soft shadow (the drakes' own lights are out in the
+      // dark). The hero faces the way it last went left or right.
       if (run.sim.hero.facing === 'left') facingLeft = true;
       if (run.sim.hero.facing === 'right') facingLeft = false;
       const hero = drawnPosition(run.sim.hero);
@@ -186,7 +188,7 @@ describe('card demos: each shows its rule', () => {
       for (const hunter of run.sim.hunters) {
         const at = drawnPosition(hunter);
         const centre = { x: Math.round(at.x * TILE_SIZE) + TILE_SIZE / 2, y: Math.round(at.y * TILE_SIZE) + TILE_SIZE / 2 };
-        const torchLight = lightAt(TORCH, torch, centre, isWall);
+        const torchLight = softLightAt(TORCH, torch, centre, wallDistances);
         const light: Rgb = [0, 1, 2].map((c) => ambient + torchLight * (TORCH.color[c] ?? 0)) as unknown as Rgb;
         const shown = hunterVisibility(light, darkness);
         if (darkness === 1 && shown === 0) hiddenInTheDark = true;

@@ -7,7 +7,7 @@ import { ATLASES } from '../assets/manifest';
 import { COLORS, TILE_SIZE } from '../display';
 import type { BowFrame } from '../gazeTimeline';
 import { addText } from '../ui/text';
-import { spriteTint, torchPosition, type Rgb } from './light';
+import { ENEMY_LIGHTS, carriedLightPosition, spriteTint, torchPosition, type PlacedLight, type Rgb } from './light';
 import { tileCenter, type MazeLayout } from './mazeView';
 
 /** A small mark above a hunter, so its state can be read at a glance. */
@@ -42,6 +42,11 @@ export interface ActorView {
   ): void;
   /** Where the hero's torch is, in maze pixels (after the last update). */
   torch(): Point;
+  /**
+   * The living hunters' lights (ASSETS.md's table, light.ts ENEMY_LIGHTS), where they are after the
+   * last update. A hatchling bowed low (`bow1`) has its eyes shut, so it gives none.
+   */
+  enemyLights(): readonly PlacedLight[];
   /** The noise ring when a hunter shouts. */
   showShout(at: Point): void;
   /** A flash where a hunter burned. */
@@ -76,6 +81,8 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
   });
   const hero: ActorSprite = { body: heroBody, glow: heroGlow, shadow: heroShadow, facingLeft: false };
   let torch: Point = { x: 0, y: 0 };
+  const carried = ENEMY_LIGHTS[spriteKey] ?? null;
+  let enemyLights: PlacedLight[] = [];
 
   /**
    * Puts one actor where its mover is drawn; returns its top-left corner in maze pixels and the
@@ -148,6 +155,7 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
       const visible = heroMover.invulnerableTicks === 0 || Math.floor(heroMover.invulnerableTicks / 4) % 2 === 0;
       const { corner } = place(hero, heroMover, visible, true, lightAt);
       torch = torchPosition(corner.x, corner.y, hero.facingLeft);
+      enemyLights = [];
 
       for (const hunter of current.hunters) {
         const sprite = hunters.get(hunter.id);
@@ -155,11 +163,15 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
         if (hunter.to.x < hunter.from.x) sprite.facingLeft = true;
         if (hunter.to.x > hunter.from.x) sprite.facingLeft = false;
         const swimming = tileAt(current.maze.grid, currentTile(hunter)) === 'water';
-        const { light } = place(sprite, hunter, hunter.alive, !swimming, lightAt);
+        const { corner: hunterCorner, light } = place(sprite, hunter, hunter.alive, !swimming, lightAt);
         const pose = hunter.alive ? (hunterPose?.(hunter.id, current) ?? null) : null;
         // A bowing (or rising) hunter shows no mark: whatever it was doing waits until it is up.
         sprite.mark.setVisible(hunter.alive && pose === null);
         if (!hunter.alive) continue;
+        if (carried && pose !== 'bow1') {
+          const at = carriedLightPosition(carried, hunterCorner.x, hunterCorner.y, sprite.facingLeft);
+          enemyLights.push({ at, light: carried.light });
+        }
         sprite.mark.setPosition(sprite.body.x + TILE_SIZE / 2, sprite.body.y);
         showPose(sprite, pose);
         const mark = hunter.cooldownTicks > 0 ? COOLDOWN_MARK : HUNTER_MARKS[hunter.state];
@@ -170,6 +182,10 @@ export function createActorView(scene: Phaser.Scene, sim: MazeSim, layout: MazeL
 
     torch(): Point {
       return torch;
+    },
+
+    enemyLights(): readonly PlacedLight[] {
+      return enemyLights;
     },
 
     showShout(at: Point): void {
