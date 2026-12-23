@@ -460,6 +460,8 @@ tests/game/                   unit tests for pure game/ helpers (only files with
                               onScreenGlyphs.test.ts reads every string in src/game (with TypeScript's own
                               parser), core/readout.ts and src/data, and fails on a character a font lacks;
                               screenText.test.ts pins the disclaimer and checks the boot screens' lines fit;
+                              muteKey.test.ts reads the scenes with the same parser: M works in the mazes, on
+                              the ladder and in the intro, and nowhere else;
                               logoTimeline.test.ts and titleScreen.test.ts the logo's timing, the eye frames, the
                               blink and the menu's states; bindings.test.ts the key rules (assign, swap, the fixed
                               keys, saving, labels); optionsRows.test.ts every setting's row, the slider steps and
@@ -485,7 +487,7 @@ private/                      git-ignored: never committed
 | Logo | the SURYABIT GAMES logo: its torch flickers to `logo_sting` (fade in 0.12–0.3 s, fade out 1.9–2.2 s; `logoTimeline.ts`). It waits up to 1 s on black for the sting, then plays without it. Enter skips | Disclaimer (Enter on a later visit: straight to Title) |
 | Disclaimer | Suryansh's text (`screenText.ts`), the photosensitivity lines highlighted; Enter or the button (after 0.5 s). Leaving it writes the save for the first time, which makes every later launch a "later visit" | Title |
 | Title | the poster at once (a dark screen with the wordmark until it arrives), the looping video fading in over it once it can play through (the poster stays if it fails), the Wyrm's eyes following the mouse and blinking every 4–9 s, the title theme. New Game (asks first when there is progress: "No, keep it" is the default) · Continue (greyed with no save; in Chapter 1 a new run down the ladder; after it, "Chapter 2 is coming." in the hint's place) · Options · Exit | Intro / Ladder / Options overlay / Thanks |
-| Intro | the poster with "Loading…" while the video buffers and the soundtrack loads (the title theme fades out meanwhile); then the poster fades and the video plays at half size, sharp, its soundtrack on the music channel from its first frame, its 8 shakes and flashes through the comfort helpers (section 10, "The intro"). Hold Space 1 s to skip (a bar fills, top right; the hint shows while loading, for 4 s after the start and after any key). A failed video, or 30 s of "Loading…", goes straight to maze 1. Records `introSeen` | Maze 1 of a new run (no ladder: the intro ends with the hero falling into it) |
+| Intro | the poster with "Loading…" while the video buffers and the soundtrack loads (the title theme fades out meanwhile); then the poster fades and the video plays at half size, sharp, its soundtrack on the music channel from its first frame, its 8 shakes and flashes through the comfort helpers (section 10, "The intro"). Hold Space 1 s to skip (a bar fills, top right; the hint shows while loading, for 4 s after the start and after any key). M mutes, as in a maze. A failed video, or 30 s of "Loading…", goes straight to maze 1. Records `introSeen` | Maze 1 of a new run (no ladder: the intro ends with the hero falling into it) |
 | Ladder | the hero climbs down a torch-lit shaft, lands and fades into the maze, with "MAZE n/6" and the cave's name; also the loading screen (section 10, "The ladder"). Enter or Space skips to the fade once the next maze has loaded | Maze |
 | Maze + Hud | a maze; the HUD is a helper scene drawn on top (architecture rule 4). The run (`core/run.ts`) travels in the scene data from screen to screen | Verdict / Judgement / ChapterComplete / GameOver |
 | Pause (overlay) | Resume (3-2-1 countdown) · Options · Quit to title; Esc resumes; hiding the tab pauses | Maze / Options / Title |
@@ -510,9 +512,10 @@ hero studies the cave, then the countdown.
 
 **Controls** (the defaults; every one can be changed in Options → Controls, and the hints on screen
 name the keys in use): arrows or WASD move · Enter confirm · Esc pause / back · R replay a demo · M
-mute (in mazes and on the ladder) · hold Space to skip the intro · Enter or Space skips the ladder
-once the next maze has loaded. Enter and Esc always stay the first keys of Confirm and Pause / back,
-so nobody can lock themselves out of the menus. The mouse works on every menu.
+mute (in mazes, on the ladder and in the intro; `muteKey.test.ts` checks which scenes listen) · hold
+Space to skip the intro · Enter or Space skips the ladder once the next maze has loaded. Enter and
+Esc always stay the first keys of Confirm and Pause / back, so nobody can lock themselves out of the
+menus. The mouse works on every menu.
 
 **Options as built** (Milestone 5, phase 4; `scenes/OptionsScene.ts`, the pages as data in
 `optionsRows.ts`, drawn with pack v1.8's UI kit). Sections down the left with the flame cursor, the
@@ -1935,6 +1938,20 @@ Rules settled after the original brief, with the date they were decided:
       console. Not checked in the browser: Reduce screen shake and Reduce flashes in the intro (the
       helpers are unit-tested), the pause on blur, the 30 s give-up, a failed soundtrack, and the
       flashes at 55 s and 70 s (the sampling missed them).
+  - Checkpoint D was committed as `f23a777`; Suryansh's hand test passed.
+  - **M mutes in the intro** (Suryansh, after the hand test: it did nothing there). The intro now
+    calls `enableMuteKey(this)` like the mazes and the ladder. Muting sets Phaser's master gain to 0
+    (checked in its source: `masterMuteNode.gain`), so the soundtrack plays on silently and stays in
+    step with the video, which never stops. `muteKey.test.ts` reads every scene with TypeScript's
+    parser and checks that exactly the mazes, the ladder and the intro listen for the key; it failed
+    on the intro before the fix. Checked in the browser: M during the intro saved `muted` and M again
+    cleared it; the soundtrack was started once and never again; the video kept playing; the drift
+    stayed where it was (−9, −13, −20 ms around the two presses).
+    - **Seen while measuring, not changed:** without touching M, the soundtrack fell slowly behind
+      the video, −9 ms at 0:14 to −44 ms at 1:16 (the sound's position worked out from the
+      AudioContext's clock, as Phaser's `seek` does). Over one 10 s window the two clocks agreed to
+      0.012%, so it looks like small video hiccups adding up, not a steady skew. It stays inside the
+      0.2 s margin, so `soundtrackFix()` never acted.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.

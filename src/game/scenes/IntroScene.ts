@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { currentMazeId, type RunState } from '../../core/run';
 import { markIntroSeen } from '../../core/save';
 import { INTRO_CUES, INTRO_MUSIC_KEY, INTRO_POSTER, INTRO_VIDEO_FILE } from '../assets/manifest';
+import { enableMuteKey } from '../audio/mute';
 import { playedMaze } from '../content';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../display';
 import { createHeldCheck, currentBindings } from '../input/actions';
@@ -39,8 +40,8 @@ const LEAVE_FADE_MS = 300;
 /**
  * The intro (Milestone 5, phase 5; D1, D2): a video, streamed and muted, with the soundtrack on the
  * music channel and the shakes and flashes played by the game (pack v1.9.1, ASSETS.md "The intro").
- * New Game always plays it; hold Space (the skip key) for 1 s to skip. It ends with the hero falling
- * into maze 1, so maze 1 follows without the ladder.
+ * New Game always plays it; hold Space (the skip key) for 1 s to skip; M (the mute key) mutes. It ends
+ * with the hero falling into maze 1, so maze 1 follows without the ladder.
  *
  * 1. Loading: the poster (once it is in) with "Loading…" and the skip hint, while the video buffers
  *    and the soundtrack and cues load. The title theme fades out meanwhile.
@@ -115,6 +116,9 @@ export class IntroScene extends Phaser.Scene {
       .setDepth(DEPTH.hint);
     this.createSkipHint();
     this.isSkipHeld = createHeldCheck(this, 'skip');
+    // M mutes here as in the mazes. Muting silences Phaser's master gain, so the soundtrack keeps
+    // playing and stays in step with the video (tests/game/muteKey.test.ts).
+    enableMuteKey(this);
     this.input.keyboard?.on(Phaser.Input.Keyboard.Events.ANY_KEY_DOWN, () => {
       this.hintMs = 0;
     });
