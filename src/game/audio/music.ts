@@ -1,10 +1,6 @@
 import type Phaser from 'phaser';
 import type { GameSound } from './sfx';
 
-/** The mix (CLAUDE.md, section 10). Effects are in sfx.ts. */
-export const MUSIC_VOLUME = 0.6;
-export const AMBIENCE_VOLUME = 0.4;
-
 /** The music rule: the old track fades out over 0.8 s, then the new one fades in over 1 s. */
 const FADE_OUT_MS = 800;
 const FADE_IN_MS = 1000;
@@ -29,10 +25,19 @@ export class LoopChannel {
   /** 1, or less while ducked (the ambience during the lava). */
   private level = 1;
 
+  /** `volume`: the channel's volume (audio/mix.ts: its level × the player's slider). */
   constructor(
     private readonly scene: Phaser.Scene,
-    private readonly volume: number,
+    private volume: number,
   ) {}
+
+  /** The player moved this channel's slider: the track playing follows at once. */
+  setVolume(volume: number): void {
+    // Any change to the save re-applies the settings: only a real change may cut a fade short.
+    if (volume === this.volume) return;
+    this.volume = volume;
+    this.setLevel(this.level);
+  }
 
   /** Plays this track (looping). Asking for the track that is already playing changes nothing. */
   play(key: string): void {

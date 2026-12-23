@@ -20,6 +20,12 @@ import { PauseScene } from './game/scenes/PauseScene';
 import { ThanksScene } from './game/scenes/ThanksScene';
 import { TitleScene } from './game/scenes/TitleScene';
 import { VerdictScene } from './game/scenes/VerdictScene';
+import { browserSaveStorage } from './game/storage/saveStorage';
+import { initSaves } from './game/storage/saveStore';
+
+// The save (progress and settings) is read once, before any scene needs it.
+const store = initSaves(browserSaveStorage());
+if (import.meta.env.DEV && store.problems.length > 0) console.warn('[WyrmGaze dev] the save:', store.problems.join('; '));
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,

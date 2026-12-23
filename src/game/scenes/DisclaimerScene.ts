@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_WIDTH } from '../display';
 import { SceneKey } from '../sceneKeys';
+import { saves } from '../storage/saveStore';
 import { createTextButton, onConfirm } from '../ui/menu';
 import { drawPlaceholder } from '../ui/placeholder';
 
@@ -17,6 +18,9 @@ export class DisclaimerScene extends Phaser.Scene {
     });
 
     const next = (): void => {
+      // The first visit is remembered from here: on later visits Enter skips the logo and this
+      // screen (Milestone 5, decision 7). Writing the save as it is stores it for the first time.
+      saves().persist();
       this.scene.start(SceneKey.Title);
     };
     createTextButton(this, GAME_WIDTH / 2, 220, 'Continue (Enter)', next);

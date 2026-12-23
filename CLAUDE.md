@@ -225,6 +225,9 @@ src/
     trials/lightsOut.ts       Lights Out: no rules of its own; huntersInEarshot() (who the hero can hear)
     readout.ts                the dev readout's text: mazeReadout(), attemptReadout(), verdictReadout(),
                               judgementReadout(), formatClock()
+    save.ts                   SaveData and Settings (section 7): newSave(), readSave() (never fails: bad parts
+                              become defaults, with the problems listed), writeSave(), startNewGame(),
+                              markIntroSeen(), completeChapter(), resetProgress(), withSettings(), hasProgress()
   data/                       content as JSON (section 7)
     mazes/<id>.json           the 8 mazes, one file per cave; the file name is the maze id
     demos/<id>.json           the cards' 4 demo mazes (15 × 7, MazeDef format, Antechamber art); kept out of
@@ -307,17 +310,27 @@ src/
                               bow frames (the eyes: wyrmEyes.ts)
     render/lightsOutView.ts   Lights Out: darkens the lit maze, the drakes' steps; a fallback darkness without
                               the shader
-    audio/mute.ts             M toggles global mute; keeps its own muted flag (Phaser's getter lags)
-    audio/sfx.ts              playSfx(), playStep(), playLavaSpread(), startLoop(): effects at the mix volume
-    audio/music.ts            LoopChannel: one looping track at a time with the fade rule (music, ambience)
+    audio/mute.ts             M toggles the saved `muted` setting (read from the save: Phaser's getter lags)
+    audio/mix.ts              the mix's levels (music 0.6, ambience 0.4, effects 0.8, footsteps 0.5) and mixFor():
+                              the player's sliders as shares of them, master as the global volume (no Phaser, tested)
+    audio/applyAudio.ts       puts the volume settings into effect (master, mute, the two channels); AssetScene calls
+                              it at start and after every change to the save
+    audio/sfx.ts              playSfx(), playStep(), playLavaSpread(), startLoop(), effectVolume(): effects at their
+                              volume × the effects slider
+    audio/music.ts            LoopChannel: one looping track at a time with the fade rule (music, ambience); setVolume()
     ui/text.ts                addText() with the placeholder font
+    ui/fontMetrics.ts         readFontMetrics() (BMFont XML: line height, advances, kerning) and textWidth(), for the
+                              tests that check lines fit in the real fonts (pack v1.8); no Phaser
     ui/placeholder.ts         drawPlaceholder(), drawDimLayer()
     ui/menu.ts                createTextButton(), createMenu() (keyboard + mouse, with UI sounds);
                               onConfirm(), onBack(): the confirm / back actions with their sounds
     ui/card.ts                createCard(): the challenge / Lava Rush card (title, the Wyrm's words, rule line, the
                               demo's box, Replay, Ready); launches CardDemoScene, stops it when the card closes
     ui/reportTable.ts         drawReportTable(): runReport.ts's lines, centred, header dimmed
-    storage/                  empty until Milestone 5
+    storage/saveStorage.ts    where the save is kept (architecture rule 8): browserSaveStorage() (localStorage, key
+                              `wyrmgaze.save`; a refused write just reports false), memorySaveStorage() for tests
+    storage/saveStore.ts      SaveStore: the save while the game runs (read once in main.ts, written after every
+                              update(), listeners, firstLaunch, saving); initSaves(), saves(); no Phaser, tested
 tests/core/                   Vitest unit tests for core/ (testMazes.ts: shared helpers, not a test);
                               noTrial.test.ts replays 16 recorded runs tick by tick (noTrialRecording.json);
                               lavaRush.test.ts checks Lava Rush, its study time and its 10% spare on the real
@@ -420,6 +433,15 @@ extraHunterOpenings?: { x, y }[]   // optional (2026-12-23; only obsidian-forge)
 - **SaveData** (in `localStorage`, behind the storage adapter):
   `version, chapterReached, chaptersCompleted[], introSeen, settings`.
   Progress is saved per chapter, so death means a new run of that chapter.
+  Built in Milestone 5 (`core/save.ts`; decision 5): `version` 1; `chapterReached` 0 until the first
+  New Game ("no save": Continue greyed out, New Game doesn't ask), 1 in Chapter 1, 2 once it is
+  finished; `settings` = `masterVolume, musicVolume, effectsVolume, ambienceVolume` (0–1, each a share
+  of its channel's level), `muted, fullScreen, brightness` (0.7–1.3), `scaling` ("sharp" | "fill"),
+  `textSpeed` ("instant" | "fast" | "normal" | "slow"), `reduceShake, reduceFlashes, soundCues`
+  ("off" | "on" | "auto"), `bindings` (only rebound actions: action → 1–2 Phaser key names). A missing
+  setting takes its default, an out-of-range one is clamped, and a broken or unknown save starts a
+  new one; New Game and Reset progress keep the settings. The first visit is remembered from the
+  moment the disclaimer is left (the save is written for the first time).
 
 **The 8 caves, one enemy type each** (all built in Milestone 3A; the environment id is the maze id):
 
@@ -1536,6 +1558,41 @@ Rules settled after the original brief, with the date they were decided:
     sentence (every shortest route, 10% late), "rises at once", and Milestone 4 ticked off.
   - Committed as "Milestone 4 polish: rising hold, README fix" and tagged `v0.4-judgement`
     (annotated, local).
+- **2026-12-23, Milestone 5 decisions** (Suryansh's answers to the Milestone 5 plan; phases 1–8 with
+  checkpoints A–F, each committed locally before a hand test):
+  - **D1 The intro is a video** for Chapter 1 (asset pack v1.9): `intro.mp4` (960×540, H.264, 30 fps,
+    faststart, muted; the dialogue boxes, portraits and text drawn in it, so text speed doesn't
+    apply), the sound as an `intro` track in `audio.json` (so the volume settings apply),
+    `intro_poster.png`, and `intro_cues.json` (`{ t, kind: "shake" | "flash", dur, strength, color }`:
+    not baked in, so the game plays them through the Reduce shake / Reduce flashes helpers). Claude
+    chat measured it at about 8 MB for 3:05 (0.35 Mbit/s). It starts loading when New Game is chosen,
+    streams, and starts when it can play through ("Loading…" until then); hold Space skips; if it
+    fails, straight to maze 1. A cutscene system waits for Chapter 2.
+  - **D2** the intro always plays on New Game (hold Space skips); `introSeen` is recorded.
+  - **D3/D4** fonts: Pixelify Sans for the game text, Cinzel Bold for the title menu and headings, as
+    bitmap fonts (asset pack v1.8). **Phaser 4 reads only BMFont XML** for BitmapText (checked in
+    `node_modules/phaser/skills/text-and-bitmaptext`), not the BMFont text `.fnt` the plan named: the
+    request to Claude chat must say XML. BitmapText's `setTint` works only with WebGL, so on the
+    Canvas fallback coloured text draws white.
+  - **D5** the save format as in section 7 (`chapterReached` 0 = no save). **D6** Continue in Chapter 1
+    starts a new run down the ladder (no intro). **D7** New Game and Reset progress keep the
+    settings; the first visit is remembered once the disclaimer is left.
+  - **D8** the disclaimer starts from the plan's draft, with photosensitivity and headphones lines;
+    Suryansh sees the text before checkpoint B. **D9** Reduce flashes softens (30% fades over 0.5 s,
+    the coin at most 3 face changes a second, no red-edge swell, the seal and beam dimmed), off by
+    default. **D10** text speed applies to the Wyrm's lines. **D11** Lights Out's visual sound cues
+    (Off / On / Auto, default Auto). **D12** every action rebindable, Esc and Enter always work in
+    menus, a key in use swaps. **D13** fill scaling with sharp uneven pixels, brightness 70–130% as a
+    filter, full screen re-applied at "Press any key". **D14** a production "Copy report" plus stats
+    in the save. **D15** runs measured including the intro and screens, before any tuning. **D16**
+    Fast 4G with cache off for the first-load test, credits on the Thanks screen and in Options, the
+    logo in Boot (first-load guard 45 KB), tag `v1.0-chapter1`.
+  - **Checkpoint A (phase 1, and the font measurer):** `core/save.ts`, `game/storage/` (the adapter
+    and the store, read in `main.ts`), the audio mix from the saved sliders (`audio/mix.ts`,
+    `applyAudio.ts`; at 100% the old mix exactly), M saved, and `ui/fontMetrics.ts` with a reminder
+    test that fails once pack v1.8's fonts arrive. Small calls: a slider change reaches a playing
+    lava loop only at the next maze (Options can only change it from the pause menu; phase 4 can make
+    it live); `startLoop` and the ladder's crackle follow the effects slider.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -1726,7 +1783,7 @@ other 9 challenges and the other 5 enemy abilities.
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
 | 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | Done (2026-12-22): 3A `ba6414e`, 3B `355d7b9`, then the maze-art fix `c822915` and the amphibious eel `c41876b`; tag `v0.3-content` |
 | 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Done (2026-12-23), tag `v0.4-judgement`. Checkpoints `5984fd0` (steps 1–3), `99c495d` (steps 4–8), steps 9–13 `e375d98`, then asset pack v1.6 (real art and sounds) `b97d8f1`, then The Gaze's reverence and Lava Rush's study time (from the playtest) `c4dc431`, then asset pack v1.7 and Lava Rush on every route `b41763c`, then the Forge's openings for extra hunters `7c53687`, then the polish after the hand test (the rising hold, README facts) |
-| 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | Not started |
+| 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | In progress (plan approved 2026-12-23; checkpoints A–F). Checkpoint A: saves, settings and the audio mix (fonts wait for pack v1.8) |
 
 **Notes for Milestone 5:**
 - **Reduce flashes** (Options → Accessibility): the coin's ~7 shimmers a second should be dimmed or

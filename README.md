@@ -240,6 +240,10 @@ The Wyrm speaks differently depending on how it chose: "Ha! You walk well, littl
 
 Keeping a scripted hero safe in a maze that small was the hard part: even blind, wandering drakes kept bumping into it. So each demo keeps them away with the real rules instead (sleeping drakes, a wing they can only leave through the entrance's safe zone), and a test runs every demo to the end to check that it shows its rule and nobody gets caught.
 
+### Saves and settings *(in progress, Milestone 5)*
+
+The game keeps one small save in the browser: how far you've got (saved per chapter, so a death means a new run of that chapter), whether you've seen the intro, and your settings. Reading it can never crash the game: a missing, broken or older save simply starts fresh, and a setting that is missing or out of range falls back to its default. The save sits behind a tiny storage adapter, so the planned Android version can keep it its own way, and if the browser refuses to store anything (some private windows), the game still runs, it just doesn't remember. The volume sliders are shares of the game's own mix, so at 100% everything sounds exactly as before, and mute (M) now carries over to your next visit. The options screen, fonts, title screen and intro come next.
+
 ## Tech stack
 
 | Part | Choice |

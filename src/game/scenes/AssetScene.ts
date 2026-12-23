@@ -21,9 +21,12 @@ import {
   type SoundFile,
 } from '../assets/manifest';
 import { MAZE_LAYER_XHR, MazeArtLedger, type MazeArtState } from '../assets/mazeArtLedger';
-import { AMBIENCE_VOLUME, LoopChannel, MUSIC_VOLUME } from '../audio/music';
+import { applyAudio } from '../audio/applyAudio';
+import { mixFor } from '../audio/mix';
+import { LoopChannel } from '../audio/music';
 import { allDemoMazes, mazeAssetInfoFor } from '../content';
 import { SceneKey } from '../sceneKeys';
+import { saves } from '../storage/saveStore';
 
 /**
  * An invisible scene that owns loading and music (architecture rule 4: one scene per screen,
@@ -63,8 +66,13 @@ export class AssetScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.music = new LoopChannel(this, MUSIC_VOLUME);
-    this.ambience = new LoopChannel(this, AMBIENCE_VOLUME);
+    // The player's volume settings (audio/mix.ts): now, and after every change to the save.
+    const mix = mixFor(saves().settings);
+    this.music = new LoopChannel(this, mix.music);
+    this.ambience = new LoopChannel(this, mix.ambience);
+    applyAudio(this.sound, this, saves().settings);
+    const stopListening = saves().onChange((save) => applyAudio(this.sound, this, save.settings));
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, stopListening);
     this.audioList = readAudioListOrNull(this.cache.json.get(AUDIO_LIST_KEY));
 
     const isLoaded = (key: string): boolean => this.textures.exists(key);

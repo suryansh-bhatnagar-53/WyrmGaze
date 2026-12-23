@@ -4,7 +4,7 @@ import { currentMazeId, mazeNumber, type RunState } from '../../core/run';
 import { MAZES_PER_RUN } from '../../core/runShape';
 import { LADDER_ATLASES, LADDER_IMAGES, LADDER_SFX, LADDER_SPEC } from '../assets/manifest';
 import { enableMuteKey } from '../audio/mute';
-import { SFX_VOLUME, playSfx, startLoop, type GameSound } from '../audio/sfx';
+import { effectVolume, playSfx, startLoop, type GameSound } from '../audio/sfx';
 import { mazeById, playedMaze } from '../content';
 import { GAME_HEIGHT, GAME_WIDTH } from '../display';
 import { onAction } from '../input/actions';
@@ -242,7 +242,7 @@ export class LadderScene extends Phaser.Scene {
       playSfx(this, steps[Math.floor(Math.random() * steps.length)] ?? steps[0]);
     }
     if (moment.landed && previous?.landed === false) playSfx(this, LADDER_SFX.land);
-    this.crackle?.setVolume(SFX_VOLUME * (1 - moment.fade));
+    this.crackle?.setVolume(effectVolume() * (1 - moment.fade));
   }
 
   private enterMaze(): void {
