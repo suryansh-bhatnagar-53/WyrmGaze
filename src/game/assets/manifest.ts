@@ -99,17 +99,64 @@ export const FONTS = {
 export const FONT_LICENCE_FILE = 'assets/fonts/OFL-Cinzel.txt';
 
 /**
- * What BootScene loads before "Press any key": the atlases, the fonts and the audio list, each file
- * once (the first-load budget is 600 KB with the code). Everything else loads in the background
- * afterwards.
+ * The SURYABIT GAMES logo's torch flicker (pack v1.8's logo, ASSETS.md): four whole-screen frames
+ * (480×270), their durations in the JSON's meta.frameDurationsMs. The Logo screen follows "Press any
+ * key" at once, so it is in the first load (Milestone 5, D16; about 9 KB). The still logo
+ * (suryabit_logo.png) is the same picture, so it isn't loaded or shipped.
+ */
+export const LOGO_ATLAS = {
+  key: 'logo-flicker',
+  image: 'assets/logo/suryabit_logo_flicker.png',
+  frames: 'assets/logo/suryabit_logo_flicker.json',
+} as const satisfies AtlasFile;
+
+/**
+ * What BootScene loads before "Press any key": the atlases, the fonts, the logo and the audio list,
+ * each file once (the first-load budget is 600 KB with the code). Everything else loads in the
+ * background afterwards.
  */
 export function bootFiles(): string[] {
   return [
     ...new Set([
       ...Object.values(ATLASES).flatMap((atlas) => [atlas.image, atlas.frames]),
       ...Object.values(FONTS).flatMap((font) => [font.image, font.data]),
+      LOGO_ATLAS.image,
+      LOGO_ATLAS.frames,
       AUDIO_LIST_FILE,
     ]),
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// The title screen (pack v1.5, ASSETS.md "Title screen"). Not part of the first load: AssetScene
+// loads it first thing after "Press any key", while the logo and the disclaimer show.
+
+/** title.json: where the eyes go, how they look and blink, where the menu goes (titleScreen.ts). */
+export const TITLE_SPEC = { key: 'title-spec', file: 'assets/title/title.json' } as const;
+
+/**
+ * The poster is the video's first frame (the background with the wordmark in it), shown at once;
+ * the wordmark alone (on transparent) stands in on a dark screen until the poster has loaded.
+ */
+export const TITLE_IMAGES = {
+  poster: { key: 'title-poster', file: 'assets/title/title_bg_poster.png' },
+  wordmark: { key: 'title-wordmark', file: 'assets/title/title_wordmark.png' },
+} as const satisfies Record<string, ImageFile>;
+
+/** The Wyrm's eyes: `<side>_look_<ix>_<iy>` (21 per eye) and the blink overlays `<side>_lid1/lid2/shut`. */
+export const TITLE_EYES = { key: 'title-eyes', image: 'assets/title/title_eyes.png', frames: 'assets/title/title_eyes.json' } as const satisfies AtlasFile;
+
+/** The background loop (12 s, 960×540, muted). Never loaded by the loader: a Video object streams it. */
+export const TITLE_VIDEO_FILE = 'assets/title/title_bg_loop.mp4';
+
+/** Every title screen file, for the build. */
+function titleFiles(): string[] {
+  return [
+    TITLE_SPEC.file,
+    ...Object.values(TITLE_IMAGES).map((image) => image.file),
+    TITLE_EYES.image,
+    TITLE_EYES.frames,
+    TITLE_VIDEO_FILE,
   ];
 }
 
@@ -208,6 +255,8 @@ export interface AudioList {
   readonly ambience: Readonly<Record<string, string>>;
   readonly sfx: Readonly<Record<string, string>>;
   readonly footsteps: { readonly byCave: Readonly<Record<string, string>>; readonly onWaterTiles: string };
+  /** The title theme, "Rise of the Slayer" (pack v1.3). */
+  readonly title: string;
 }
 
 /** Checks the shape of audio.json, so a broken pack fails with a clear message instead of silence. */
@@ -216,12 +265,12 @@ export function readAudioList(json: unknown): AudioList {
   const footsteps = json.footsteps;
   if (!isRecord(footsteps)) throw new Error('audio.json: "footsteps" must be an object');
   if (typeof footsteps.onWaterTiles !== 'string') throw new Error('audio.json: "footsteps.onWaterTiles" must be a string');
-  return {
-    music: stringTable(json.music, 'music'),
-    ambience: stringTable(json.ambience, 'ambience'),
-    sfx: stringTable(json.sfx, 'sfx'),
-    footsteps: { byCave: stringTable(footsteps.byCave, 'footsteps.byCave'), onWaterTiles: footsteps.onWaterTiles },
-  };
+  const music = stringTable(json.music, 'music');
+  const ambience = stringTable(json.ambience, 'ambience');
+  const sfx = stringTable(json.sfx, 'sfx');
+  const byCave = stringTable(footsteps.byCave, 'footsteps.byCave');
+  if (typeof json.title !== 'string') throw new Error('audio.json: "title" must be a string');
+  return { music, ambience, sfx, footsteps: { byCave, onWaterTiles: footsteps.onWaterTiles }, title: json.title };
 }
 
 /** Both formats ship; Phaser picks the first one the browser can play (Safari can't play ogg). */
@@ -312,6 +361,22 @@ export function ladderSounds(list: AudioList): SoundFile[] {
   return [...LADDER_SFX.steps, LADDER_SFX.loop, LADDER_SFX.land].map((name) => effect(list, name));
 }
 
+/** The match, the torch catching and a low swell (1.6 s), with the logo's flicker (ASSETS.md, "The logo sting"). */
+export const LOGO_STING_SFX = 'logo_sting';
+
+/** Loaded first after "Press any key": the Logo screen waits a moment for it. */
+export function logoSting(list: AudioList): SoundFile {
+  return effect(list, LOGO_STING_SFX);
+}
+
+/** The title theme's key in the music channel (it isn't a cave's, so not musicKey()). */
+export const TITLE_MUSIC_KEY = 'title-theme';
+
+/** The title theme (1:43, loops; 1.8 MB as ogg): loaded after the title screen's own files. */
+export function titleMusic(list: AudioList): SoundFile {
+  return { key: TITLE_MUSIC_KEY, files: audioFiles(list.title) };
+}
+
 // ---------------------------------------------------------------------------
 // One maze's assets.
 
@@ -379,9 +444,9 @@ export function caveEffects(list: AudioList, info: MazeAssetInfo): SoundFile[] {
  * dist/ (vite.config.ts); a missing file stops the build there. `demoIds`: the cards' demo mazes.
  */
 export function shippedFiles(mazes: readonly MazeAssetInfo[], list: AudioList, demoIds: readonly string[]): string[] {
-  const files = new Set<string>([...bootFiles(), FONT_LICENCE_FILE, ...ladderFiles()]);
+  const files = new Set<string>([...bootFiles(), FONT_LICENCE_FILE, ...titleFiles(), ...ladderFiles()]);
   for (const demoId of demoIds) for (const image of demoImages(demoId)) files.add(image.file);
-  const sounds = [...commonSounds(list), ...ladderSounds(list)];
+  const sounds = [logoSting(list), titleMusic(list), ...commonSounds(list), ...ladderSounds(list)];
   for (const maze of mazes) {
     for (const image of mazeImages(maze.mazeId)) files.add(image.file);
     if (maze.hasOpenLayout) for (const image of mazeImages(mazeArtId(maze.mazeId, 'open'))) files.add(image.file);

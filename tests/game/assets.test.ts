@@ -25,9 +25,15 @@ import {
   FONTS,
   FONT_LICENCE_FILE,
   LAVA_SPREAD_SFX,
+  LOGO_ATLAS,
+  LOGO_STING_SFX,
   MAZE_ART_HEIGHT,
   MAZE_ART_WIDTH,
   SFX,
+  TITLE_EYES,
+  TITLE_IMAGES,
+  TITLE_SPEC,
+  TITLE_VIDEO_FILE,
   TRIAL_FRAMES,
   alertSfx,
   audioFiles,
@@ -35,11 +41,13 @@ import {
   commonSounds,
   demoImages,
   ladderSounds,
+  logoSting,
   mazeArtId,
   mazeAssetInfo,
   mazeImages,
   readAudioList,
   shippedFiles,
+  titleMusic,
   type AtlasFile,
   type MazeLayer,
 } from '../../src/game/assets/manifest';
@@ -100,11 +108,21 @@ describe('the shipped files (what the build copies into dist/)', () => {
     for (const sound of ladderSounds(audioList)) for (const file of sound.files) expect(shipped).toContain(file);
   });
 
-  it('leave out what the game never loads: previews, the logo and title screen (Milestone 5), the eye glow', () => {
+  it('leave out what the game never loads: previews, the still logo, the eye glow, and pack v1.8 parts not used yet', () => {
     expect(shipped.filter((file) => file.endsWith('.preview.png'))).toEqual([]);
-    expect(shipped.filter((file) => file.startsWith('assets/logo/'))).toEqual([]);
-    expect(shipped.filter((file) => file.startsWith('assets/title/') || file.includes('/0_title.'))).toEqual([]);
+    expect(shipped).not.toContain('assets/logo/suryabit_logo.png');
     expect(shipped).not.toContain('assets/hud/wyrm_eyes_emissive.png');
+    // The UI kit (phase 4), the particles (phase 6) and the slider's tick (phase 4).
+    expect(shipped.filter((file) => file.startsWith('assets/ui/') || file.includes('/particles') || file.includes('ui_slider_tick'))).toEqual([]);
+  });
+
+  it('include the logo, its sting, the title screen (video included) and the title theme', () => {
+    for (const file of [LOGO_ATLAS.image, LOGO_ATLAS.frames, TITLE_SPEC.file, TITLE_EYES.image, TITLE_EYES.frames, TITLE_VIDEO_FILE]) {
+      expect(shipped).toContain(file);
+    }
+    for (const image of Object.values(TITLE_IMAGES)) expect(shipped).toContain(image.file);
+    for (const sound of [logoSting(audioList), titleMusic(audioList)]) for (const file of sound.files) expect(shipped).toContain(file);
+    expect(titleMusic(audioList).files).toEqual(['assets/audio/music/0_title.ogg', 'assets/audio/music/0_title.mp3']);
   });
 
   it("include everything index.html itself uses (with copyPublicDir off, nothing else from public/ ships)", () => {
@@ -118,14 +136,17 @@ describe('the shipped files (what the build copies into dist/)', () => {
 });
 
 describe('the first load (BootScene, before "Press any key")', () => {
-  it('is only the atlases, the fonts and the sound list: the ladder and every sound load later, in the background', () => {
+  it('is only the atlases, the fonts, the logo and the sound list: the title screen, the ladder and every sound load later', () => {
     const expected = new Set([
       ...Object.values(ATLASES).flatMap((atlas) => [atlas.image, atlas.frames]),
       ...Object.values(FONTS).flatMap((font) => [font.image, font.data]),
+      LOGO_ATLAS.image,
+      LOGO_ATLAS.frames,
       AUDIO_LIST_FILE,
     ]);
     expect(new Set(bootFiles())).toEqual(expected);
-    expect(bootFiles().filter((file) => file.startsWith('assets/ladder/') || /\.(ogg|mp3)$/.test(file))).toEqual([]);
+    const later = (file: string): boolean => file.startsWith('assets/ladder/') || file.startsWith('assets/title/') || /\.(ogg|mp3|mp4)$/.test(file);
+    expect(bootFiles().filter(later)).toEqual([]);
   });
 
   /**
@@ -137,12 +158,32 @@ describe('the first load (BootScene, before "Press any key")', () => {
     return file.endsWith('.png') ? bytes.length : gzippedSize(bytes);
   }
 
-  // About 26 KB since pack v1.8's fonts (about 14 KB over the wire; the atlases and the sound list
-  // about 12 KB). The budget is 600 KB with the code (section 10 of CLAUDE.md); 45 KB leaves room for
-  // the logo (about 10 KB, phase 3) and keeps big files out by mistake.
+  // About 36 KB: the atlases and the sound list about 12 KB, pack v1.8's fonts about 14 KB, the logo
+  // about 9 KB (phase 3). The budget is 600 KB with the code (section 10 of CLAUDE.md); 45 KB (D16)
+  // keeps big files out by mistake.
   it('stays small: at most 45 KB over the wire besides the code', () => {
     const bytes = bootFiles().reduce((sum, file) => sum + wireBytes(file), 0);
     expect(bytes).toBeLessThanOrEqual(45_000);
+  });
+});
+
+describe('the logo and the title screen (Milestone 5, phase 3)', () => {
+  it('the logo flicker has four whole-screen frames', () => {
+    expect(frameNames(LOGO_ATLAS)).toEqual(['flicker0', 'flicker1', 'flicker2', 'flicker3']);
+    expect(pngSize(readPublicBytes(LOGO_ATLAS.image))).toEqual({ width: 4 * 480, height: 270 });
+  });
+
+  it('the poster covers the screen, and the wordmark sits centred where title.json puts it (the stand-in centres it)', () => {
+    expect(pngSize(readPublicBytes(TITLE_IMAGES.poster.file))).toEqual({ width: 480, height: 270 });
+    const json = readPublicJson(TITLE_SPEC.file) as { wordmark: { x: number; y: number; w: number; h: number } };
+    expect(pngSize(readPublicBytes(TITLE_IMAGES.wordmark.file))).toEqual({ width: json.wordmark.w, height: json.wordmark.h });
+    expect(json.wordmark.x).toBe((480 - json.wordmark.w) / 2);
+    expect(json.wordmark.y).toBe(10);
+  });
+
+  it("audio.json has the logo's sting and the title theme", () => {
+    expect(audioList.sfx).toHaveProperty([LOGO_STING_SFX]);
+    expect(audioList.title).toBe('music/0_title');
   });
 });
 

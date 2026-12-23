@@ -1,10 +1,12 @@
 import Phaser from 'phaser';
 import { currentMazeId, type RunState } from '../../core/run';
+import { markIntroSeen } from '../../core/save';
 import { playedMaze } from '../content';
 import { COLORS, GAME_HEIGHT, GAME_WIDTH } from '../display';
 import { createHeldCheck } from '../input/actions';
 import { newRun } from '../runSetup';
 import { SceneKey } from '../sceneKeys';
+import { saves } from '../storage/saveStore';
 import { addText } from '../ui/text';
 import { assetsOf } from './AssetScene';
 import type { MazeSceneData } from './MazeScene';
@@ -40,7 +42,10 @@ export class IntroScene extends Phaser.Scene {
     // the end, so maze 1's art and music download while the intro plays.
     this.run = newRun();
     const firstMazeId = currentMazeId(this.run);
-    assetsOf(this).prefetchMaze(firstMazeId, playedMaze(firstMazeId, this.run.modifier).maze.layout);
+    const assets = assetsOf(this);
+    assets.prefetchMaze(firstMazeId, playedMaze(firstMazeId, this.run.modifier).maze.layout);
+    // The title theme fades out (the video intro brings its own track: phase 5).
+    assets.music.stop();
 
     const centerX = GAME_WIDTH / 2;
     addText(this, centerX, GAME_HEIGHT / 2 - 10, 'INTRO VIDEO', 'heading', COLORS.crimsonText).setOrigin(0.5);
@@ -69,6 +74,9 @@ export class IntroScene extends Phaser.Scene {
   private finish(): void {
     if (this.leaving) return;
     this.leaving = true;
+    // Seen, whether it played to the end or was skipped (Milestone 5, D2: it still plays on every
+    // New Game; the save just remembers it).
+    saves().update(markIntroSeen);
     const data: MazeSceneData = { run: this.run };
     this.scene.start(SceneKey.Maze, data);
   }

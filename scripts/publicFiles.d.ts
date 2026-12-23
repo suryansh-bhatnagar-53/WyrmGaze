@@ -19,6 +19,9 @@ export function readPublicJson(path: string): unknown;
 /** A text file from the repo root, e.g. 'index.html'. */
 export function readProjectText(path: string): string;
 
+/** Every file under a repo folder (e.g. 'src/game') ending with one of `endings`: repo-relative, forward slashes, sorted. */
+export function listProjectFiles(dir: string, endings: readonly string[]): string[];
+
 /** Every maze file in src/data/mazes/, parsed, sorted by file name. Check its shape before trusting it. */
 export function readMazeDefs(): unknown[];
 

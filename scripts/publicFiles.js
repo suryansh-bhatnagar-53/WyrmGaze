@@ -42,6 +42,23 @@ export function readProjectText(path) {
   return readFileSync(join(ROOT, path), 'utf8');
 }
 
+/**
+ * Every file under a repo folder (e.g. 'src/game') whose name ends with one of `endings`, as
+ * repo-relative paths with forward slashes, sorted. For the test that reads the game's own source.
+ */
+export function listProjectFiles(dir, endings) {
+  const found = [];
+  const walk = (relative) => {
+    for (const entry of readdirSync(join(ROOT, relative), { withFileTypes: true })) {
+      const path = `${relative}/${entry.name}`;
+      if (entry.isDirectory()) walk(path);
+      else if (endings.some((ending) => entry.name.endsWith(ending))) found.push(path);
+    }
+  };
+  walk(dir);
+  return found.sort();
+}
+
 /** Every maze file in src/data/mazes/, parsed, sorted by file name. */
 export function readMazeDefs() {
   return readJsonFolder(join(ROOT, 'src', 'data', 'mazes'));
@@ -62,7 +79,7 @@ function readJsonFolder(dir) {
 /**
  * A Vite plugin for `vite build` only: copies exactly `files` (paths inside public/) into the
  * output folder. Used with build.copyPublicDir = false, so nothing else from public/ ships
- * (no preview PNGs, no logo before Milestone 5, no .gitkeep). A missing file stops the build.
+ * (no preview PNGs, no unused art such as the still logo, no .gitkeep). A missing file stops the build.
  */
 export function shipOnly(files) {
   let publicDir = PUBLIC_DIR;

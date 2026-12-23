@@ -3,6 +3,9 @@
  * Mazes 1–4 are random caves, maze 5 is always the Obsidian Forge,
  * and maze 6 is always the final trial in the Wyrm's Antechamber.
  */
+/** The chapter this game plays (the save records chapters: core/save.ts). */
+export const CHAPTER = 1;
+
 export const MAZES_PER_RUN = 6;
 export const FORGE_MAZE_NUMBER = 5;
 export const FINAL_TRIAL_MAZE_NUMBER = 6;

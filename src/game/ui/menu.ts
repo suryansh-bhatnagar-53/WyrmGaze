@@ -56,6 +56,9 @@ export interface MenuItem {
  * A vertical menu. Up/Down (or W/S) move the cursor, Enter picks, and the
  * mouse can hover and click. Moving and picking play the menu sounds.
  * Returns the text objects so a scene can hide them. `font`: `ui`, or `menu` on the title screen.
+ * `isActive`: for a screen with two menus (the title's, and its New Game question), the menu
+ * ignores keys and the mouse while it returns false. (Its keys can't be removed: Phaser drops them
+ * when the scene shuts down.)
  */
 export function createMenu(
   scene: Phaser.Scene,
@@ -64,6 +67,7 @@ export function createMenu(
   items: readonly MenuItem[],
   spacing = 16,
   font: TextFont = 'ui',
+  isActive: () => boolean = () => true,
 ): Phaser.GameObjects.BitmapText[] {
   const isEnabled = (index: number): boolean => items[index]?.enabled !== false;
 
@@ -75,11 +79,13 @@ export function createMenu(
     if (isEnabled(index)) {
       text.setInteractive({ useHandCursor: true });
       text.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => {
+        if (!isActive()) return;
         if (selected !== index) playSfx(scene, SFX.uiMove);
         selected = index;
         redraw();
       });
       text.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => {
+        if (!isActive()) return;
         playSfx(scene, SFX.uiSelect);
         item.onSelect();
       });
@@ -113,9 +119,17 @@ export function createMenu(
     redraw();
   }
 
-  onAction(scene, 'moveUp', () => step(-1));
-  onAction(scene, 'moveDown', () => step(1));
-  onConfirm(scene, () => items[selected]?.onSelect());
+  onAction(scene, 'moveUp', () => {
+    if (isActive()) step(-1);
+  });
+  onAction(scene, 'moveDown', () => {
+    if (isActive()) step(1);
+  });
+  onAction(scene, 'confirm', () => {
+    if (!isActive()) return;
+    playSfx(scene, SFX.uiSelect);
+    items[selected]?.onSelect();
+  });
 
   redraw();
   return texts;

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ATLASES, AUDIO_LIST_FILE, AUDIO_LIST_KEY, FONTS } from '../assets/manifest';
+import { ATLASES, AUDIO_LIST_FILE, AUDIO_LIST_KEY, FONTS, LOGO_ATLAS } from '../assets/manifest';
 import { GAME_HEIGHT, GAME_WIDTH } from '../display';
 import { SceneKey } from '../sceneKeys';
 import { addMissingFonts } from '../ui/fallbackFont';
@@ -11,10 +11,10 @@ import { addText } from '../ui/text';
  * this first key press or click is what lets music play later. Phaser resumes
  * its audio context on that interaction by itself.
  *
- * Before the prompt it loads only the atlases, the fonts and the audio list (about
- * 26 KB over the wire; bootFiles() in the manifest), so the first screen appears
- * fast. The key press then launches AssetScene, which loads everything else in the
- * background, including the ladder between mazes.
+ * Before the prompt it loads only the atlases, the fonts, the logo (the next screen) and
+ * the audio list (about 36 KB over the wire; bootFiles() in the manifest), so the first
+ * screen appears fast. The key press then launches AssetScene, which loads everything
+ * else in the background: first the logo's sting and the title screen, then the rest.
  */
 export class BootScene extends Phaser.Scene {
   private leaving = false;
@@ -33,6 +33,7 @@ export class BootScene extends Phaser.Scene {
   preload(): void {
     for (const atlas of Object.values(ATLASES)) this.load.atlas(atlas.key, atlas.image, atlas.frames);
     for (const font of Object.values(FONTS)) this.load.bitmapFont(font.key, font.image, font.data);
+    this.load.atlas(LOGO_ATLAS.key, LOGO_ATLAS.image, LOGO_ATLAS.frames);
     this.load.json(AUDIO_LIST_KEY, AUDIO_LIST_FILE);
   }
 

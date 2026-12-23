@@ -171,8 +171,9 @@ public/assets/                the asset pack: GENERATED OUTPUT, never hand-edite
                               open layout) from tools/art/render_open_layouts.py
   demos/                      the same four layers for the cards' 15 × 7 demo mazes (240 × 112), from the same
                               script: render_mazes.py src/data/demos public/assets/demos (previews git-ignored)
-  audio/                      audio.json + music, ambience, effects (.ogg + .mp3); v1.8's logo_sting and
-                              ui_slider_tick are in the pack but not loaded until phases 3 and 4 use them
+  audio/                      audio.json + music, ambience, effects (.ogg + .mp3); the title theme (`title`:
+                              music/0_title) and v1.8's logo_sting play since phase 3; ui_slider_tick isn't
+                              loaded until phase 4 uses it
   fonts/                      pack v1.8's bitmap fonts: ui, ui_outline (Wyrm 6), heading, menu (Cinzel Bold), each
                               .png + .xml (what Phaser reads; shipped) + .fnt (BMFont text; not shipped);
                               OFL-Cinzel.txt (shipped with them, never loaded)
@@ -180,12 +181,15 @@ public/assets/                the asset pack: GENERATED OUTPUT, never hand-edite
   sprites/particles*          pack v1.8's particles: not used until phase 6, not shipped
   ladder/                     the ladder between mazes: shaft strip and bottom piece, hero climb frames (+ glow),
                               torch flames, ladder.json (every number of the scene)
-  logo/                       the SURYABIT GAMES logo: not used until Milestone 5, not shipped
+  logo/                       the SURYABIT GAMES logo: the flicker atlas (4 frames; their durations in its JSON's
+                              meta) loads in Boot and ships; the still suryabit_logo.png is neither used nor shipped
   title/                      the title screen (pack v1.5: background loop video, poster, wordmark, eyes, title.json):
-                              not used until Milestone 5, not shipped (a test checks)
+                              loaded after "Press any key" and shipped, never in the first load (tests check); the
+                              video streams
 scripts/publicFiles.js        Node helpers for vite.config.ts and the tests: read public/ files, readMazeDefs(),
                               readDemoDefs(), inflateBytes() (for the tests' PNG reader), gzippedSize() (the
-                              first-load guard counts text files gzipped), shipOnly() (the Vite
+                              first-load guard counts text files gzipped), listProjectFiles() (the glyph test's
+                              source files), shipOnly() (the Vite
                               plugin that copies only the listed files to dist/); .d.ts for TypeScript
 scripts/simRecording.js       reads and writes tests/core/noTrialRecording.json (how to re-record: its comment)
 src/
@@ -193,7 +197,7 @@ src/
   core/                       RULES ONLY, no Phaser (lint-enforced)
     math.ts                   clamp()
     runShape.ts               MAZES_PER_RUN, FORGE_MAZE_NUMBER, FINAL_TRIAL_MAZE_NUMBER, FinalTrialMode, DeathCause,
-                              MVP_CHALLENGES, ChallengeId
+                              MVP_CHALLENGES, ChallengeId, CHAPTER (the chapter this build plays: 1)
     tuning.ts                 every tunable number (section 9, "Tuning"); msToTicks()
     grid.ts                   Point, Direction, tiles parsed from the text grid, neighbours (fixed order);
                               Terrain ('land' | 'water' | 'amphibious') and canStandOn()
@@ -259,8 +263,10 @@ src/
                               the open layouts: mazeLayoutById(), allOpenLayouts(), playedMaze() (a maze as the
                               run will play it: its active hunters and the layout they give)
     assets/manifest.ts        every asset path and key in one place: ATLASES, TRIAL_FRAMES and UNSEAL_FPS (Sealed
-                              Gate's sprites), FONTS and FONT_LICENCE_FILE, bootFiles() (the first load: atlases,
-                              fonts, the sound list), maze and demo layers, mazeArtId() (a
+                              Gate's sprites), FONTS and FONT_LICENCE_FILE, LOGO_ATLAS, bootFiles() (the first
+                              load: atlases, fonts, the logo, the sound list), the title's files (TITLE_SPEC,
+                              TITLE_IMAGES, TITLE_EYES, TITLE_VIDEO_FILE), logoSting(), titleMusic() (the
+                              `title` track in audio.json), maze and demo layers, mazeArtId() (a
                               layout's art: "<id>-open" for the open Forge), the ladder's files and sounds, SFX
                               names, audio.json reader, shippedFiles() (what goes in dist/, both Forge layouts).
                               Type-only imports, because vite.config.ts and Node tests import it too (no Phaser)
@@ -295,6 +301,14 @@ src/
                               pickedByFor(); no Phaser, unit-tested
     cardDemos.ts              the cards' looping demos: CARD_DEMOS (maze, seed, drakes, script), startDemo(),
                               demoTick(), demoOver(); the real rules and the autopilot; no Phaser, unit-tested
+    screenText.ts             the boot screens' words: the disclaimer (Suryansh's text, pre-broken into lines), the
+                              title menu's labels and hint, the New Game question, "Chapter 2 is coming.", the
+                              Thanks screen and the credits (no Phaser, unit-tested)
+    logoTimeline.ts           the logo as data: logoMoment() (flicker frame and fade at a time), readFrameDurations()
+                              (the atlas JSON's meta); no Phaser, unit-tested
+    titleScreen.ts            the title's rules: readTitleSpec() (title.json), TITLE_MENU_LAYOUT, eyeFrame() (the
+                              eyes follow the cursor), blinkOverlay(), nextBlinkDelayMs(), continueChoice() (none /
+                              new run / Chapter 2 is coming), newGameAsksFirst(); no Phaser, unit-tested
     scenes/                   one file per screen (19 scenes with CardDemo, section 6); MazeScene runs the fixed step;
                               LadderScene draws ladderMoment(); AssetScene (invisible, launched by Boot, runs
                               all game): loading, music, ambience; CardDemoScene (beside a card, like the HUD
@@ -343,8 +357,9 @@ src/
     ui/fontMetrics.ts         readFontMetrics() (BMFont XML: line height, advances, kerning) and textWidth(), for the
                               tests that check lines fit in the real fonts (pack v1.8); no Phaser
     ui/placeholder.ts         drawPlaceholder(), drawDimLayer()
-    ui/menu.ts                createTextButton(), createMenu() (keyboard + mouse, with UI sounds);
-                              onConfirm(), onBack(): the confirm / back actions with their sounds
+    ui/menu.ts                createTextButton(), createMenu() (keyboard + mouse, with UI sounds; `isActive` lets
+                              two menus share a screen, as on the title); onConfirm(), onBack(): the confirm /
+                              back actions with their sounds
     ui/card.ts                createCard(): the challenge / Lava Rush card (title, the Wyrm's words, rule line, the
                               demo's box, Replay, Ready); launches CardDemoScene, stops it when the card closes
     ui/reportTable.ts         drawReportTable(): runReport.ts's rows, centred, each cell at its column's x, header
@@ -373,7 +388,12 @@ tests/game/                   unit tests for pure game/ helpers (only files with
                               wordings and line widths; cardDemos.test.ts runs every demo to its end and checks
                               it shows its rule with no catch; fontMetrics.test.ts the measurer, then the real
                               fonts: every character the game shows, and the HUD, end table, Judgement and coin
-                              lines fit (gameFonts.ts: the real fonts' widths for every width test, not a test)
+                              lines fit (gameFonts.ts: the real fonts' widths for every width test, not a test);
+                              onScreenGlyphs.test.ts reads every string in src/game (with TypeScript's own
+                              parser), core/readout.ts and src/data, and fails on a character a font lacks;
+                              screenText.test.ts pins the disclaimer and checks the boot screens' lines fit;
+                              logoTimeline.test.ts and titleScreen.test.ts the logo's timing, the eye frames, the
+                              blink and the menu's states
 tools/                        maze text -> JSON converter; art/ and audio/: the Python pipeline (from the pack);
                               art/render_open_layouts.py is the repo's own (not the pack's): it renders open layouts
                               with render_mazes.py unchanged, fed the base grid's pits and prop tiles
@@ -385,11 +405,11 @@ private/                      git-ignored: never committed
 
 | Scene | Screen | Leads to |
 |---|---|---|
-| Boot | loads the atlases and the sound list, then "Press any key" (this first interaction unlocks audio); launches the invisible AssetScene | Logo |
-| Logo | SURYABIT GAMES logo (placeholder text until Milestone 5), 2 s or Enter | Disclaimer |
-| Disclaimer | disclaimer, Enter | Title |
-| Title | New Game · Continue (greyed with no save) · Options · Exit | Intro / Options overlay / Thanks |
-| Intro | intro video; hold Space ~1 s to skip | Maze 1 of a new run (no ladder: the intro ends with the hero falling into it) |
+| Boot | loads the atlases, the fonts, the logo and the sound list, then "Press any key" (this first interaction unlocks audio); launches the invisible AssetScene | Logo |
+| Logo | the SURYABIT GAMES logo: its torch flickers to `logo_sting` (fade in 0.12–0.3 s, fade out 1.9–2.2 s; `logoTimeline.ts`). It waits up to 1 s on black for the sting, then plays without it. Enter skips | Disclaimer (Enter on a later visit: straight to Title) |
+| Disclaimer | Suryansh's text (`screenText.ts`), the photosensitivity lines highlighted; Enter or the button (after 0.5 s). Leaving it writes the save for the first time, which makes every later launch a "later visit" | Title |
+| Title | the poster at once (a dark screen with the wordmark until it arrives), the looping video fading in over it once it can play through (the poster stays if it fails), the Wyrm's eyes following the mouse and blinking every 4–9 s, the title theme. New Game (asks first when there is progress: "No, keep it" is the default) · Continue (greyed with no save; in Chapter 1 a new run down the ladder; after it, "Chapter 2 is coming." in the hint's place) · Options · Exit | Intro / Ladder / Options overlay / Thanks |
+| Intro | intro video; hold Space ~1 s to skip; records `introSeen` | Maze 1 of a new run (no ladder: the intro ends with the hero falling into it) |
 | Ladder | the hero climbs down a torch-lit shaft, lands and fades into the maze, with "MAZE n/6" and the cave's name; also the loading screen (section 10, "The ladder"). Enter or Space skips to the fade once the next maze has loaded | Maze |
 | Maze + Hud | a maze; the HUD is a helper scene drawn on top (architecture rule 4). The run (`core/run.ts`) travels in the scene data from screen to screen | Verdict / Judgement / ChapterComplete / GameOver |
 | Pause (overlay) | Resume (3-2-1 countdown) · Options · Quit to title; Esc resumes; hiding the tab pauses | Maze / Options / Title |
@@ -399,13 +419,13 @@ private/                      git-ignored: never committed
 | CoinToss | the Wyrm's eyes stare while the coin flies up, spins and lands: eye sigil = challenge, flame sigil = Lava Rush; Enter during the toss lands it at once | a card |
 | ChallengeCard, LavaRushCard + CardDemo | the trial's name, the Wyrm's words (by how it was picked), one rule line, a looping live demo (CardDemo, a helper scene like the HUD), Replay (R), Ready (Enter) | Ladder, then Maze 6 (final trial) |
 | GameOver | BURNED or CAUGHT; the first reveal of steps against par (each cleared maze, then the fatal one); Try again · Title; Esc = Title | Ladder, then Maze 1 of a new run (no intro) / Title |
-| ChapterComplete | steps against par for all 6 mazes | Title |
-| Thanks | "Exit" in the browser (a page can't close its own tab) | Title |
+| ChapterComplete | steps against par for all 6 mazes; records the chapter as finished in the save | Title |
+| Thanks | "Exit" in the browser (a page can't close its own tab): thanks, the credits (the fonts' authors and licence), "Made with Phaser"; the title theme plays on | Title |
 
 **The ladder plays before every maze except right after the intro:** before mazes 2–6 (after the
 Verdict screen, and after the challenge or Lava Rush card before maze 6) and before maze 1 when the
-intro didn't just play ("Try again"). New Game always plays the intro for now; when Milestone 5 lets
-New Game skip an intro already seen (`introSeen`), the Title must start the Ladder instead.
+intro didn't just play ("Try again", and Continue in Chapter 1). New Game always plays the intro
+(D2), even when `introSeen` is already true.
 
 **HUD:** hearts · MAZE n/6 and cave name · the Wyrm's eyes · hunters · steps · timer · mute. In
 Sealed Gate, the runes held sit under the hearts; in The Gaze, the eyes shut, half open and open;
@@ -418,9 +438,9 @@ the next maze has loaded. The mouse works on every menu.
 
 **Music rule:** one track at a time; the old one fades out over ~0.8 s, then the new one fades in
 over ~1 s. Effects can play over music. Built in `audio/music.ts` (Milestone 3B); ambience follows
-the same rule on its own channel. The Title, Game Over and Chapter Complete screens fade the music
-out (there is no title theme yet), and so does the ladder as it starts; the next cave's music starts
-with its maze.
+the same rule on its own channel. The Title plays the title theme (since Milestone 5, phase 3; the
+Thanks screen keeps it playing, and the Intro fades it out). Game Over and Chapter Complete fade the
+music out, and so does the ladder as it starts; the next cave's music starts with its maze.
 
 ## 7. Data formats
 
@@ -1647,6 +1667,57 @@ Rules settled after the original brief, with the date they were decided:
     - **Seen in the browser pass, not changed:** right after closing Options from the title, a key
       pressed within about 0.3 s was lost once (a later press worked). Not caused by the fonts;
       to look at when phase 4 rebuilds Options.
+  - Checkpoint A was committed as `9ae69ea` (saves) and `ab47c2d` (fonts); Suryansh's hand test passed.
+  - **Checkpoint B (phase 3: the logo, the disclaimer, the title and its menu):** built as section 6.
+    - **The disclaimer is Suryansh's final text**, in Wyrm 6's characters only ("Options >
+      Accessibility", no arrow); `screenText.test.ts` pins it word for word.
+    - **Every on-screen string uses only characters its font has** (Suryansh asked for the test):
+      `onScreenGlyphs.test.ts` reads every string literal in `src/game` with TypeScript's own parser
+      (already a dev dependency), plus `core/readout.ts` and the data JSON, skipping imports, console
+      lines and error messages. It checks against the characters all four fonts share (the same 103 in
+      each), so a line can move to another font without breaking. `\n` is allowed: a line break, not a
+      glyph.
+    - **The logo is in Boot** (D16): its flicker atlas adds about 10 KB, so the files besides the code
+      are about 36 KB over the wire, of the 45 KB guard. Its frame durations come from the atlas
+      JSON's `meta` (Phaser keeps it as the texture's `customData.meta`).
+    - **The title files load after "Press any key"** with the sting and the common sounds; the title
+      theme (1.8 MB) comes in a second batch with the ladder and the demos, so it never holds up the
+      logo's sting. The theme is released from memory when a maze starts, like a cave's music, and
+      loads again on the title.
+    - **The video is streamed by a Video object** (the loader doesn't download videos), muted, and
+      stays invisible until it can play through and its first frame is drawn. **Found in the browser
+      pass:** `loadURL(url, noAudio)` also sets `autoplay`, so the browser started the video by itself;
+      Phaser's `play()` then saw it already playing and returned before asking for frames, so the video
+      played but never got a texture. Now `autoplay` is removed and `play()` starts it.
+    - **The New Game question is a second menu in TitleScene**, not an overlay scene: a confirm overlay
+      would have been a new kind of scene beside Pause and Options (architecture rule 4). `createMenu()`
+      takes an `isActive` check, and a mode change remembers the frame it happened in
+      (`game.loop.frame`), so the Enter that opens the question can't also answer it.
+    - **Small calls (open to change):**
+      - The logo: black until 0.12 s (the match strikes), fade in over 0.18 s, flicker, fade out from
+        1.9 s to 2.2 s. It waits up to 1 s for the sting, then plays silently. No "Enter: skip" hint.
+      - The disclaimer: a 0.5 s guard before Enter works (so a held Enter from the logo can't skip it),
+        the photosensitivity paragraph in the highlight colour, lines broken at sentences (at most 380
+        px).
+      - The title: "Continue" (the plan said "Continue Game"); the question "Start a new game?" /
+        "This replaces your saved progress." with "No, keep it" first; "Chapter 2 is coming." in the
+        hint's place for 2.5 s. The question and the hint use the outlined font (the video behind them
+        is bright). The wordmark stand-in is centred.
+      - The eyes: halves round away from the middle (title.json says `round()`; `Math.round` would
+        send -0.5 to 0 and 0.5 to 1, so one side would turn a step early).
+      - The menu's layout lives in code (`TITLE_MENU_LAYOUT`) and a test checks it against title.json.
+      - The credits name the fonts' authors and licence (ASSETS.md asks for them), the studio and
+        "Made with Phaser"; Suryansh may add their own lines. No © sign: no font has it.
+    - **Checked in the browser** (the save backed up and put back afterwards): first visit: Press any
+      key, the logo with its sting (2.2 s), the disclaimer, the save written on leaving it; a reload:
+      Enter on the logo went straight to the title; the poster, then the video at 480 × 270; the eyes
+      at `-3_-1` and `+3_+1` in the corners; blinks of 5 frames at 70 ms, 6.1 s apart; Continue greyed
+      and skipped by the arrows; New Game with no progress went straight to the Intro (and set chapter
+      1), holding Space skipped it and recorded `introSeen`; with progress, the question, Esc and "No"
+      back to the menu; Continue went down the ladder into maze 1; a dev-key run to Chapter Complete
+      recorded chapter 1 finished; Continue then showed "Chapter 2 is coming."; Exit showed the
+      credits. No errors in the console. Not checked: the stand-in before the poster arrives (the dev
+      server is too fast to see it).
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -1656,12 +1727,13 @@ Rules settled after the original brief, with the date they were decided:
 Milestones 0–3A used placeholder boxes. Since **Milestone 3B** the game uses Suryansh's asset pack
 (v1.8 since 2026-12-23; `ASSETS.md` describes every file), made by the Python pipeline in `tools/`.
 v1.3's title theme and v1.5's title screen (`public/assets/title/`, with three OFL fonts in
-`tools/art/fonts/`) are in the repo but not loaded or shipped until Milestone 5 uses them. v1.3's
+`tools/art/fonts/`) are loaded and shipped since Milestone 5, phase 3, with the logo. v1.3's
 Wyrm's and coin-toss sounds load with the common sounds since Milestone 4, and v1.6 brought the
 judgement's and the final trials' own art and sounds (below), and v1.7 The Gaze's bow
 (`sprites/hatchling`, `hatchlings_bow`), so nothing in Milestone 4 is a stand-in any more. v1.8
 brought Milestone 5's bitmap fonts (used since phase 2, below), the UI kit, the particles and two
-sounds (`logo_sting`, `ui_slider_tick`); the kit, particles and sounds wait for their phases.
+sounds (`logo_sting`, used by the logo since phase 3, and `ui_slider_tick`); the kit, the particles
+and the slider tick wait for their phases.
 
 **Fonts (pack v1.8, Milestone 5 phase 2; `ui/text.ts`, ASSETS.md "Fonts").** Every text is a Phaser
 BitmapText, drawn at its font's own size so a font pixel is a game pixel:
@@ -1669,7 +1741,7 @@ BitmapText, drawn at its font's own size so a font pixel is a game pixel:
 | `addText` font | Face | Line | Used for |
 |---|---|---|---|
 | `ui` (the default) | Wyrm 6: original, © Suryansh; capitals 6 px, about 4.3 px a character, every digit 5 px | 9 | all game text: HUD, Verdict lines, cards, menus, end table, dev lines |
-| `outline` | Wyrm 6 with a 1 px `#1a0c08` outline, the same advances | 11 | text over the maze: the hunters' marks, the open Forge's cue, the card demo's study line |
+| `outline` | Wyrm 6 with a 1 px `#1a0c08` outline, the same advances | 11 | text over the maze: the hunters' marks, the open Forge's cue, the card demo's study line; and over the title video: the New Game question and the hint |
 | `heading` | Cinzel Bold 16 px, 1 px dark outline | 24 | screen titles, the pause's 3-2-1, Lava Rush's digits (at 3×) |
 | `menu` | Cinzel Bold 12 px, 1 px dark outline | 19 | the title menu |
 
@@ -1811,16 +1883,20 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
   (`bakedLightInDarkness()`, `glowKeptInDarkness()`), and the sprites' light uses them too.
 
 **Loading and what ships:**
-- Boot loads the atlases, the four fonts and `audio.json` before "Press any key" (`bootFiles()`;
-  first load budget: **at most 600 KB compressed** before that screen. Measured after pack v1.7 on
-  the production build (`npm run preview`, gzip like GitHub Pages): 27 requests, 450 KB of
-  compressed bodies, 458 KB with headers, the JS bundle 435 KB of it. The fonts (phase 2) add 8
-  requests and about 14 KB. `assets.test.ts` keeps the files besides the code under **45 KB over
-  the wire** (D16; PNGs as they are, JSON and XML gzipped), about 26 KB now). A frames JSON shared by an atlas and its glow is requested
-  twice (Phaser loads one per atlas key; about 0.7 KB compressed in all). `AssetScene` then
-  loads the ladder (art, `ladder.json`, its sounds; about 90 KB of images), the common sounds, and
-  each maze's four layers, music, ambience, alert and footsteps: maze 1's during the Intro, the
-  next maze's after the current one's. Other caves' music and ambience are released from memory.
+- Boot loads the atlases, the four fonts, the logo's flicker atlas and `audio.json` before "Press
+  any key" (`bootFiles()`; first load budget: **at most 600 KB compressed** before that screen.
+  Measured after pack v1.7 on the production build (`npm run preview`, gzip like GitHub Pages): 27
+  requests, 450 KB of compressed bodies, 458 KB with headers, the JS bundle 435 KB of it. The fonts
+  (phase 2) add 8 requests and about 14 KB, the logo (phase 3) 2 requests and about 10 KB.
+  `assets.test.ts` keeps the files besides the code under **45 KB over the wire** (D16; PNGs as
+  they are, JSON and XML gzipped), about 36 KB now). A frames JSON shared by an atlas and its glow
+  is requested twice (Phaser loads one per atlas key; about 0.7 KB compressed in all). `AssetScene`
+  then loads, first, the logo's sting, the title screen's files (title.json, poster, wordmark, eyes)
+  and the common sounds; then the title theme, the ladder (art, `ladder.json`, its sounds; about 90
+  KB of images) and the demos; and each maze's four layers, music, ambience, alert and footsteps:
+  maze 1's during the Intro, the next maze's after the current one's. Other caves' music and
+  ambience, and the title theme, are released from memory when a maze starts (the title loads its
+  theme again). The title video (1.4 MB) never goes through the loader: the title screen streams it.
 - **A failed file is tried again:** a sound the next time its maze is prefetched, a ladder file the
   next time a ladder is wanted, a maze's art (`assets/mazeArtLedger.ts`) the next time it is
   prefetched or entered, or at once if a maze or the ladder is waiting for it on screen.
@@ -1836,8 +1912,9 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
   time-out (music is up to 1.7 MB, and nothing waits for a sound: it just doesn't play).
 - `vite.config.ts` turns off Vite's copy of `public/` and copies only the files the game can load
   (`shippedFiles()`; the `shipOnly()` plugin). `assets.test.ts` checks every listed file exists,
-  that no preview, logo or eye-glow file ships (none is used yet), and that everything `index.html`
-  uses is listed. The fonts ship as PNG + XML with Cinzel's licence (`OFL-Cinzel.txt`); a test checks
+  that no preview, still-logo, eye-glow, UI-kit or particle file (nor `ui_slider_tick`) ships (none
+  is used yet), that the logo, the title's files, the video, the sting and the theme do, and that
+  everything `index.html` uses is listed. The fonts ship as PNG + XML with Cinzel's licence (`OFL-Cinzel.txt`); a test checks
   no `.fnt` ships and that each XML names its own PNG at its real size.
 
 **Performance budget:** the worst frame at most **8 ms** of CPU work (the dev readout, section 8)
@@ -1858,7 +1935,7 @@ other 9 challenges and the other 5 enemy abilities.
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
 | 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | Done (2026-12-22): 3A `ba6414e`, 3B `355d7b9`, then the maze-art fix `c822915` and the amphibious eel `c41876b`; tag `v0.3-content` |
 | 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Done (2026-12-23), tag `v0.4-judgement`. Checkpoints `5984fd0` (steps 1–3), `99c495d` (steps 4–8), steps 9–13 `e375d98`, then asset pack v1.6 (real art and sounds) `b97d8f1`, then The Gaze's reverence and Lava Rush's study time (from the playtest) `c4dc431`, then asset pack v1.7 and Lava Rush on every route `b41763c`, then the Forge's openings for extra hunters `7c53687`, then the polish after the hand test (the rising hold, README facts) |
-| 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | In progress (plan approved 2026-12-23; checkpoints A–F). Checkpoint A: saves, settings and the audio mix `9ae69ea`, then the fonts (asset pack v1.8) |
+| 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | In progress (plan approved 2026-12-23; checkpoints A–F). Checkpoint A: saves, settings and the audio mix `9ae69ea`, then the fonts (asset pack v1.8) `ab47c2d`. Checkpoint B: the logo, the disclaimer, the title and its menu |
 
 **Notes for Milestone 5:**
 - **Reduce flashes** (Options → Accessibility): the coin's ~7 shimmers a second should be dimmed or
@@ -1870,7 +1947,9 @@ other 9 challenges and the other 5 enemy abilities.
   License 1.1, licences in `tools/art/fonts/`); credit them on a Credits screen if there is one.
   Since phase 2 the game's own `heading` and `menu` fonts are Cinzel too, and their licence ships
   (`assets/fonts/OFL-Cinzel.txt`); Wyrm 6 is Suryansh's own. Credits (D16: the Thanks screen and
-  Options) should name Cinzel and its licence.
+  Options) should name Cinzel and its licence. The Thanks screen's credits are built (phase 3:
+  Cinzel, New Rocker, their licence; `CREDITS_LINES` in `screenText.ts`); Options shows the same
+  lines in phase 4.
 
 After the first push, Suryansh must set **Settings → Pages → Source: GitHub Actions** once, or the
 deploy job fails.

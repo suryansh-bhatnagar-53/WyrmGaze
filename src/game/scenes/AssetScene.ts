@@ -5,6 +5,10 @@ import {
   LADDER_ATLASES,
   LADDER_IMAGES,
   LADDER_SPEC,
+  TITLE_EYES,
+  TITLE_IMAGES,
+  TITLE_MUSIC_KEY,
+  TITLE_SPEC,
   ambienceKey,
   caveAmbience,
   caveEffects,
@@ -13,10 +17,12 @@ import {
   demoImages,
   ladderSounds,
   landSurface,
+  logoSting,
   mazeArtId,
   mazeImages,
   musicKey,
   readAudioList,
+  titleMusic,
   type AudioList,
   type SoundFile,
 } from '../assets/manifest';
@@ -37,8 +43,11 @@ import { saves } from '../storage/saveStore';
  * outlives them all.
  *
  * What it loads, in the background:
- * - straight away: the ladder between mazes (LadderScene: its art, ladder.json and sounds, about
- *   90 KB of images), then the effects every maze and menu uses, then the cards' demo mazes;
+ * - straight away, for the next screens: the logo's sting (the Logo screen waits a moment for it),
+ *   the title screen's files (title.json, the poster, the wordmark, the eyes; about 220 KB) and the
+ *   effects every maze and menu uses;
+ * - once those are in (so they don't share the bandwidth): the title theme (1.8 MB), the ladder
+ *   between mazes (its art, ladder.json and sounds, about 90 KB of images) and the cards' demo mazes;
  * - prefetchMaze(): a maze's four art layers, its music, ambience, alert and footsteps. The run's
  *   order is known when it starts, so IntroScene asks for maze 1, and each maze asks for the next
  *   one while it is played.
@@ -90,12 +99,48 @@ export class AssetScene extends Phaser.Scene {
       this.filesQueued.clear();
     });
 
-    // The ladder first: it is small, and it is the first thing after maze 1.
-    this.loadLadder();
+    // The second batch waits for the first: registered before start(), because a batch with
+    // nothing to load completes at once.
+    this.load.once(Phaser.Loader.Events.COMPLETE, () => {
+      if (this.audioList) this.queueSounds([titleMusic(this.audioList)]);
+      this.loadLadder();
+      // The cards' demo mazes (about 190 KB): not needed until after maze 5.
+      this.loadDemos();
+    });
+    // First what the next screens need: the logo's sting, the title screen, the menus' sounds.
+    if (this.audioList) this.queueSounds([logoSting(this.audioList)]);
+    this.loadTitle();
     if (this.audioList) this.queueSounds(commonSounds(this.audioList));
-    // The cards' demo mazes (about 190 KB): not needed until after maze 5.
-    this.loadDemos();
     this.load.start();
+  }
+
+  /**
+   * Queues whatever the title screen still lacks (all of it, the first time). TitleScene calls it
+   * again as it opens, so a failed download is tried again. (Its video isn't here: a Video object
+   * streams it.)
+   */
+  loadTitle(): void {
+    if (!this.cache.json.exists(TITLE_SPEC.key) && !this.filesQueued.has(TITLE_SPEC.key)) {
+      this.filesQueued.add(TITLE_SPEC.key);
+      this.load.json(TITLE_SPEC.key, TITLE_SPEC.file);
+    }
+    for (const image of Object.values(TITLE_IMAGES)) {
+      if (this.textures.exists(image.key) || this.filesQueued.has(image.key)) continue;
+      this.filesQueued.add(image.key);
+      this.load.image(image.key, image.file);
+    }
+    if (!this.textures.exists(TITLE_EYES.key) && !this.filesQueued.has(TITLE_EYES.key)) {
+      this.filesQueued.add(TITLE_EYES.key);
+      this.load.atlas(TITLE_EYES.key, TITLE_EYES.image, TITLE_EYES.frames);
+    }
+    this.load.start();
+  }
+
+  /** The title theme, with the music rule's fades; downloaded again if it was released (or failed). */
+  playTitleTheme(): void {
+    if (this.audioList) this.queueSounds([titleMusic(this.audioList)]);
+    this.load.start();
+    this.music.play(TITLE_MUSIC_KEY);
   }
 
   /**
@@ -223,7 +268,10 @@ export class AssetScene extends Phaser.Scene {
     }
   }
 
-  /** Removes decoded music and ambience of every cave except these mazes' (and what still plays). */
+  /**
+   * Removes decoded music and ambience of every cave except these mazes' (and what still plays),
+   * and the title theme (about 35 MB decoded; the title asks for it again).
+   */
   private releaseCaveAudio(keepMazeIds: readonly (string | null)[]): void {
     const list = this.audioList;
     if (!list) return;
@@ -234,11 +282,10 @@ export class AssetScene extends Phaser.Scene {
       keep.add(musicKey(audioKey));
       keep.add(ambienceKey(audioKey));
     }
-    for (const audioKey of Object.keys(list.music)) {
-      for (const key of [musicKey(audioKey), ambienceKey(audioKey)]) {
-        // A sound that is playing keeps its own copy of the data, so this only frees the cache's.
-        if (!keep.has(key) && this.cache.audio.exists(key)) this.cache.audio.remove(key);
-      }
+    const tracks = [...Object.keys(list.music).flatMap((audioKey) => [musicKey(audioKey), ambienceKey(audioKey)]), TITLE_MUSIC_KEY];
+    for (const key of tracks) {
+      // A sound that is playing keeps its own copy of the data, so this only frees the cache's.
+      if (!keep.has(key) && this.cache.audio.exists(key)) this.cache.audio.remove(key);
     }
   }
 }
