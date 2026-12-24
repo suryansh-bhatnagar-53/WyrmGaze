@@ -87,8 +87,11 @@ export class CardDemoScene extends Phaser.Scene {
     this.cameras.main.setViewport(box.x, box.y, box.width, box.height);
 
     const assets = assetsOf(this);
-    if (assets.demoArtLoaded(maze.id)) {
-      this.litMaze = createLitMaze(this, maze.id, maze.grid, LAYOUT, this.darkMode(maze));
+    // The demo maze's lighting is set up once for the whole game (AssetScene, render/mazePrep.ts), so
+    // a loop or a Replay only makes the shader again.
+    const prepared = assets.demoPrep(maze.id);
+    if (prepared) {
+      this.litMaze = createLitMaze(this, maze.grid, LAYOUT, prepared, this.darkMode(maze));
     } else {
       // Still on its way (or it failed): ask again, and use the blocks until the next loop.
       assets.loadDemos();

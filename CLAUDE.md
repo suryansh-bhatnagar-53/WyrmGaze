@@ -132,6 +132,14 @@ It succeeds if a player finishes a run and immediately wants another.
   The sound manager suspends all sound while the window has no focus (`pauseOnBlur`, on by
   default), but a Video keeps playing then (only a hidden tab pauses it), so the intro pauses its
   video on the game's `BLUR` itself.
+- **Shader programs are compiled on first draw**, and Phaser then waits for the link (tens of ms on
+  the laptop's Intel GPU). One program is kept per shader name and source for the whole game, so the
+  same Shader object config shares one. The quad batch compiles **a variant for each number of
+  textures in a batch** (1 up to `renderer.maxTextures`, 16 here), each the first time it is needed.
+  `render: { skipUnreadyShaders: true }` (`main.ts`) compiles in parallel and skips an object for
+  the frames until its program is ready, so draw everything once early (`render/shaderWarmUp.ts`).
+- A loader's texture uploads and decode callbacks run outside the frame step, so they show as long
+  gaps between frames with almost no game work in them (the intro, the ladder).
 
 ## 3. Commands
 
@@ -377,11 +385,14 @@ src/
                               (prewarmed), stepParticles(), addLava(), burnBurst(), particlePosition() (motion as a
                               function of age), particleFrame(), particleFade(), dustAppearance(); seeded; no Phaser,
                               unit-tested
+    slicedWork.ts             slicedWork(): a list of jobs run a few ms a frame (runFor(budget), finish()); no Phaser,
+                              unit-tested
     scenes/                   one file per screen (19 scenes with CardDemo, section 6); MazeScene runs the fixed step;
                               LadderScene draws ladderMoment(); IntroScene plays the intro video with its soundtrack
                               and cues (introTimeline.ts); AssetScene (invisible, launched by Boot, runs
-                              all game): loading, music, ambience; CardDemoScene (beside a card, like the HUD
-                              beside a maze): runs and draws a card's demo in the card's box
+                              all game): loading, music, ambience, the card demos' setup; CardDemoScene
+                              (beside a card, like the HUD beside a maze): runs and draws a card's demo in the
+                              card's box
     input/bindings.ts         which keys do what and the rules for changing them (D12): DEFAULT_BINDINGS, FIXED_KEYS
                               (Enter, Esc), BINDING_ROWS (the Controls page), assignKey() (a key in use swaps),
                               clearKey(), bindingsFromSave() (a broken save gives the defaults), keyLabel(), keyHint(),
@@ -393,21 +404,30 @@ src/
                               with C to copy (section 8)
     render/light.ts           the lighting formula as plain functions (falloff, ray, dither, quantise, sprite
                               tint, the lava light grid, Lights Out's darkness; since phase 6 the soft shadows:
-                              wallDistanceField(), softRayVisibility(), softLightAt(); the hunters' lights:
+                              wallDistanceField() (also row by row: emptyWallDistances(), fillWallDistanceRows()),
+                              softRayVisibility(), softLightAt(); the hunters' lights:
                               ENEMY_LIGHTS, carriedLightPosition(); the vignette: vignetteAlpha()); no Phaser,
                               unit-tested; the shader repeats it in GLSL
     render/mazeLighting.ts    createLitMaze(): the lit maze as one Shader object (soft shadows from the wall
                               distance texture, up to 6 hunters' lights as uniform arrays); the lava light grid on
                               the CPU; lightAt() (the same sum at one point, for sprites and particles), glowAt()
                               (Lights Out's glow near the exit, for particles), setEnemyLights(), setDarkness()
-                              (Lights Out); addVignette(); readPixels()
+                              (Lights Out); addVignette(), makeVignetteTexture(); addMazeShaderStub() (a 1×1 copy
+                              of the maze shader, for the warm-up). Takes a PreparedMaze: it builds nothing slow
+    render/mazePrep.ts        startMazePrep(): a maze's slow setup as sliced jobs, run during the ladder (or the
+                              intro, or for the card demos in AssetScene) about 3 ms a frame: the wall distance
+                              field and its texture, the baked light (readPixels()), the vignette, the Forge's
+                              pits and the prewarmed particles; finish() hands MazeScene a PreparedMaze
+    render/shaderWarmUp.ts    warmUpShaders(): draws every shader the game uses once at boot, off screen (the maze
+                              shader, the bloom, a batch of each texture count, TileSprite, shapes), so no program
+                              is compiled during play
     render/mazeView.ts        layoutFor(), tileCenter(); drawPlaceholderMaze(): the cave palette blocks, the
                               fallback when the maze art fails to load
     render/lavaView.ts        animated lava tiles (lava0-7 at 8 fps, staggered) and the crust line
     render/actorView.ts       atlas sprites: shadows, lit tint, glow pass, flip, bob, blink; "!" / "?" / "z"
                               marks, noise ring, burn flash; a bowing hatchling's frames (sprites/hatchling);
                               enemyLights(): where each living hunter's light is this frame (none while bowed)
-    render/particleView.ts    createParticleView(): draws particles.ts's particles (two image pools in two
+    render/particleView.ts    createParticleView(): draws a prepared particle system (two image pools in two
                               Layers: the glowing ones added, dust and smoke lit); addLava(), burn()
     render/trialView.ts       TrialView: what maze 6's trial draws and plays (afterTick, update, hunterVisibility,
                               hunterPose);
@@ -2043,6 +2063,26 @@ Rules settled after the original brief, with the date they were decided:
       No console errors. Not checked in the browser: a burn's burst up close, the eyes' glow up close
       (HUD and coin toss), Crystal Veins and Mossy Entrance (seed 4 doesn't visit them), lava sparks
       up close.
+  - **Checkpoint F (phase 7: performance), 2026-12-24.**
+    - **A maze's setup moved into the ladder** (Suryansh: the ladder is the loading screen already).
+      `render/mazePrep.ts` splits the setup into small jobs (the distance field row by row, its
+      texture in bands, the baked light, the vignette, the Forge's pits, the prewarmed particles) and
+      runs them about 3 ms a frame (`slicedWork.ts`) while the hero climbs; the intro does the same
+      for maze 1, and AssetScene for the four card demos (1 ms a frame). The ladder waits for the
+      setup the way it waits for the art; MazeScene gets the finished `PreparedMaze` and, if it has
+      none (a dev key, a placeholder), builds one itself behind "Loading…".
+    - **That alone wasn't enough:** maze 1 after the intro still took 70 ms in its first frame. A
+      trace showed WebGL compiling shader programs on first use: the maze shader (59 ms), each bloom
+      pass (8–11 ms), the quad batch's variant for 3 textures (24 ms); over a run the title, the
+      intro and the first ladder paid for others (2, 4, 5 textures, FLAT, TILESPRITE: 14–37 ms each).
+      So `render/shaderWarmUp.ts` draws one of everything off screen behind "Press any key", and
+      `render: { skipUnreadyShaders: true }` lets those compiles run in parallel.
+    - **Measured** (a separate Chrome window driven over its debugging port, visible, 144 Hz; the
+      pane was hidden and ran at 2 frames a second): **0 shader compiles during a run** (23 programs,
+      all at boot). First maze frames before: 46.9, 43.4 and 84.3 ms; after: 19.1 ms (maze 1), 11.5
+      ms, then 6.9, 7.3 and 6.9 ms (a second, traced run: 15.6, 19.6, 10). What is left in the first
+      two is cold code (the HUD's first build, the first particle images), not setup. Card demos:
+      a restart's create from 12.4–15.1 ms to 2.0 ms; the first card's first frame is still 27.7 ms.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -2127,8 +2167,8 @@ move every torch and prop.
   has radius `2 × (1 − t)` at sample `t`, and the point sees `min(smoothstep(−cone, cone, d))`, where
   `d` is the distance from the sample to the nearest wall (negative inside one). So shadows start
   sharp at the wall that casts them and soften with distance. `d` comes from a per-pixel field
-  (`wallDistanceField()`, clamped to ±16 px, built once as the maze starts and also uploaded as a
-  texture for the shader). With a radius of 0 it gives exactly the hard answer (tested on 400 rays).
+  (`wallDistanceField()`, clamped to ±16 px, built once per maze during the ladder or the intro,
+  `render/mazePrep.ts`, and also uploaded as a texture for the shader). With a radius of 0 it gives exactly the hard answer (tested on 400 rays).
   The torch and the hunters' lights use it, in the shader and on the CPU (`softLightAt()`).
 - **The hunters' lights (phase 6, ASSETS.md's table; `ENEMY_LIGHTS` by spriteKey):** each hunter
   carries a small light, added like the torch (× receive, soft shadows), mirrored with its sprite:
@@ -2179,7 +2219,7 @@ decides everything; `render/particleView.ts` only draws it.
 - **Lava, in any cave** (`LAVA_PARTICLES`): sparks off its front (0.3 a tile a second, at most 80),
   embers off every lava tile (1, at most 120), smoke (1 in 8, at most 30). A burning hunter: 6 sparks
   and a puff of smoke, once (`BURN_BURST`).
-- **The Forge's pits** come from its emissive art (`glowingWallTiles()`, read once as it starts): a
+- **The Forge's pits** come from its emissive art (`glowingWallTiles()`, read once during the ladder): a
   wall tile with more than 40% of its pixels glowing (a channel above 64). 26 in the base art, 21 in
   the open one (tested on the real files).
 - **Prewarmed:** each emitter starts with rate × life particles (up to its cap), so a cave never starts
@@ -2204,9 +2244,10 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
   fade. The camera has the maze's bloom.
 - **Timeline (`ladderMoment()`, one pure function of time):** climb at one rung (8 cells) every
   0.3 s for at least **1.2 s** (`MIN_CLIMB_MS`) and on until the next maze's art is settled
-  (`AssetScene.mazeArtSettled()`: ready, or failed twice); then the **approach**: the bottom piece
-  is stacked 136 cells below the camera (a screen and one cell, so it never pops into view) and the
-  hero climbs the last **96 cells (3.6 s)** onto its floor; hold **0.5 s**; fade **0.4 s**; the
+  (`AssetScene.mazeArtSettled()`: ready, or failed twice) and, if it is ready, the maze is set up
+  (`render/mazePrep.ts`, 3 ms a frame: its 20–40 ms of work fits well inside the 1.2 s climb);
+  then the **approach**: the bottom piece is stacked 136 cells below the camera (a screen and one
+  cell, so it never pops into view) and the hero climbs the last **96 cells (3.6 s)** onto its floor; hold **0.5 s**; fade **0.4 s**; the
   maze. ASSETS.md's "about 1.9 s" is the part of the approach where the floor is in view.
 - **Joins every 96 cells, so the approach starts in slots.** The bottom piece may only join the strip
   where the strip looks like its own start: its torches (so its baked light) repeat every 96 cells,

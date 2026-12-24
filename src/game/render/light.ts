@@ -125,11 +125,35 @@ export function wallDistanceField(
   heightTiles: number,
   isWall: (tileX: number, tileY: number) => boolean,
 ): WallDistances {
+  const field = emptyWallDistances(widthTiles, heightTiles);
+  fillWallDistanceRows(field, isWall, 0, heightTiles);
+  return field;
+}
+
+/** A field for a maze `widthTiles` × `heightTiles`, all zeros until fillWallDistanceRows() fills it. */
+export function emptyWallDistances(widthTiles: number, heightTiles: number): WallDistances {
   const width = widthTiles * TILE_SIZE;
   const height = heightTiles * TILE_SIZE;
-  const values = new Float32Array(width * height);
+  return { width, height, values: new Float32Array(width * height) };
+}
+
+/**
+ * Fills the field's pixels in the tile rows from `fromRow` up to (not including) `toRow`. A pixel's
+ * distance depends only on the walls, so rows can be filled in several goes: the ladder fills one tile
+ * row a frame while the hero climbs (render/mazePrep.ts), about 0.5 ms each, where the whole field at
+ * once took 7–30 ms in the browser.
+ */
+export function fillWallDistanceRows(
+  field: WallDistances,
+  isWall: (tileX: number, tileY: number) => boolean,
+  fromRow: number,
+  toRow: number,
+): void {
+  const { width, values } = field;
+  const widthTiles = field.width / TILE_SIZE;
+  const heightTiles = field.height / TILE_SIZE;
   const wallAt = (x: number, y: number): boolean => x < 0 || y < 0 || x >= widthTiles || y >= heightTiles || isWall(x, y);
-  for (let tileY = 0; tileY < heightTiles; tileY++) {
+  for (let tileY = Math.max(0, fromRow); tileY < Math.min(heightTiles, toRow); tileY++) {
     for (let tileX = 0; tileX < widthTiles; tileX++) {
       const inWall = wallAt(tileX, tileY);
       // Anything within one tile of a pixel lies in the 3 × 3 tiles round its own, so only those of
@@ -155,7 +179,6 @@ export function wallDistanceField(
       }
     }
   }
-  return { width, height, values };
 }
 
 /** The field's value at a maze pixel (the pixel's own value: the shader reads it the same way). */

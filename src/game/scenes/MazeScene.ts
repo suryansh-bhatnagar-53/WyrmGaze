@@ -18,7 +18,7 @@ import type { DeathCause } from '../../core/runShape';
 import { devClearSteps } from '../../core/scoring';
 import { finalTrial, type FinalTrial } from '../../core/trials/finalTrial';
 import { TICK_MS } from '../../core/tuning';
-import { SFX, alertSfx, ambienceKey, mazeArtId, mazeLayerKey, musicKey } from '../assets/manifest';
+import { SFX, alertSfx, ambienceKey, mazeArtId, musicKey } from '../assets/manifest';
 import { MAZE_ART_TRIES } from '../assets/mazeArtLedger';
 import { enableMuteKey } from '../audio/mute';
 import { playLavaSpread, playSfx, playStep, startLoop, type GameSound } from '../audio/sfx';
@@ -31,7 +31,8 @@ import { createActorView, type ActorView } from '../render/actorView';
 import { flashCamera, shakeCamera } from '../render/cameraEffects';
 import { createLavaView, type LavaView } from '../render/lavaView';
 import type { Rgb } from '../render/light';
-import { MAZE_BLOOM, addVignette, createLitMaze, readPixels, type DarkMode, type LitMaze } from '../render/mazeLighting';
+import { MAZE_BLOOM, addVignette, createLitMaze, type DarkMode, type LitMaze } from '../render/mazeLighting';
+import { MAZE_PREP_BUDGET_MS, startMazePrep, type MazePrep } from '../render/mazePrep';
 import { drawPlaceholderMaze, layoutFor } from '../render/mazeView';
 import { createParticleView, type ParticleView } from '../render/particleView';
 import { TRIAL_OVERLAY_DEPTH } from '../render/trialArt';
@@ -49,6 +50,32 @@ import type { VerdictSceneData } from './VerdictScene';
 export interface MazeSceneData {
   /** The run so far; the maze to play is the next one in its order. */
   run: RunState;
+  /**
+   * The maze's lighting and particles, set up by the screen before (the ladder while the hero climbs,
+   * the intro while it plays: render/mazePrep.ts). The maze takes it over and frees it when it ends.
+   * Without one (or one for other art) the maze makes its own.
+   */
+  prep?: MazePrep;
+}
+
+/**
+ * The maze after the run's current one, for the prefetch, in the layout it would have if the current
+ * maze's verdict changed nothing: right for most runs; when the verdict moves the Forge across 3
+ * hunters, the ladder asks for the other layout and waits for it (it is the loading screen).
+ */
+export function nextMazeGuess(run: RunState): { readonly mazeId: string; readonly layout: LayoutKind } | null {
+  const nextId = nextMazeId(run);
+  return nextId === null ? null : { mazeId: nextId, layout: playedMaze(nextId, run.modifier).maze.layout };
+}
+
+/** Builds a maze's setup for MazeScene (the ladder and the intro call it with the same run). */
+export function startPrepFor(scene: Phaser.Scene, run: RunState): MazePrep {
+  const played = playedMaze(currentMazeId(run), run.modifier);
+  return startMazePrep(scene, {
+    artId: mazeArtId(played.maze.id, played.maze.layout),
+    grid: played.maze.grid,
+    particles: { environmentId: caveFor(played.maze).environment.id, seed: currentMazeSeed(run) },
+  });
 }
 
 /**
@@ -87,6 +114,11 @@ const OPEN_LAYOUT_CUE_HOLD_MS = 1500;
  * scene shows "Loading…" and starts once the art is there; the timer doesn't
  * run meanwhile. A try gives up after 10 s, and after two failed tries in a
  * row the maze starts with placeholder blocks, so the wait always ends.
+ *
+ * The lit maze's slow setup (render/mazePrep.ts) comes ready-made from the
+ * ladder or the intro, so the first frame only makes game objects. Without it
+ * (no ladder, or the intro skipped early) the scene runs it itself, a few
+ * milliseconds a frame, before the maze appears.
  */
 export class MazeScene extends Phaser.Scene {
   // Set in init(), create() and begin(), which run before the maze is played.
@@ -108,6 +140,8 @@ export class MazeScene extends Phaser.Scene {
   private trialView: TrialView | null = null;
   /** The cave's particles; null when the maze is drawn unlit (placeholder blocks, or Canvas). */
   private particleView: ParticleView | null = null;
+  /** The lit maze's setup (render/mazePrep.ts): handed over by the ladder or the intro, or made here. */
+  private prep: MazePrep | null = null;
   private loadingText: Phaser.GameObjects.BitmapText | null = null;
   private lavaLoop: GameSound | null = null;
   private footsteps: { readonly land: string; readonly water: string } | null = null;
@@ -137,6 +171,7 @@ export class MazeScene extends Phaser.Scene {
     this.particleView = null;
     this.lavaLoop = null;
     this.loadingText = null;
+    this.prep = data.prep ?? null;
   }
 
   create(): void {
@@ -146,31 +181,49 @@ export class MazeScene extends Phaser.Scene {
     this.maze = played.maze;
     this.hunters = played.hunters;
     this.assets = assetsOf(this);
+    // The setup is ours from now on, even if the maze ends before it starts. The lit maze uses the
+    // setup's texture, so it goes first.
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.litMaze?.destroy();
+      this.prep?.destroy();
+      this.prep = null;
+    });
     // This maze's files first (usually already here: they were fetched during the last maze),
-    // then the next maze's in the background.
-    this.assets.enterMaze(this.maze.id, this.maze.layout, this.nextMazeGuess());
-    if (this.assets.mazeArtSettled(this.maze.id, this.maze.layout)) {
+    // then the next maze's in the background. (The ladder already asked, as its setup finished:
+    // asked again, AssetScene does nothing.)
+    this.assets.enterMaze(this.maze.id, this.maze.layout, nextMazeGuess(this.run));
+    if (this.readyToBegin()) {
       this.begin();
-    } else {
+    } else if (!this.assets.mazeArtSettled(this.maze.id, this.maze.layout)) {
       this.loadingText = addText(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 'Loading…', 'ui', COLORS.dimText).setOrigin(0.5);
     }
   }
 
   /**
-   * The next maze, for the prefetch, in the layout it would have if this maze's verdict changed
-   * nothing: right for most runs; when the verdict moves the Forge across 3 hunters, the ladder
-   * asks for the other layout and waits for it (it is the loading screen).
+   * Can the maze appear? Once its art has settled (ready, or failed: then placeholder blocks) and, for
+   * art that is ready, its setup is done. Starts the setup here if nobody handed one over.
    */
-  private nextMazeGuess(): { readonly mazeId: string; readonly layout: LayoutKind } | null {
-    const nextId = nextMazeId(this.run);
-    return nextId === null ? null : { mazeId: nextId, layout: playedMaze(nextId, this.run.modifier).maze.layout };
+  private readyToBegin(): boolean {
+    const { id, layout } = this.maze;
+    if (!this.assets.mazeArtSettled(id, layout)) return false;
+    if (this.assets.mazeArtState(id, layout) !== 'ready') return true;
+    if (this.prep?.artId !== mazeArtId(id, layout)) {
+      this.prep?.destroy();
+      this.prep = startPrepFor(this, this.run);
+    }
+    return this.prep.done;
   }
 
   override update(_time: number, delta: number): void {
     if (!this.started) {
-      if (!this.assets.mazeArtSettled(this.maze.id, this.maze.layout)) return;
-      this.loadingText?.destroy();
-      this.begin();
+      if (this.readyToBegin()) {
+        this.loadingText?.destroy();
+        this.begin();
+      } else {
+        // The art is here: work on the setup until it is done (the screen stays as it is).
+        if (this.assets.mazeArtSettled(this.maze.id, this.maze.layout)) this.loadingText?.destroy();
+        this.prep?.step(MAZE_PREP_BUDGET_MS);
+      }
       return;
     }
     if (!this.ending) {
@@ -222,8 +275,10 @@ export class MazeScene extends Phaser.Scene {
     this.lastSecondsShown = secondsLeft(this.sim);
 
     const layout = layoutFor(maze.grid);
-    if (this.assets.mazeArtState(maze.id, maze.layout) === 'ready') {
-      this.litMaze = createLitMaze(this, mazeArtId(maze.id, maze.layout), maze.grid, layout, this.darkMode());
+    // The setup is done by now (readyToBegin()); finish() only hands over what it made.
+    const prepared = this.prep && this.assets.mazeArtState(maze.id, maze.layout) === 'ready' ? this.prep.finish() : null;
+    if (prepared) {
+      this.litMaze = createLitMaze(this, maze.grid, layout, prepared, this.darkMode());
     } else {
       // The fallback looks like an art bug, so say why (dev only: inside the check, so a
       // production build doesn't contain the message).
@@ -244,22 +299,10 @@ export class MazeScene extends Phaser.Scene {
       this.trialView = createTrialView(this, this.trial, this.sim, layout, this.litMaze, { frame: PLAY_AREA, sound: true });
     }
     this.actorView = createActorView(this, this.sim, layout);
-    // Lit like the maze, so only with the lit maze (not over placeholder blocks or on Canvas).
-    if (this.litMaze?.lit) {
-      const artId = mazeArtId(maze.id, maze.layout);
-      this.particleView = createParticleView(this, {
-        environmentId: environment.id,
-        grid: maze.grid,
-        layout,
-        // Read only by a cave whose particles rise from its lava pits (the Forge).
-        readEmissive: () => ({
-          width: maze.grid.width * TILE_SIZE,
-          height: maze.grid.height * TILE_SIZE,
-          channels: 4,
-          data: readPixels(this, mazeLayerKey(artId, 'emissive')),
-        }),
-        seed: currentMazeSeed(this.run),
-      });
+    // Lit like the maze, so only with the lit maze (not over placeholder blocks or on Canvas). The
+    // particles were made and prewarmed with the setup.
+    if (this.litMaze?.lit && prepared?.particles) {
+      this.particleView = createParticleView(this, { system: prepared.particles, layout });
     }
     // Above the actors and particles (and anything later at depth 0), below the trials' overlays.
     addVignette(this, PLAY_AREA, TRIAL_OVERLAY_DEPTH - 1);
@@ -477,7 +520,7 @@ export class MazeScene extends Phaser.Scene {
       this.assets.ambience.stop();
       this.assets.ambience.setLevel(1);
       this.assets.music.setRate(1);
-      this.litMaze?.destroy();
+      // (The lit maze is freed with its setup: create().)
       // The HUD belongs to the maze, so it closes with it.
       this.scene.stop(SceneKey.Hud);
     });

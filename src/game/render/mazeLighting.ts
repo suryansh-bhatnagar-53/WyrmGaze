@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
-import { tileAt, type Grid, type Point } from '../../core/grid';
+import type { Grid, Point } from '../../core/grid';
 import { mazeLayerKey } from '../assets/manifest';
-import { TILE_SIZE } from '../display';
+import { PLAY_AREA, TILE_SIZE } from '../display';
 import {
   BAKED_LIGHT_SCALE,
   FALLOFF_POWER,
@@ -21,17 +21,18 @@ import {
   lavaLightAt,
   softLightAt,
   vignetteAlpha,
-  wallDistanceField,
   type LavaLightGrid,
   type PlacedLight,
   type Rgb,
-  type WallDistances,
 } from './light';
+import type { PreparedMaze } from './mazePrep';
 import type { MazeLayout } from './mazeView';
 
-/** Textures this module makes for each maze (one maze is on screen at a time, so the keys are reused). */
-const WALL_DISTANCE_KEY = 'maze-wall-distance';
-const LAVA_LIGHT_KEY = 'maze-lava-light';
+/**
+ * The lava light's texture. Each lit maze makes its own under a key of its own, so the next maze's (or
+ * a card demo's, made while a maze's is still in use) never replaces one that is still drawn.
+ */
+let lavaTexturesMade = 0;
 /** The vignette is the same for every maze (the play area's size), so it is made once per game. */
 const VIGNETTE_KEY = 'maze-vignette';
 
@@ -99,38 +100,34 @@ export interface LitMaze {
  *
  * Any size of maze: the size comes from the grid (16 px a tile), so the cards' 15 × 7 demos
  * (240 × 112) use the same shader as the 29 × 15 mazes (464 × 240).
+ *
+ * The slow part (the wall distances and their texture, the baked light's pixels) is made beforehand,
+ * a little each frame (`prepared`: render/mazePrep.ts), so this only makes the shader and the lava
+ * light's small texture.
  */
 export function createLitMaze(
   scene: Phaser.Scene,
-  mazeId: string,
   grid: Grid,
   layout: MazeLayout,
+  prepared: PreparedMaze,
   dark: DarkMode | null = null,
 ): LitMaze {
-  if (scene.renderer.type !== Phaser.WEBGL) return createUnlitMaze(scene, mazeId, layout);
+  const artId = prepared.artId;
+  const lighting = prepared.lighting;
+  if (scene.renderer.type !== Phaser.WEBGL || !lighting) return createUnlitMaze(scene, artId, layout);
   const widthPx = grid.width * TILE_SIZE;
   const heightPx = grid.height * TILE_SIZE;
+  // Raycasts ask "is this tile a wall?" tens of thousands of times per lava light: a lookup in a mask.
+  const { isWall, wallDistances, wallDistanceKey, bakedLight } = lighting;
 
-  // Raycasts ask "is this tile a wall?" tens of thousands of times per lava light, so the answer is
-  // looked up once per tile here (1 = wall), instead of building point objects on every call.
-  const wallMask = new Uint8Array(grid.width * grid.height);
-  for (let y = 0; y < grid.height; y++) {
-    for (let x = 0; x < grid.width; x++) wallMask[y * grid.width + x] = tileAt(grid, { x, y }) === 'wall' ? 1 : 0;
-  }
-  const isWall = (x: number, y: number): boolean =>
-    x >= 0 && y >= 0 && x < grid.width && y < grid.height && wallMask[y * grid.width + x] === 1;
-  // The soft shadows' distance to the nearest wall, per pixel: on the CPU for the sprites' light, and
-  // as a texture for the shader (once, as the maze starts: 13–17 ms in Node on the test laptop).
-  const wallDistances = wallDistanceField(grid.width, grid.height, isWall);
-  const wallDistanceTexture = makeWallDistanceTexture(scene, wallDistances);
   const lavaGrid = createLavaLightGrid(widthPx, heightPx);
-  const lavaTexture = makeTexture(scene, LAVA_LIGHT_KEY, lavaGrid.width, lavaGrid.height);
+  const lavaLightKey = `maze-lava-light-${(lavaTexturesMade += 1)}`;
+  const lavaTexture = scene.textures.createCanvas(lavaLightKey, lavaGrid.width, lavaGrid.height);
+  if (!lavaTexture) throw new Error(`Could not make the ${lavaLightKey} texture`);
   // The lava light is stored per 4 px cell; LINEAR filtering blends the cells into a smooth glow.
   lavaTexture.setFilter(Phaser.Textures.FilterMode.LINEAR);
   writeLavaTexture(lavaTexture, lavaGrid);
 
-  // The baked light on the CPU too, for the sprites' tint (read once: 464 × 240 for a maze).
-  const bakedLight = readPixels(scene, mazeLayerKey(mazeId, 'light'));
   let torch: Point = { x: -1000, y: -1000 };
   let darkness = 0;
   const ambient = dark?.ambient ?? 0;
@@ -146,34 +143,29 @@ export function createLitMaze(
 
   const shader = scene.add
     .shader(
-      {
-        name: 'WyrmGazeLitMaze',
-        fragmentSource: FRAGMENT_SHADER,
-        initialUniforms: { uAlbedo: 0, uLight: 1, uEmissive: 2, uReceive: 3, uWallDistance: 4, uLava: 5 },
-        // Runs before every draw: the torch and the hunters move, and in Lights Out the darkness fades in.
-        setupUniforms: (setUniform: (name: string, value: unknown) => void) => {
-          setUniform('uMazePixels', [widthPx, heightPx]);
-          setUniform('uTorch', [torch.x, torch.y]);
-          setUniform('uDarkness', darkness);
-          setUniform('uAmbient', ambient);
-          setUniform('uExitTile', [dark?.exit.x ?? 0, dark?.exit.y ?? 0]);
-          setUniform('uExitGlowTiles', dark?.exitGlowTiles ?? 0);
-          // WebGL names a uniform array after its first element.
-          setUniform('uEnemyLight[0]', enemyLightData);
-          setUniform('uEnemyColor[0]', enemyColorData);
-        },
-      },
+      // Runs before every draw: the torch and the hunters move, and in Lights Out the darkness fades in.
+      litMazeShader((setUniform) => {
+        setUniform('uMazePixels', [widthPx, heightPx]);
+        setUniform('uTorch', [torch.x, torch.y]);
+        setUniform('uDarkness', darkness);
+        setUniform('uAmbient', ambient);
+        setUniform('uExitTile', [dark?.exit.x ?? 0, dark?.exit.y ?? 0]);
+        setUniform('uExitGlowTiles', dark?.exitGlowTiles ?? 0);
+        // WebGL names a uniform array after its first element.
+        setUniform('uEnemyLight[0]', enemyLightData);
+        setUniform('uEnemyColor[0]', enemyColorData);
+      }),
       layout.left,
       layout.top,
       widthPx,
       heightPx,
       [
-        mazeLayerKey(mazeId, 'albedo'),
-        mazeLayerKey(mazeId, 'light'),
-        mazeLayerKey(mazeId, 'emissive'),
-        mazeLayerKey(mazeId, 'receive'),
-        WALL_DISTANCE_KEY,
-        LAVA_LIGHT_KEY,
+        mazeLayerKey(artId, 'albedo'),
+        mazeLayerKey(artId, 'light'),
+        mazeLayerKey(artId, 'emissive'),
+        mazeLayerKey(artId, 'receive'),
+        wallDistanceKey,
+        lavaLightKey,
       ],
     )
     .setOrigin(0);
@@ -241,36 +233,66 @@ export function createLitMaze(
 
     destroy(): void {
       shader.destroy();
-      wallDistanceTexture.destroy();
+      // The wall-distance texture belongs to the prep (mazePrep.ts), which frees it.
       lavaTexture.destroy();
     },
   };
 }
 
+type SetUniform = (name: string, value: unknown) => void;
+
+/**
+ * The lit maze's Shader settings. One function for the maze and for addMazeShaderStub(): "shaders with
+ * the same name and the same vertex and fragment source share one shader program" (Phaser's docs).
+ */
+function litMazeShader(setupUniforms: (setUniform: SetUniform) => void): Phaser.Types.GameObjects.Shader.ShaderQuadConfig {
+  return {
+    name: 'WyrmGazeLitMaze',
+    fragmentSource: FRAGMENT_SHADER,
+    initialUniforms: { uAlbedo: 0, uLight: 1, uEmissive: 2, uReceive: 3, uWallDistance: 4, uLava: 5 },
+    setupUniforms,
+  };
+}
+
+/**
+ * A 1 × 1 lit-maze Shader on Phaser's blank texture, for render/shaderWarmUp.ts: the same name and
+ * source as every maze's, so drawing it once compiles the program every maze then uses.
+ */
+export function addMazeShaderStub(scene: Phaser.Scene): Phaser.GameObjects.Shader {
+  const blank = '__DEFAULT';
+  return scene.add.shader(litMazeShader(() => undefined), 0, 0, 1, 1, [blank, blank, blank, blank, blank, blank]).setOrigin(0);
+}
+
+/**
+ * The play area's size never changes, so the vignette's texture is made once per game: by the first
+ * maze's setup (render/mazePrep.ts), or else by addVignette().
+ */
+export function makeVignetteTexture(scene: Phaser.Scene, area: { readonly width: number; readonly height: number } = PLAY_AREA): void {
+  if (scene.textures.exists(VIGNETTE_KEY)) return;
+  const texture = scene.textures.createCanvas(VIGNETTE_KEY, area.width, area.height);
+  if (!texture) return;
+  const context = texture.getContext();
+  const image = context.createImageData(area.width, area.height);
+  for (let y = 0; y < area.height; y++) {
+    for (let x = 0; x < area.width; x++) {
+      image.data[(y * area.width + x) * 4 + 3] = Math.round(vignetteAlpha(x + 0.5, y + 0.5, area.width, area.height) * 255);
+    }
+  }
+  context.putImageData(image, 0, 0);
+  texture.refresh();
+}
+
 /**
  * The vignette (light.ts vignetteAlpha()): a black overlay over the play area, clear in the middle and
  * darker towards the corners. Drawn above the maze, the actors and the particles, below the trials'
- * overlays. Its texture is made once (the play area never changes size).
+ * overlays. Its texture is made once (makeVignetteTexture()).
  */
 export function addVignette(
   scene: Phaser.Scene,
   area: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
   depth: number,
 ): Phaser.GameObjects.Image {
-  if (!scene.textures.exists(VIGNETTE_KEY)) {
-    const texture = scene.textures.createCanvas(VIGNETTE_KEY, area.width, area.height);
-    if (texture) {
-      const context = texture.getContext();
-      const image = context.createImageData(area.width, area.height);
-      for (let y = 0; y < area.height; y++) {
-        for (let x = 0; x < area.width; x++) {
-          image.data[(y * area.width + x) * 4 + 3] = Math.round(vignetteAlpha(x + 0.5, y + 0.5, area.width, area.height) * 255);
-        }
-      }
-      context.putImageData(image, 0, 0);
-      texture.refresh();
-    }
-  }
+  makeVignetteTexture(scene, area);
   return scene.add.image(area.x, area.y, VIGNETTE_KEY).setOrigin(0).setDepth(depth);
 }
 
@@ -297,33 +319,6 @@ function createUnlitMaze(scene: Phaser.Scene, mazeId: string, layout: MazeLayout
   };
 }
 
-/**
- * The wall distances, one texel per maze pixel, for the shader's soft rays: the red channel holds
- * −WALL_DISTANCE_RANGE … +WALL_DISTANCE_RANGE as 0 … 255 (steps of 1/8 px). Every pixel centre is at
- * least 0.5 px from a tile's edge, so a wall pixel never rounds to an open one.
- */
-function makeWallDistanceTexture(scene: Phaser.Scene, field: WallDistances): Phaser.Textures.CanvasTexture {
-  const texture = makeTexture(scene, WALL_DISTANCE_KEY, field.width, field.height);
-  const context = texture.getContext();
-  const image = context.createImageData(field.width, field.height);
-  field.values.forEach((distance, index) => {
-    image.data[index * 4] = Math.round((distance / WALL_DISTANCE_RANGE / 2 + 0.5) * 255);
-    // Opaque, so the browser keeps the red value exactly (see writeLavaTexture()).
-    image.data[index * 4 + 3] = 255;
-  });
-  context.putImageData(image, 0, 0);
-  texture.refresh();
-  return texture;
-}
-
-function makeTexture(scene: Phaser.Scene, key: string, width: number, height: number): Phaser.Textures.CanvasTexture {
-  // The previous maze's texture has the same key; it is removed when that maze ends, but be safe.
-  if (scene.textures.exists(key)) scene.textures.remove(key);
-  const texture = scene.textures.createCanvas(key, width, height);
-  if (!texture) throw new Error(`Could not make the ${key} texture`);
-  return texture;
-}
-
 /** Stores light ÷ 2 in the red channel (like light.png), so values up to 2 fit in a byte. */
 function writeLavaTexture(texture: Phaser.Textures.CanvasTexture, grid: LavaLightGrid): void {
   const context = texture.getContext();
@@ -335,18 +330,6 @@ function writeLavaTexture(texture: Phaser.Textures.CanvasTexture, grid: LavaLigh
   });
   context.putImageData(image, 0, 0);
   texture.refresh();
-}
-
-/** A loaded texture's pixels, as RGBA bytes (the baked light here; the Forge's emissive layer for its particles). */
-export function readPixels(scene: Phaser.Scene, key: string): Uint8ClampedArray {
-  const source = scene.textures.get(key).getSourceImage() as CanvasImageSource & { width: number; height: number };
-  const canvas = document.createElement('canvas');
-  canvas.width = source.width;
-  canvas.height = source.height;
-  const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) return new Uint8ClampedArray(source.width * source.height * 4);
-  context.drawImage(source, 0, 0);
-  return context.getImageData(0, 0, source.width, source.height).data;
 }
 
 /**

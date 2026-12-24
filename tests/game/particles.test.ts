@@ -139,6 +139,12 @@ describe("the Forge's lava pits (walls the art paints glowing; found in its emis
     for (const opening of forgeOpen.openings) expect(open.has(key(opening))).toBe(false);
     expect(forgeOpenPits.every((pit) => forgePits.some((p) => p.x === pit.x && p.y === pit.y))).toBe(true);
   });
+
+  it('come out the same looked for a few rows at a time (as the ladder does) as all at once', () => {
+    const emissive = emissiveOf('obsidian-forge');
+    const inPieces = [0, 4, 8, 12].flatMap((row) => glowingWallTiles(emissive, forge.grid, row, row + 4));
+    expect(inPieces).toEqual(forgePits);
+  });
 });
 
 describe('a cave in full swing', () => {

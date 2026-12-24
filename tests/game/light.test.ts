@@ -15,7 +15,9 @@ import {
   bayer4,
   carriedLightPosition,
   createLavaLightGrid,
+  emptyWallDistances,
   falloff,
+  fillWallDistanceRows,
   glowKeptInDarkness,
   lavaLightAt,
   lightAt,
@@ -108,6 +110,20 @@ describe('soft shadows (the light is a disc of LIGHT_SOURCE_RADIUS, not a point)
   it('stop at one tile: anything further from a wall counts as one tile away', () => {
     const big = wallDistanceField(7, 7, () => false);
     expect(wallDistanceAt(big, 3 * 16 + 8, 3 * 16 + 8)).toBe(WALL_DISTANCE_RANGE);
+  });
+
+  it('filled a tile row at a time, in any order (as the ladder does), come out the same as all at once', () => {
+    const maze = (x: number, y: number): boolean => (x * 3 + y * 5) % 7 < 2;
+    const whole = wallDistanceField(9, 6, maze);
+    const inRows = emptyWallDistances(9, 6);
+    for (const row of [5, 0, 3, 1, 4, 2]) fillWallDistanceRows(inRows, maze, row, row + 1);
+    expect(inRows.width).toBe(whole.width);
+    expect(inRows.height).toBe(whole.height);
+    expect(Array.from(inRows.values)).toEqual(Array.from(whole.values));
+    // A range past the edges only fills the rows that exist.
+    const clamped = emptyWallDistances(9, 6);
+    fillWallDistanceRows(clamped, maze, -3, 99);
+    expect(Array.from(clamped.values)).toEqual(Array.from(whole.values));
   });
 
   it('with a point light (radius 0) give exactly the hard shadow, 1 or 0', () => {

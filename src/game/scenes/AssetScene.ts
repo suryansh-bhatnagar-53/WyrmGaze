@@ -34,10 +34,18 @@ import { MAZE_LAYER_XHR, MazeArtLedger, type MazeArtState } from '../assets/maze
 import { applyAudio } from '../audio/applyAudio';
 import { mixFor } from '../audio/mix';
 import { LoopChannel } from '../audio/music';
-import { allDemoMazes, mazeAssetInfoFor } from '../content';
+import { allDemoMazes, demoMazeById, mazeAssetInfoFor } from '../content';
 import type { FileState } from '../introTimeline';
+import { startMazePrep, type MazePrep, type PreparedMaze } from '../render/mazePrep';
 import { SceneKey } from '../sceneKeys';
 import { saves } from '../storage/saveStore';
+
+/**
+ * A frame's time for setting the cards' demos up in the background: less than a maze's (this runs
+ * under whatever screen is showing), and a demo is small (15 × 7 tiles), so all four are done in
+ * well under a second.
+ */
+const DEMO_PREP_BUDGET_MS = 1;
 
 /**
  * An invisible scene that owns loading and music (architecture rule 4: one scene per screen,
@@ -76,6 +84,13 @@ export class AssetScene extends Phaser.Scene {
   private readonly mazeArt = new MazeArtLedger();
   /** Sounds and ladder files on their way (the loader skips a queued key without a word). */
   private readonly filesQueued = new Set<string>();
+  /** The last enterMaze() call's maze and next maze, so the same call twice in a row runs once. */
+  private lastEntered: string | null = null;
+  /**
+   * The cards' demo mazes' lighting, set up once each and kept for the whole game (four small
+   * textures), so a demo's loops and Replay don't set it up again (render/mazePrep.ts).
+   */
+  private readonly demoPreps = new Map<string, MazePrep>();
 
   constructor() {
     super(SceneKey.Asset);
@@ -209,6 +224,37 @@ export class AssetScene extends Phaser.Scene {
   }
 
   /**
+   * A demo maze's lighting, set up (null while its art isn't here: the demo draws placeholder
+   * blocks). Usually done long before a card opens (update() works on it in the background);
+   * if not, the rest is done now.
+   */
+  demoPrep(demoId: string): PreparedMaze | null {
+    const prep = this.demoPrepFor(demoId);
+    return prep ? prep.finish() : null;
+  }
+
+  /** The demo's setup, started once its art is here. */
+  private demoPrepFor(demoId: string): MazePrep | null {
+    const existing = this.demoPreps.get(demoId);
+    if (existing) return existing;
+    if (!this.demoArtLoaded(demoId)) return null;
+    const prep = startMazePrep(this, { artId: demoId, grid: demoMazeById(demoId).grid });
+    this.demoPreps.set(demoId, prep);
+    return prep;
+  }
+
+  /** Sets the demos up in the background, one small job a frame, once their art is here. */
+  private prepareDemos(): void {
+    for (const maze of allDemoMazes()) {
+      const prep = this.demoPrepFor(maze.id);
+      if (prep && !prep.done) {
+        prep.step(DEMO_PREP_BUDGET_MS);
+        return;
+      }
+    }
+  }
+
+  /**
    * Queues whatever the ladder still lacks (all of it, the first time). LadderScene calls it again
    * when something is missing, so a failed download is tried again.
    */
@@ -240,6 +286,7 @@ export class AssetScene extends Phaser.Scene {
   override update(): void {
     this.music.update();
     this.ambience.update();
+    this.prepareDemos();
   }
 
   /**
@@ -268,6 +315,11 @@ export class AssetScene extends Phaser.Scene {
    * maze is the Forge (its layout waits for this maze's verdict); the ladder asks for the real one.
    */
   enterMaze(mazeId: string, layout: LayoutKind, next: { readonly mazeId: string; readonly layout: LayoutKind } | null): void {
+    // Asked twice in a row for the same (the ladder as its setup finishes, then the maze itself):
+    // the second time does nothing, so the maze's first frame doesn't open downloads.
+    const entering = `${mazeArtId(mazeId, layout)} then ${next ? mazeArtId(next.mazeId, next.layout) : 'none'}`;
+    if (entering === this.lastEntered) return;
+    this.lastEntered = entering;
     this.prefetchMaze(mazeId, layout);
     if (next !== null) {
       if (this.load.isLoading()) this.load.once(Phaser.Loader.Events.COMPLETE, () => this.prefetchMaze(next.mazeId, next.layout));

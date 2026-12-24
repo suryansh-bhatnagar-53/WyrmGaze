@@ -1,20 +1,17 @@
 import Phaser from 'phaser';
-import type { Grid, Point } from '../../core/grid';
+import type { Point } from '../../core/grid';
 import { ATLASES } from '../assets/manifest';
 import {
   PARTICLE_KINDS,
   addLava,
   burnBurst,
-  caveEmitters,
-  createParticles,
   dustAppearance,
-  glowingWallTiles,
   particleFade,
   particleFrame,
   particleRotation,
   stepParticles,
   type ParticleKind,
-  type PixelData,
+  type ParticleSystem,
 } from '../particles';
 import { spriteTint, type Rgb } from './light';
 import type { MazeLayout } from './mazeView';
@@ -35,16 +32,12 @@ export interface ParticleView {
 }
 
 export interface ParticleViewOptions {
-  /** The cave (its environment id): which particles it has (particles.ts CAVE_PARTICLES). */
-  readonly environmentId: string;
-  readonly grid: Grid;
-  readonly layout: MazeLayout;
   /**
-   * The maze art's emissive layer, read only for a cave whose particles rise from its lava pits (the
-   * Forge: particles.ts glowingWallTiles() finds them there; about 2 ms, once).
+   * The cave's particles, already made and prewarmed (particles.ts createParticles()). The ladder
+   * makes them while the hero climbs (render/mazePrep.ts), with the Forge's lava pits read from its art.
    */
-  readonly readEmissive: () => PixelData;
-  readonly seed: number;
+  readonly system: ParticleSystem;
+  readonly layout: MazeLayout;
 }
 
 /**
@@ -54,15 +47,7 @@ export interface ParticleViewOptions {
  * so particles float over them (both layers sit where the view is made in the scene's list).
  */
 export function createParticleView(scene: Phaser.Scene, options: ParticleViewOptions): ParticleView {
-  const emitters = caveEmitters(options.environmentId);
-  const fromPits = emitters.some((emitter) => emitter.from.some(([area]) => area === 'glowingWalls'));
-  const system = createParticles({
-    grid: options.grid,
-    emitters,
-    glowingWalls: fromPits ? glowingWallTiles(options.readEmissive(), options.grid) : [],
-    seed: options.seed,
-  });
-  const { layout } = options;
+  const { system, layout } = options;
   const glowing: Phaser.GameObjects.Image[] = [];
   const lit: Phaser.GameObjects.Image[] = [];
   // One layer per pool, lit under glowing: the images are made as they are needed, so on the scene's

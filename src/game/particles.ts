@@ -253,11 +253,13 @@ export const GLOWING_WALL_SHARE = 0.4;
 
 /**
  * The walls the art paints glowing: the Obsidian Forge's lava pits (ASSETS.md: they stay walls, and
- * the maze file doesn't know them, so they are found in the emissive layer when the maze starts).
+ * the maze file doesn't know them, so they are found in the emissive layer before the maze starts).
+ * Only the tile rows from `fromRow` up to (not including) `toRow`: the ladder looks a few rows a
+ * frame (render/mazePrep.ts).
  */
-export function glowingWallTiles(emissive: PixelData, grid: Grid): Point[] {
+export function glowingWallTiles(emissive: PixelData, grid: Grid, fromRow = 0, toRow = grid.height): Point[] {
   const found: Point[] = [];
-  for (let ty = 0; ty < grid.height; ty++) {
+  for (let ty = Math.max(0, fromRow); ty < Math.min(grid.height, toRow); ty++) {
     for (let tx = 0; tx < grid.width; tx++) {
       if (tileAt(grid, { x: tx, y: ty }) !== 'wall') continue;
       let glowing = 0;

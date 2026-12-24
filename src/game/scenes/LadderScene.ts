@@ -9,10 +9,11 @@ import { mazeById, playedMaze } from '../content';
 import { GAME_HEIGHT, GAME_WIDTH } from '../display';
 import { onAction } from '../input/actions';
 import { ladderMoment, ladderTiming, readLadderSpec, type LadderMoment, type LadderSpec, type LadderTiming } from '../ladderTimeline';
+import { MAZE_PREP_BUDGET_MS, type MazePrep } from '../render/mazePrep';
 import { SceneKey } from '../sceneKeys';
 import { addText } from '../ui/text';
 import { assetsOf, type AssetScene } from './AssetScene';
-import type { MazeSceneData } from './MazeScene';
+import { nextMazeGuess, startPrepFor, type MazeSceneData } from './MazeScene';
 
 export interface LadderSceneData {
   /** The run; the maze at the bottom of the ladder is its current one. */
@@ -34,9 +35,13 @@ const BLOOM = { threshold: 0.85, blurRadius: 2, blendAmount: 0.6 } as const;
  * into the next maze (ASSETS.md, "Ladder transition"; every number from ladder.json).
  *
  * It is also the loading screen: it climbs for at least 1.2 s, and on until AssetScene has the next
- * maze's art (or has given up on it after two tries), then lands. The timeline is one pure
- * function, ladderMoment() in ladderTimeline.ts; this scene only feeds it the time, whether the art
- * is ready and whether Enter or Space was pressed, and draws and plays what it returns.
+ * maze's art (or has given up on it after two tries), then lands. Once the art is here, the climb
+ * also sets the lit maze up, a few milliseconds a frame (render/mazePrep.ts: the wall distances,
+ * the prewarmed particles), and hands that to the maze, whose first frame is then an ordinary one;
+ * then it asks for the next maze's files, so that isn't on the maze's first frame either. The
+ * timeline is one pure function, ladderMoment() in ladderTimeline.ts; this scene only feeds it the
+ * time, whether the maze is ready and whether Enter or Space was pressed, and draws and plays what
+ * it returns.
  *
  * Plays before mazes 2–6 and before maze 1 after "Try again"; not after the intro, which ends with
  * the hero falling into maze 1. If the ladder's own files aren't loaded (they load in the
@@ -59,9 +64,14 @@ export class LadderScene extends Phaser.Scene {
   /** The wall-torch flames on screen; grows as needed and is reused every frame. */
   private flames: Phaser.GameObjects.Image[] = [];
   private crackle: GameSound | null = null;
+  /** The maze's setup, worked on during the climb once its art is here; the maze takes it over. */
+  private prep: MazePrep | null = null;
 
   private elapsedMs = 0;
-  /** When the next maze's art was ready (or had failed for good), or null while it is on its way. */
+  /**
+   * When the next maze was ready (its art here and set up, or failed for good), or null while it is
+   * on its way.
+   */
   private readyAtMs: number | null = null;
   private skippedAtMs: number | null = null;
   private last: LadderMoment | null = null;
@@ -80,10 +90,16 @@ export class LadderScene extends Phaser.Scene {
     this.leaving = false;
     this.flames = [];
     this.crackle = null;
+    this.prep = null;
   }
 
   create(): void {
     this.assets = assetsOf(this);
+    // A setup not handed to the maze (enterMaze() clears the field) is freed with the ladder.
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.prep?.destroy();
+      this.prep = null;
+    });
     this.mazeId = currentMazeId(this.run);
     // The layout the maze will be played in: now the last maze's verdict is in, the Forge's is known.
     this.layout = playedMaze(this.mazeId, this.run.modifier).maze.layout;
@@ -119,13 +135,29 @@ export class LadderScene extends Phaser.Scene {
   override update(_time: number, delta: number): void {
     if (this.leaving) return;
     this.elapsedMs += delta;
-    if (this.readyAtMs === null && this.assets.mazeArtSettled(this.mazeId, this.layout)) this.readyAtMs = this.elapsedMs;
+    if (this.readyAtMs === null && this.mazeReady()) this.readyAtMs = this.elapsedMs;
 
     const moment = ladderMoment(this.timing, this.elapsedMs, this.readyAtMs, this.skippedAtMs);
     this.draw(moment);
     this.playSounds(moment);
     this.last = moment;
     if (moment.phase === 'done') this.enterMaze();
+  }
+
+  /**
+   * Is the maze ready to land in? Its art must have settled; art that is ready is then set up, a few
+   * milliseconds this frame (MAZE_PREP_BUDGET_MS). Once ready, the next maze's files are asked for.
+   */
+  private mazeReady(): boolean {
+    if (!this.assets.mazeArtSettled(this.mazeId, this.layout)) return false;
+    if (this.assets.mazeArtState(this.mazeId, this.layout) === 'ready') {
+      this.prep ??= startPrepFor(this, this.run);
+      if (!this.prep.step(MAZE_PREP_BUDGET_MS)) return false;
+    }
+    // Asked for here rather than on the maze's first frame (opening a dozen downloads takes a few
+    // milliseconds); the maze asks again, which then does nothing.
+    this.assets.enterMaze(this.mazeId, this.layout, nextMazeGuess(this.run));
+    return true;
   }
 
   /** Enter or Space: straight to the fade, once the art is ready. */
@@ -248,7 +280,9 @@ export class LadderScene extends Phaser.Scene {
   private enterMaze(): void {
     if (this.leaving) return;
     this.leaving = true;
-    const data: MazeSceneData = { run: this.run };
+    // The setup goes with the maze (it frees it); without one the maze makes its own.
+    const data: MazeSceneData = this.prep ? { run: this.run, prep: this.prep } : { run: this.run };
+    this.prep = null;
     this.scene.start(SceneKey.Maze, data);
   }
 }

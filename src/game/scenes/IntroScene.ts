@@ -20,13 +20,14 @@ import {
   type IntroCue,
 } from '../introTimeline';
 import { flashScreen, shakeCameraPixels } from '../render/cameraEffects';
+import { MAZE_PREP_BUDGET_MS, type MazePrep } from '../render/mazePrep';
 import { newRun } from '../runSetup';
 import { SceneKey } from '../sceneKeys';
 import { INTRO_LOADING, introSkipHint } from '../screenText';
 import { saves } from '../storage/saveStore';
 import { addText } from '../ui/text';
 import { assetsOf, type AssetScene } from './AssetScene';
-import type { MazeSceneData } from './MazeScene';
+import { nextMazeGuess, startPrepFor, type MazeSceneData } from './MazeScene';
 
 /** Waiting for the files, fading the poster out, playing, or on the way to maze 1. */
 type Phase = 'loading' | 'posterOut' | 'playing' | 'leaving';
@@ -52,6 +53,10 @@ const LEAVE_FADE_MS = 300;
  *    video (introTimeline.ts).
  * 4. At the video's end, a skip, a video that fails, or 30 s of "Loading…": the save records
  *    `introSeen`, and maze 1 starts.
+ *
+ * Maze 1's files download while the video plays; once its art is here, its lighting and particles
+ * are set up a few milliseconds a frame (render/mazePrep.ts) and handed to the maze, so maze 1's
+ * first frame is an ordinary one, as after the ladder.
  */
 export class IntroScene extends Phaser.Scene {
   private phase: Phase = 'loading';
@@ -79,6 +84,8 @@ export class IntroScene extends Phaser.Scene {
   /** Since the video started or a key was pressed: the skip hint shows for a while after either. */
   private hintMs = 0;
   private isSkipHeld: () => boolean = () => false;
+  /** Maze 1's setup, worked on once its art is here; the maze takes it over. */
+  private prep: MazePrep | null = null;
 
   constructor() {
     super(SceneKey.Intro);
@@ -97,6 +104,7 @@ export class IntroScene extends Phaser.Scene {
     this.loadingMs = 0;
     this.heldMs = 0;
     this.hintMs = 0;
+    this.prep = null;
   }
 
   create(): void {
@@ -139,12 +147,17 @@ export class IntroScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.game.events.off(Phaser.Core.Events.BLUR, onBlur);
       this.game.events.off(Phaser.Core.Events.FOCUS, onFocus);
+      // A setup not handed to the maze (enterMaze() clears the field).
+      this.prep?.destroy();
+      this.prep = null;
     });
 
     this.startLoadingVideo();
   }
 
   override update(_time: number, delta: number): void {
+    // Through the last fade too: the more of it is done here, the less the maze has to do.
+    this.prepareFirstMaze();
     if (this.phase === 'leaving') return;
     // Letting go resets the hold, so the skip needs one steady second.
     this.heldMs = this.isSkipHeld() ? this.heldMs + delta : 0;
@@ -266,6 +279,18 @@ export class IntroScene extends Phaser.Scene {
     this.assets.prefetchMaze(firstMazeId, playedMaze(firstMazeId, this.run.modifier).maze.layout);
   }
 
+  /** Maze 1's setup, MAZE_PREP_BUDGET_MS a frame, once its art is here (play() asked for it). */
+  private prepareFirstMaze(): void {
+    if (this.prep?.done) return;
+    if (!this.prep) {
+      const mazeId = currentMazeId(this.run);
+      // 'loading' until play() has asked for it.
+      if (this.assets.mazeArtState(mazeId, playedMaze(mazeId, this.run.modifier).maze.layout) !== 'ready') return;
+      this.prep = startPrepFor(this, this.run);
+    }
+    this.prep.step(MAZE_PREP_BUDGET_MS);
+  }
+
   /** On the video's first frame: the picture at half size, and the soundtrack from the video's time. */
   private startSoundtrack(): void {
     const video = this.video;
@@ -335,9 +360,19 @@ export class IntroScene extends Phaser.Scene {
     this.assets.releaseIntro();
     this.video?.stop();
     saves().update(markIntroSeen);
-    const data: MazeSceneData = { run: this.run };
+    // Maze 1's files (usually here already) and then maze 2's: asked for now, with the video
+    // stopped, rather than on maze 1's first frame (the maze asks again, which then does nothing).
+    const firstMazeId = currentMazeId(this.run);
+    this.assets.enterMaze(firstMazeId, playedMaze(firstMazeId, this.run.modifier).maze.layout, nextMazeGuess(this.run));
     const camera = this.cameras.main;
-    camera.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => this.scene.start(SceneKey.Maze, data));
+    camera.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => this.enterMaze());
     camera.fadeOut(LEAVE_FADE_MS);
+  }
+
+  /** Maze 1, with its setup as far as it got (the maze finishes it if needed, and frees it). */
+  private enterMaze(): void {
+    const data: MazeSceneData = this.prep ? { run: this.run, prep: this.prep } : { run: this.run };
+    this.prep = null;
+    this.scene.start(SceneKey.Maze, data);
   }
 }

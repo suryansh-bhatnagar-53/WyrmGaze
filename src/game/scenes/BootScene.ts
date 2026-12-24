@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { ATLASES, AUDIO_LIST_FILE, AUDIO_LIST_KEY, FONTS, LOGO_ATLAS } from '../assets/manifest';
 import { fullScreenAvailable, GAME_HEIGHT, GAME_WIDTH } from '../display';
+import { warmUpShaders } from '../render/shaderWarmUp';
 import { SceneKey } from '../sceneKeys';
 import { saves } from '../storage/saveStore';
 import { addMissingFonts } from '../ui/fallbackFont';
@@ -47,6 +48,8 @@ export class BootScene extends Phaser.Scene {
 
     const prompt = addText(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 'PRESS ANY KEY', 'heading').setOrigin(0.5);
     this.tweens.add({ targets: prompt, alpha: 0.25, duration: 700, yoyo: true, repeat: -1 });
+    // Every shader program the game uses is asked for now, so none compiles in the middle of play.
+    warmUpShaders(this);
 
     this.input.keyboard?.once(Phaser.Input.Keyboard.Events.ANY_KEY_DOWN, () => this.next());
     this.input.once(Phaser.Input.Events.POINTER_UP, () => this.next());
