@@ -385,8 +385,8 @@ src/
                               (prewarmed), stepParticles(), addLava(), burnBurst(), particlePosition() (motion as a
                               function of age), particleFrame(), particleFade(), dustAppearance(); seeded; no Phaser,
                               unit-tested
-    slicedWork.ts             slicedWork(): a list of jobs run a few ms a frame (runFor(budget), finish()); no Phaser,
-                              unit-tested
+    slicedWork.ts             slicedWork(): a list of jobs run a few ms a frame (runFor(budget), finish()); the list
+                              may grow (the lava light's queue); no Phaser, unit-tested
     scenes/                   one file per screen (19 scenes with CardDemo, section 6); MazeScene runs the fixed step;
                               LadderScene draws ladderMoment(); IntroScene plays the intro video with its soundtrack
                               and cues (introTimeline.ts); AssetScene (invisible, launched by Boot, runs
@@ -403,7 +403,8 @@ src/
     input/debugKeys.ts        dev-only keys, the dev readout, the frame-time readout and the end-screen line
                               with C to copy (section 8)
     render/light.ts           the lighting formula as plain functions (falloff, ray, dither, quantise, sprite
-                              tint, the lava light grid, Lights Out's darkness; since phase 6 the soft shadows:
+                              tint, the lava light grid (addLavaTileLight() whole or a few rows at a time,
+                              lavaLightCellRows()), Lights Out's darkness; since phase 6 the soft shadows:
                               wallDistanceField() (also row by row: emptyWallDistances(), fillWallDistanceRows()),
                               softRayVisibility(), softLightAt(); the hunters' lights:
                               ENEMY_LIGHTS, carriedLightPosition(); the vignette: vignetteAlpha()); no Phaser,
@@ -2083,6 +2084,35 @@ Rules settled after the original brief, with the date they were decided:
       ms, then 6.9, 7.3 and 6.9 ms (a second, traced run: 15.6, 19.6, 10). What is left in the first
       two is cold code (the HUD's first build, the first particle images), not setup. Card demos:
       a restart's create from 12.4–15.1 ms to 2.0 ms; the first card's first frame is still 27.7 ms.
+    - **The Forge's frames over 8 ms (Checkpoint E): the root cause.** Re-recorded the way Suryansh
+      asked: a visible window, the normal frame loop (144 Hz, median gap 6.9 ms), seed 4, key 1 to
+      the Forge (6 imps, open layout), 4 s quiet, then key 4 to the burn; each frame's work split by
+      scene (update and render) and by view, plus a Performance trace (CDP Tracing, the panel's
+      format) and the JS heap read every frame. Findings:
+      - **Not garbage collection.** We allocate 10 MB/s in the quiet Forge and 14.5 MB/s in the lava
+        (sampled: about 40% Phaser's own drawing; about a third ours, mostly `particlePosition()`,
+        `particleFrame()`, the particle view and the sprites' `lightAt()`), so a
+        minor GC (about 6.4 MB) runs every 0.3–0.6 s; all 32 in 15 s ran **between** frames, in idle
+        time, and none made a frame late. Not a texture upload either (the render's share of the
+        long frames was its usual 1–2 ms), nor particle spawning (0.4–0.5 ms in them).
+      - **Ours: the lava light's raycast.** The one frame over 8 ms per run (8.3, 8.6, 9.3 ms) was
+        always a lava light (`addLavaTileLight()`, about 700 rays of 48 samples: 2.5–4.5 ms) landing
+        in the same frame as a lava spread (the rules' tick and its events, 1.2–2.1 ms).
+      - **Fixed:** the ray looks a tile up only when a sample enters a new one (samples are about a
+        pixel apart, tiles 16 px; a test checks the same answers as every sample on 3,000 rays), and
+        each light is queued in 4-row jobs run on a 1 ms budget (`LAVA_LIGHT_BUDGET_MS`); the lava
+        texture's pixels are made once. After: the lava light's worst frame 1.5–1.9 ms; frames over
+        8 ms in four runs: 1, 0, 0, 0 (the one, 8.9 ms, as the vents opened); no gap over 16.7 ms.
+      - **Checkpoint E's 11–12 ms frames half a second after key 4 never came back** (eight runs on
+        a visible tab). E measured with a timer calling Phaser's frame function in a hidden pane, so
+        frames ran back to back with no idle time; the likeliest cause is that the GCs, and the
+        browser's own tasks, landed inside frames there. Not proven: they can't be re-created the
+        way Suryansh asked.
+      - **The vents opening** (`lavaStarted`) is 3–9 ms, a dozen small things (two sounds, the lava
+        loop, the vents' tiles, light and particles, the shake), none over 1 ms: left as it is.
+      - **The shader warm-up made no difference here:** with it switched off for one run, no program
+        was compiled in the Forge (mazes 1–4 had compiled them all). A traced run showed 28 ms and
+        19 ms frames with almost no JavaScript sampled and the GPU process idle: the tracing itself.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -2159,8 +2189,10 @@ move every torch and prop.
   ends never blocking.
 - **Lava light:** every lava tile with (x + y) even, colour (1, 0.42, 0.12), radius 60, intensity
   0.55. Added up on the CPU in 4 px cells (lava only grows, so each tile's light is added once)
-  and uploaded as a small LINEAR texture. **At most one lava light per frame**
-  (`LAVA_LIGHTS_PER_FRAME`): a whole ring at once was a 5 ms spike. Its shadows stay hard (the
+  and uploaded as a small LINEAR texture. **About 1 ms of lava light per frame**
+  (`LAVA_LIGHT_BUDGET_MS`, since phase 7): each tile's light is queued as jobs of 4 rows of cells
+  (`addLavaTileLight()`'s row range, `slicedWork.ts`); a whole ring at once was a 5 ms spike, and a
+  whole light at once (until phase 7) 2.5–4.5 ms. Its shadows stay hard (the
   wall mask ray), since each tile's light is worked out once.
 - **Soft shadows (Milestone 5, phase 6):** a light is a disc of `LIGHT_SOURCE_RADIUS` (2 px, a
   flame's size), not a point. Along the same 48 samples, the cone from the disc to the lit point

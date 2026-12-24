@@ -20,6 +20,7 @@ import {
   fillWallDistanceRows,
   glowKeptInDarkness,
   lavaLightAt,
+  lavaLightCellRows,
   lightAt,
   quantise,
   rayIsClear,
@@ -91,6 +92,33 @@ describe('rays and walls', () => {
     expect(rayIsClear(from, { x: 56, y: 8 }, isWall)).toBe(true);
     expect(lightAt(TORCH, from, { x: 56, y: 8 }, isWall)).toBeCloseTo(falloff(32, TORCH.radius) * TORCH.intensity, 10);
     expect(lightAt(TORCH, from, { x: 24 + 96, y: 8 }, isWall)).toBe(0);
+  });
+
+  it('checking each tile once gives the same answers as checking every sample (phase 7)', () => {
+    // The ray as it was before phase 7: every one of the 48 samples looked its tile up.
+    const everySample = (from: { x: number; y: number }, to: { x: number; y: number }, wall: (x: number, y: number) => boolean): boolean => {
+      const ends = [Math.floor(from.x / 16), Math.floor(from.y / 16), Math.floor(to.x / 16), Math.floor(to.y / 16)];
+      for (let i = 0; i < 48; i++) {
+        const t = i / 47;
+        const x = Math.floor((from.x + (to.x - from.x) * t) / 16);
+        const y = Math.floor((from.y + (to.y - from.y) * t) / 16);
+        if ((x === ends[0] && y === ends[1]) || (x === ends[2] && y === ends[3])) continue;
+        if (wall(x, y)) return false;
+      }
+      return true;
+    };
+    const maze = (x: number, y: number): boolean => (x * 3 + y * 5) % 7 < 2;
+    let blocked = 0;
+    for (let i = 0; i < 3000; i++) {
+      const from = { x: (i * 37) % 464, y: (i * 53) % 240 };
+      const to = { x: from.x + ((i * 71) % 121) - 60, y: from.y + ((i * 29) % 121) - 60 };
+      const clear = everySample(from, to, maze);
+      if (!clear) blocked += 1;
+      expect(rayIsClear(from, to, maze), `${JSON.stringify(from)} → ${JSON.stringify(to)}`).toBe(clear);
+    }
+    // Both answers come up plenty of times.
+    expect(blocked).toBeGreaterThan(300);
+    expect(blocked).toBeLessThan(2700);
   });
 });
 
@@ -245,6 +273,35 @@ describe('lava light grid', () => {
     expect(open).toBeGreaterThan(0);
     addLavaTileLight(grid, 0, 2, isWall);
     expect(lavaLightAt(grid, 26, 42)).toBeGreaterThan(open);
+  });
+
+  it('can be added a few rows at a time, in any order, with the same result (phase 7)', () => {
+    // A maze-sized grid (29 × 15 tiles) with walls scattered about, and a lava tile in the middle
+    // (14, 8), open and shining, so walls cut its light off in places.
+    const maze = (x: number, y: number): boolean => (x * 3 + y * 5) % 7 < 2;
+    expect(maze(14, 8)).toBe(false);
+    const whole = createLavaLightGrid(29 * 16, 15 * 16);
+    addLavaTileLight(whole, 14, 8, maze);
+    const rows = lavaLightCellRows(whole, 8);
+    expect(rows).toEqual({ from: 19, to: 50 }); // 15 cells each way from its own row, 34
+    const pieces = createLavaLightGrid(29 * 16, 15 * 16);
+    const bands: number[] = [];
+    for (let from = rows.from; from < rows.to; from += 4) bands.push(from);
+    for (const from of bands.reverse()) addLavaTileLight(pieces, 14, 8, maze, from, from + 4);
+    expect(Array.from(pieces.values)).toEqual(Array.from(whole.values));
+    expect(whole.values.some((value) => value > 0)).toBe(true);
+    expect(whole.values.some((value, index) => value === 0 && Math.abs(Math.floor(index / whole.width) - 34) < 10)).toBe(true);
+  });
+
+  it('keeps its rows inside the grid', () => {
+    const grid = createLavaLightGrid(80, 48); // 20 × 12 cells
+    expect(lavaLightCellRows(grid, 0)).toEqual({ from: 0, to: 12 });
+    const pieces = createLavaLightGrid(80, 48);
+    addLavaTileLight(pieces, 0, 0, () => false, -10, 3);
+    addLavaTileLight(pieces, 0, 0, () => false, 3, 99);
+    const whole = createLavaLightGrid(80, 48);
+    addLavaTileLight(whole, 0, 0, () => false);
+    expect(Array.from(pieces.values)).toEqual(Array.from(whole.values));
   });
 });
 

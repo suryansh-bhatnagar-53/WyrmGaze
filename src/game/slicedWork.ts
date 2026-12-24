@@ -4,6 +4,9 @@
  * done all at once, the same work made the maze's first frame 45–55 ms long.
  *
  * No Phaser; the clock is passed in, so the tests can drive it.
+ *
+ * The list may grow: jobs the caller pushes onto it later are run too (the lava light's queue,
+ * render/mazeLighting.ts), and `done` goes back to false until they have run.
  */
 export interface SlicedWork {
   /** True once every job has run. */

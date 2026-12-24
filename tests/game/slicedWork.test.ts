@@ -47,6 +47,16 @@ describe('sliced work', () => {
     expect(work.done).toBe(true);
   });
 
+  it('runs jobs pushed onto the list later (a queue that grows, like the lava light)', () => {
+    const { jobs, ran, now } = jobsTaking([1]);
+    const work = slicedWork(jobs, now);
+    expect(work.runFor(5)).toBe(true);
+    jobs.push(() => ran.push(1));
+    expect(work.done).toBe(false);
+    expect(work.runFor(5)).toBe(true);
+    expect(ran).toEqual([0, 1]);
+  });
+
   it('an empty list is done from the start', () => {
     const work = slicedWork([], () => 0);
     expect(work.done).toBe(true);

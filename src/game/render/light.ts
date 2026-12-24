@@ -64,10 +64,17 @@ export function rayIsClear(
   const fromY = Math.floor(from.y / TILE_SIZE);
   const toX = Math.floor(to.x / TILE_SIZE);
   const toY = Math.floor(to.y / TILE_SIZE);
+  let lastX = Number.NaN;
+  let lastY = Number.NaN;
   for (let i = 0; i < RAY_SAMPLES; i++) {
     const t = i / (RAY_SAMPLES - 1);
     const tileX = Math.floor((from.x + (to.x - from.x) * t) / TILE_SIZE);
     const tileY = Math.floor((from.y + (to.y - from.y) * t) / TILE_SIZE);
+    // Samples are a pixel or so apart and a tile is 16 px, so most land in the tile the last one
+    // did, which has been checked already: the same answer, far fewer wall lookups (phase 7).
+    if (tileX === lastX && tileY === lastY) continue;
+    lastX = tileX;
+    lastY = tileY;
     if ((tileX === fromX && tileY === fromY) || (tileX === toX && tileY === toY)) continue;
     if (isWall(tileX, tileY)) return false;
   }
@@ -386,22 +393,35 @@ export function createLavaLightGrid(widthPx: number, heightPx: number): LavaLigh
   return { width, height, values: new Float32Array(width * height) };
 }
 
+/** How many cells a lava light reaches each way from its own cell. */
+const LAVA_LIGHT_REACH = Math.ceil(LAVA_LIGHT.radius / LAVA_CELL_SIZE);
+
+/** The grid's rows of cells one lava tile's light can reach: `from` up to (not including) `to`. */
+export function lavaLightCellRows(grid: LavaLightGrid, tileY: number): { readonly from: number; readonly to: number } {
+  const centreY = Math.floor((tileY * TILE_SIZE + TILE_SIZE / 2) / LAVA_CELL_SIZE);
+  return { from: Math.max(0, centreY - LAVA_LIGHT_REACH), to: Math.min(grid.height, centreY + LAVA_LIGHT_REACH + 1) };
+}
+
 /**
  * Adds one new lava tile's light to the grid (call it once per tile, when the tile catches).
- * Only every other tile shines; walls block the light, as for the torch.
+ * Only every other tile shines; walls block the light, as for the torch. `fromRow`..`toRow` (rows
+ * of cells, `toRow` not included) adds only that part, so one light can be added a few rows at a
+ * time over several frames (render/mazeLighting.ts); the whole range in any order gives the same grid.
  */
 export function addLavaTileLight(
   grid: LavaLightGrid,
   tileX: number,
   tileY: number,
   isWall: (tileX: number, tileY: number) => boolean,
+  fromRow = 0,
+  toRow = grid.height,
 ): void {
   if (!isLavaLightTile(tileX, tileY)) return;
   const source = { x: tileX * TILE_SIZE + TILE_SIZE / 2, y: tileY * TILE_SIZE + TILE_SIZE / 2 };
-  const reach = Math.ceil(LAVA_LIGHT.radius / LAVA_CELL_SIZE);
+  const reach = LAVA_LIGHT_REACH;
   const centreX = Math.floor(source.x / LAVA_CELL_SIZE);
-  const centreY = Math.floor(source.y / LAVA_CELL_SIZE);
-  for (let cellY = Math.max(0, centreY - reach); cellY <= Math.min(grid.height - 1, centreY + reach); cellY++) {
+  const rows = lavaLightCellRows(grid, tileY);
+  for (let cellY = Math.max(rows.from, fromRow); cellY < Math.min(rows.to, toRow); cellY++) {
     for (let cellX = Math.max(0, centreX - reach); cellX <= Math.min(grid.width - 1, centreX + reach); cellX++) {
       const cell = { x: (cellX + 0.5) * LAVA_CELL_SIZE, y: (cellY + 0.5) * LAVA_CELL_SIZE };
       const index = cellY * grid.width + cellX;

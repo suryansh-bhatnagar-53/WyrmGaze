@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import type { Grid, Point } from '../../core/grid';
 import { mazeLayerKey } from '../assets/manifest';
 import { PLAY_AREA, TILE_SIZE } from '../display';
+import { slicedWork } from '../slicedWork';
 import {
   BAKED_LIGHT_SCALE,
   FALLOFF_POWER,
@@ -19,6 +20,7 @@ import {
   glowKeptInDarkness,
   isLavaLightTile,
   lavaLightAt,
+  lavaLightCellRows,
   softLightAt,
   vignetteAlpha,
   type LavaLightGrid,
@@ -37,13 +39,15 @@ let lavaTexturesMade = 0;
 const VIGNETTE_KEY = 'maze-vignette';
 
 /**
- * Lava lights added per frame, at most. Each one costs about 0.7 ms of raycasts (measured in the
- * dev build on an Intel UHD laptop), and one ring of lava can bring 6 or more: all in one frame,
- * that was a 5 ms spike, enough to push a frame over the 8 ms budget. One per frame spreads the
- * work out. Lava spreads one ring every 400 ms (24 frames), so the light trails the lava by a few
- * frames at most, too little to see.
+ * The lava light's time each frame (phase 7). One lava tile's light is about 700 rays (one per 4 px
+ * cell within its 60 px radius). Added a whole light per frame, it took 2.5–4.5 ms (the Forge, dev
+ * build, the Intel UHD laptop, measured on a visible tab), and in a frame where the lava also spread
+ * that frame went over 8 ms: the only Forge frames that did. So each light is cut into jobs of
+ * LAVA_ROWS_PER_JOB rows of cells, and update() runs jobs until this much time is used. Lava spreads
+ * one ring every 400 ms, so the light trails the lava by a few frames, too little to see.
  */
-const LAVA_LIGHTS_PER_FRAME = 1;
+const LAVA_LIGHT_BUDGET_MS = 1;
+const LAVA_ROWS_PER_JOB = 4;
 
 /**
  * Bloom on a maze's camera (MazeScene, and the cards' demos): anything brighter than 0.85 glows a
@@ -75,7 +79,7 @@ export interface LitMaze {
   setDarkness(darkness: number): void;
   /** Tiles that just became lava: their light is queued, and update() adds it (lava only ever grows). */
   addLava(tiles: readonly Point[]): void;
-  /** Adds queued lava light, LAVA_LIGHTS_PER_FRAME at a time. Call every frame. */
+  /** Adds queued lava light, for about LAVA_LIGHT_BUDGET_MS each frame. Call every frame. */
   update(): void;
   /** The light at a maze pixel, for tinting a sprite standing there ([1, 1, 1] when unlit). */
   lightAt(at: Point): Rgb;
@@ -126,13 +130,17 @@ export function createLitMaze(
   if (!lavaTexture) throw new Error(`Could not make the ${lavaLightKey} texture`);
   // The lava light is stored per 4 px cell; LINEAR filtering blends the cells into a smooth glow.
   lavaTexture.setFilter(Phaser.Textures.FilterMode.LINEAR);
-  writeLavaTexture(lavaTexture, lavaGrid);
+  // One set of pixels, rewritten each time (not a new one every frame the light changes).
+  const lavaPixels = lavaTexture.getContext().createImageData(lavaGrid.width, lavaGrid.height);
+  writeLavaTexture(lavaTexture, lavaGrid, lavaPixels);
 
   let torch: Point = { x: -1000, y: -1000 };
   let darkness = 0;
   const ambient = dark?.ambient ?? 0;
-  // Lava tiles whose light hasn't been added yet, oldest first.
-  const pendingLava: Point[] = [];
+  // Lava light still to add: a few rows of one tile's light per job, oldest first. The list only
+  // grows (a maze has at most a few hundred jobs); slicedWork runs the ones not yet run.
+  const lavaJobs: (() => void)[] = [];
+  const lavaWork = slicedWork(lavaJobs);
   // The hunters' lights, as the shader takes them: x, y, radius, intensity (radius 0 = no light) and
   // the colour. Filled every frame by setEnemyLights().
   let enemyLights: readonly PlacedLight[] = [];
@@ -193,16 +201,20 @@ export function createLitMaze(
     },
 
     addLava(tiles: readonly Point[]): void {
-      // Only every other lava tile shines, so only those are worth a place in the queue.
-      for (const tile of tiles) if (isLavaLightTile(tile.x, tile.y)) pendingLava.push(tile);
+      for (const { x, y } of tiles) {
+        // Only every other lava tile shines, so only those are worth a place in the queue.
+        if (!isLavaLightTile(x, y)) continue;
+        const rows = lavaLightCellRows(lavaGrid, y);
+        for (let from = rows.from; from < rows.to; from += LAVA_ROWS_PER_JOB) {
+          lavaJobs.push(() => addLavaTileLight(lavaGrid, x, y, isWall, from, from + LAVA_ROWS_PER_JOB));
+        }
+      }
     },
 
     update(): void {
-      if (pendingLava.length === 0) return;
-      for (const tile of pendingLava.splice(0, LAVA_LIGHTS_PER_FRAME)) {
-        addLavaTileLight(lavaGrid, tile.x, tile.y, isWall);
-      }
-      writeLavaTexture(lavaTexture, lavaGrid);
+      if (lavaWork.done) return;
+      lavaWork.runFor(LAVA_LIGHT_BUDGET_MS);
+      writeLavaTexture(lavaTexture, lavaGrid, lavaPixels);
     },
 
     // The same sum as the shader, at one point, without the receive layer: sprites stand on open
@@ -320,15 +332,14 @@ function createUnlitMaze(scene: Phaser.Scene, mazeId: string, layout: MazeLayout
 }
 
 /** Stores light ÷ 2 in the red channel (like light.png), so values up to 2 fit in a byte. */
-function writeLavaTexture(texture: Phaser.Textures.CanvasTexture, grid: LavaLightGrid): void {
-  const context = texture.getContext();
-  const image = context.createImageData(grid.width, grid.height);
-  grid.values.forEach((value, index) => {
-    image.data[index * 4] = Math.min(255, Math.round((value / BAKED_LIGHT_SCALE) * 255));
+function writeLavaTexture(texture: Phaser.Textures.CanvasTexture, grid: LavaLightGrid, image: ImageData): void {
+  const pixels = image.data;
+  for (let index = 0; index < grid.values.length; index++) {
+    pixels[index * 4] = Math.min(255, Math.round(((grid.values[index] ?? 0) / BAKED_LIGHT_SCALE) * 255));
     // Opaque, so the browser keeps the red value exactly (it stores colours premultiplied by alpha).
-    image.data[index * 4 + 3] = 255;
-  });
-  context.putImageData(image, 0, 0);
+    pixels[index * 4 + 3] = 255;
+  }
+  texture.getContext().putImageData(image, 0, 0);
   texture.refresh();
 }
 

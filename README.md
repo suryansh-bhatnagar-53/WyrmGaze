@@ -181,7 +181,7 @@ colour = brighter of (colour × level, glowing pixel)
 
 - **The torch** moves with the hero's hand. A wall casts a shadow: for each pixel, the shader walks a straight line back to the torch and checks whether it crosses a wall tile (a **raycast**).
 - **The steps** are what make it look like pixel art: smooth light would look like a photo filter, so the light is rounded to a few levels, and a fixed **ordered-dither** pattern breaks up the edges between them.
-- **Lava light** can come from a hundred tiles at once, too many to add up per pixel. But lava only ever grows, so each new tile's glow is worked out once, on the CPU, into a small grid that the graphics card smooths out. That work is spread over frames, at most one lava light per frame, so a big ring of lava never makes the game stutter.
+- **Lava light** can come from a hundred tiles at once, too many to add up per pixel. But lava only ever grows, so each new tile's glow is worked out once, on the CPU, into a small grid that the graphics card smooths out. That work is spread over frames, about a millisecond of it per frame, so a big ring of lava never makes the game stutter.
 - **Sprites** are tinted by the light where they stand, but never drop below 62% brightness: you must always be able to see the hunters. A soft **bloom** makes the glowing pixels shine.
 
 Each cave has its own music and ambience, and footsteps that match its floor (water has its own splash). The rest of the sound follows the game: an alert when a hunter shouts, the last ten seconds ticking, the Wyrm's roar as the vents open, and the music speeding up into a "lava panic".
