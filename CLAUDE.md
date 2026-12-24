@@ -138,6 +138,10 @@ It succeeds if a player finishes a run and immediately wants another.
   textures in a batch** (1 up to `renderer.maxTextures`, 16 here), each the first time it is needed.
   `render: { skipUnreadyShaders: true }` (`main.ts`) compiles in parallel and skips an object for
   the frames until its program is ready, so draw everything once early (`render/shaderWarmUp.ts`).
+  But not all in one frame: any WebGL call that has to wait for the GPU (a program's status, a new
+  framebuffer's) waits behind every compile in flight, so 23 programs asked for together made one
+  400 ms frame. A batch's texture count includes every texture in it, other objects' too.
+  Outlines, circles and ellipses use their own program (`SHAPE`); filled rectangles `FLAT`.
 - A loader's texture uploads and decode callbacks run outside the frame step, so they show as long
   gaps between frames with almost no game work in them (the intro, the ladder).
 
@@ -390,7 +394,8 @@ src/
     scenes/                   one file per screen (19 scenes with CardDemo, section 6); MazeScene runs the fixed step;
                               LadderScene draws ladderMoment(); IntroScene plays the intro video with its soundtrack
                               and cues (introTimeline.ts); AssetScene (invisible, launched by Boot, runs
-                              all game): loading, music, ambience, the card demos' setup; CardDemoScene
+                              all game): loading, music, ambience, the card demos' setup, the end of the
+                              shader warm-up when a key came first; CardDemoScene
                               (beside a card, like the HUD beside a maze): runs and draws a card's demo in the
                               card's box
     input/bindings.ts         which keys do what and the rules for changing them (D12): DEFAULT_BINDINGS, FIXED_KEYS
@@ -419,9 +424,11 @@ src/
                               intro, or for the card demos in AssetScene) about 3 ms a frame: the wall distance
                               field and its texture, the baked light (readPixels()), the vignette, the Forge's
                               pits and the prewarmed particles; finish() hands MazeScene a PreparedMaze
-    render/shaderWarmUp.ts    warmUpShaders(): draws every shader the game uses once at boot, off screen (the maze
-                              shader, the bloom, a batch of each texture count, TileSprite, shapes), so no program
-                              is compiled during play
+    render/shaderWarmUp.ts    startShaderWarmUp(): asks for every shader program the game uses (the maze shader,
+                              the bloom, a batch of each texture count, TileSprite, filled and outlined shapes)
+                              behind "Press any key", one small group at a time, each once the last group's
+                              programs are ready, seen only by a 1 × 1 camera; AssetScene finishes it if a key
+                              comes first. No program is compiled during play
     render/mazeView.ts        layoutFor(), tileCenter(); drawPlaceholderMaze(): the cave palette blocks, the
                               fallback when the maze art fails to load
     render/lavaView.ts        animated lava tiles (lava0-7 at 8 fps, staggered) and the crust line
@@ -2113,6 +2120,26 @@ Rules settled after the original brief, with the date they were decided:
       - **The shader warm-up made no difference here:** with it switched off for one run, no program
         was compiled in the Forge (mazes 1–4 had compiled them all). A traced run showed 28 ms and
         19 ms frames with almost no JavaScript sampled and the GPU process idle: the tracing itself.
+    - **The warm-up, in stages.** Measuring the first load (below) found the warm-up's own cost:
+      asked for all at once, the 23 programs made the prompt's first frame 406 ms long, and on a
+      first visit (production build, Fast 4G) "Press any key" appeared 0.16–0.42 s after the last
+      boot file. Now it waits for the prompt's own program, then draws one small group at a time
+      and starts the next only once Phaser reports the last one's programs ready (`compiling` false;
+      at most 90 frames a group): about 0.7–0.8 s, longest frame 15–22 ms (dev build). Found on the
+      way:
+      - **Only the even texture counts were compiled** (2, 4 … 16): the 1 × 1 camera also drew the
+        prompt, whose font texture joined each batch. The camera now ignores everything but the
+        group on show; all 16 counts are made.
+      - **The first card compiled `SHAPE`** (outlines and circles: the card's box, the shout's ring):
+        added to the warm-up, with a black outline (the 1 × 1 camera draws one pixel in the corner).
+        24 programs now.
+      - **A key pressed early** (0.3 s after the prompt, as the harness does) ended BootScene with
+        groups left, and the first ladder compiled `TILESPRITE`. AssetScene, started by that key and
+        running all game, now runs the warm-up too (a module flag skips it when Boot's finished);
+        groups already made pass in a frame or two. Each warm-up has its own texture keys: Boot's
+        removes its own as it shuts down, in the step AssetScene's starts.
+      - Measured over a run (seed 4, the intro skipped, mazes 1–5): 24 programs before play, none
+        compiled after; the first card (a real run) 10.4 ms in its first frame, was 27.7.
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.

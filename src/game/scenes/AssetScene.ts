@@ -37,6 +37,7 @@ import { LoopChannel } from '../audio/music';
 import { allDemoMazes, demoMazeById, mazeAssetInfoFor } from '../content';
 import type { FileState } from '../introTimeline';
 import { startMazePrep, type MazePrep, type PreparedMaze } from '../render/mazePrep';
+import { startShaderWarmUp, type ShaderWarmUp } from '../render/shaderWarmUp';
 import { SceneKey } from '../sceneKeys';
 import { saves } from '../storage/saveStore';
 
@@ -91,6 +92,11 @@ export class AssetScene extends Phaser.Scene {
    * textures), so a demo's loops and Replay don't set it up again (render/mazePrep.ts).
    */
   private readonly demoPreps = new Map<string, MazePrep>();
+  /**
+   * The shader warm-up, finished here when "Press any key" came before BootScene's was done (nothing
+   * to do otherwise; render/shaderWarmUp.ts).
+   */
+  private warmUp!: ShaderWarmUp;
 
   constructor() {
     super(SceneKey.Asset);
@@ -105,6 +111,7 @@ export class AssetScene extends Phaser.Scene {
     const stopListening = saves().onChange((save) => applyAudio(this.sound, this, save.settings));
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, stopListening);
     this.audioList = readAudioListOrNull(this.cache.json.get(AUDIO_LIST_KEY));
+    this.warmUp = startShaderWarmUp(this);
 
     const isLoaded = (key: string): boolean => this.textures.exists(key);
     this.load.on(Phaser.Loader.Events.FILE_COMPLETE, (key: string) => {
@@ -287,6 +294,7 @@ export class AssetScene extends Phaser.Scene {
     this.music.update();
     this.ambience.update();
     this.prepareDemos();
+    this.warmUp.update();
   }
 
   /**

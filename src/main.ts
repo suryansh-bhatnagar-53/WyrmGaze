@@ -33,7 +33,8 @@ const game = new Phaser.Game({
   // Turns off smoothing so scaled-up pixels stay sharp squares.
   pixelArt: true,
   // Shaders compile in parallel, off the main thread, instead of stalling the frame that first needs
-  // one; BootScene asks for them all at the start (render/shaderWarmUp.ts), so nothing pops in.
+  // one; BootScene asks for them all behind "Press any key" (render/shaderWarmUp.ts), so nothing
+  // pops in later.
   render: { skipUnreadyShaders: true },
   scale: {
     parent: 'game',
