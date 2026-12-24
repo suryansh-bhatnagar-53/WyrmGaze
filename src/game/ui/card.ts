@@ -54,7 +54,7 @@ export function createCard(scene: Phaser.Scene, first: CardContent, onReady: () 
     const data: CardDemoSceneData = { card: current.trial, box: DEMO_BOX, sound };
     scene.scene.launch(SceneKey.CardDemo, data);
   };
-  const show = (content: CardContent): void => {
+  const show = (content: CardContent, demoNow = true): void => {
     current = content;
     title.setText(content.text.title);
     // The Wyrm's words are typed at the player's text speed (typeTexts pins the line's left edge,
@@ -63,10 +63,18 @@ export function createCard(scene: Phaser.Scene, first: CardContent, onReady: () 
     words.setOrigin(0.5).setX(centerX).setText(content.text.words);
     typing = typeTexts(scene, [words]);
     rule.setText(content.text.rule);
-    playDemo(true);
+    if (demoNow) playDemo(true);
   };
-  show(first);
-  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => scene.scene.stop(SceneKey.CardDemo));
+  show(first, false);
+  // The first demo starts on the card's first update, a frame or two after the card: the card's own
+  // first frame and the demo's (its create, then its first draw with bloom) made one 18 ms frame
+  // together (phase 7). The dark panel fills the box meanwhile.
+  const firstDemo = (): void => playDemo(true);
+  scene.events.once(Phaser.Scenes.Events.UPDATE, firstDemo);
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+    scene.events.off(Phaser.Scenes.Events.UPDATE, firstDemo);
+    scene.scene.stop(SceneKey.CardDemo);
+  });
 
   const replay = (): void => playDemo(true);
   // A local flag so a double press (key + click in one frame) starts the trial once.
@@ -88,5 +96,5 @@ export function createCard(scene: Phaser.Scene, first: CardContent, onReady: () 
   onAction(scene, 'replay', replay);
   onConfirm(scene, ready);
 
-  return { show };
+  return { show: (content) => show(content) };
 }
