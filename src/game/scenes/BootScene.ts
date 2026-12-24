@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ATLASES, AUDIO_LIST_FILE, AUDIO_LIST_KEY, FONTS, LOGO_ATLAS } from '../assets/manifest';
+import { ATLASES, AUDIO_LIST_FILE, AUDIO_LIST_KEY, FONTS, LOGO_ATLAS, atlasFrameLists, readAtlasFrames } from '../assets/manifest';
 import { fullScreenAvailable, GAME_HEIGHT, GAME_WIDTH } from '../display';
 import { startShaderWarmUp, type ShaderWarmUp } from '../render/shaderWarmUp';
 import { SceneKey } from '../sceneKeys';
@@ -35,13 +35,18 @@ export class BootScene extends Phaser.Scene {
   // Phaser runs create() once everything queued here has loaded (or failed: the game then
   // draws placeholder art and stays silent rather than stopping).
   preload(): void {
-    for (const atlas of Object.values(ATLASES)) this.load.atlas(atlas.key, atlas.image, atlas.frames);
+    // Each atlas as its image plus its frame list, each list once (create() puts them together):
+    // seven glow layers share their base sheet's list, and load.atlas() would fetch a shared list
+    // once per atlas, seven extra requests before the prompt (phase 7).
+    for (const frames of atlasFrameLists()) this.load.json(frames, frames);
+    for (const atlas of Object.values(ATLASES)) this.load.image(atlas.key, atlas.image);
     for (const font of Object.values(FONTS)) this.load.bitmapFont(font.key, font.image, font.data);
     this.load.atlas(LOGO_ATLAS.key, LOGO_ATLAS.image, LOGO_ATLAS.frames);
     this.load.json(AUDIO_LIST_KEY, AUDIO_LIST_FILE);
   }
 
   create(): void {
+    this.addAtlasFrames();
     // Text in a font that failed to load would stop the game, so it gets a rough stand-in.
     const missing = addMissingFonts(this);
     if (import.meta.env.DEV && missing.length > 0) {
@@ -61,6 +66,24 @@ export class BootScene extends Phaser.Scene {
 
   override update(): void {
     this.warmUp?.update();
+  }
+
+  /**
+   * Gives each atlas image its frames from its frame list (preload()). An image whose list failed
+   * to load or is broken is removed: drawn whole it would look like a bug, and every scene already
+   * copes with a missing atlas (as when load.atlas() failed).
+   */
+  private addAtlasFrames(): void {
+    for (const atlas of Object.values(ATLASES)) {
+      if (!this.textures.exists(atlas.key)) continue;
+      const frames = readAtlasFrames(this.cache.json.get(atlas.frames));
+      if (!frames) {
+        this.textures.remove(atlas.key);
+        continue;
+      }
+      const texture = this.textures.get(atlas.key);
+      for (const { name, x, y, w, h } of frames) texture.add(name, 0, x, y, w, h);
+    }
   }
 
   private next(): void {

@@ -39,6 +39,7 @@ import {
   TITLE_VIDEO_FILE,
   TRIAL_FRAMES,
   alertSfx,
+  atlasFrameLists,
   audioFiles,
   bootFiles,
   commonSounds,
@@ -49,6 +50,7 @@ import {
   mazeArtId,
   mazeAssetInfo,
   mazeImages,
+  readAtlasFrames,
   readAudioList,
   shippedFiles,
   titleMusic,
@@ -189,6 +191,40 @@ describe('the first load (BootScene, before "Press any key")', () => {
   it('stays small: at most 45 KB over the wire besides the code', () => {
     const bytes = bootFiles().reduce((sum, file) => sum + wireBytes(file), 0);
     expect(bytes).toBeLessThanOrEqual(45_000);
+  });
+
+  // BootScene loads each atlas as an image and adds the frames itself (phase 7), so a frame list
+  // the glow layers share is fetched once. Its plain x, y, w, h are only right for frames that are
+  // neither trimmed nor rotated: these tests fail if a pack ever ships one.
+  it('fetches each shared frame list once: one list per base sheet, the glow layers use it too', () => {
+    expect(atlasFrameLists()).toEqual([...new Set(Object.values(ATLASES).map((atlas) => atlas.frames))]);
+    expect(atlasFrameLists().length).toBeLessThan(Object.values(ATLASES).length);
+  });
+
+  it("reads every boot atlas's frame list: every frame plain, inside its image", () => {
+    for (const list of atlasFrameLists()) {
+      const json = readPublicJson(list) as { frames: Record<string, { trimmed?: boolean; rotated?: boolean }> };
+      const frames = readAtlasFrames(json);
+      expect(frames, list).not.toBeNull();
+      expect(frames?.map((frame) => frame.name)).toEqual(Object.keys(json.frames));
+      for (const [name, entry] of Object.entries(json.frames)) {
+        expect(entry.trimmed ?? false, `${list} ${name} trimmed`).toBe(false);
+        expect(entry.rotated ?? false, `${list} ${name} rotated`).toBe(false);
+      }
+      for (const atlas of Object.values(ATLASES).filter((sheet) => sheet.frames === list)) {
+        const { width, height } = pngSize(readPublicBytes(atlas.image));
+        const outside = (frames ?? []).filter((f) => f.x < 0 || f.y < 0 || f.w <= 0 || f.h <= 0 || f.x + f.w > width || f.y + f.h > height);
+        expect(outside, atlas.image).toEqual([]);
+      }
+    }
+  });
+
+  it('refuses a broken frame list (BootScene then counts the sheet as missing)', () => {
+    expect(readAtlasFrames(null)).toBeNull();
+    expect(readAtlasFrames({})).toBeNull();
+    expect(readAtlasFrames({ frames: [] })).toBeNull();
+    expect(readAtlasFrames({ frames: { a: { frame: { x: 0, y: 0, w: 8 } } } })).toBeNull();
+    expect(readAtlasFrames({ frames: { a: { frame: { x: 0, y: 0, w: 8, h: 8 } } } })).toEqual([{ name: 'a', x: 0, y: 0, w: 8, h: 8 }]);
   });
 });
 

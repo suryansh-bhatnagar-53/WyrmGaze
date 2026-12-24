@@ -63,6 +63,40 @@ export const ATLASES = {
   particlesGlow: { key: 'particles-glow', image: 'assets/sprites/particles_emissive.png', frames: 'assets/sprites/particles.json' },
 } as const satisfies Record<string, AtlasFile>;
 
+/** The frame lists the atlases use, each once: a glow layer shares its base sheet's (actors.json, …). */
+export function atlasFrameLists(): string[] {
+  return [...new Set(Object.values(ATLASES).map((atlas) => atlas.frames))];
+}
+
+/** One frame of an atlas: its name and where it sits in the sheet, in pixels. */
+export interface AtlasFrame {
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/**
+ * Reads a frame list (`{ frames: { name: { frame: { x, y, w, h } } } }`, the pack's JSON hash), or
+ * returns null if it isn't one. BootScene adds these frames to each atlas image itself (phase 7), so
+ * a shared list is fetched once; the pack's frames are never trimmed or rotated (a test checks).
+ */
+export function readAtlasFrames(json: unknown): AtlasFrame[] | null {
+  if (typeof json !== 'object' || json === null || !('frames' in json)) return null;
+  const { frames } = json;
+  if (typeof frames !== 'object' || frames === null || Array.isArray(frames)) return null;
+  const read: AtlasFrame[] = [];
+  for (const [name, entry] of Object.entries(frames as Record<string, unknown>)) {
+    const frame: unknown = typeof entry === 'object' && entry !== null && 'frame' in entry ? entry.frame : null;
+    if (typeof frame !== 'object' || frame === null) return null;
+    const { x, y, w, h } = frame as Record<string, unknown>;
+    if (typeof x !== 'number' || typeof y !== 'number' || typeof w !== 'number' || typeof h !== 'number') return null;
+    read.push({ name, x, y, w, h });
+  }
+  return read;
+}
+
 /**
  * sprites/trial's frames: one rune stone per rune, in order (three different glyphs), the seal over
  * the exit, and its breaking, played once at UNSEAL_FPS when the last rune is taken.
