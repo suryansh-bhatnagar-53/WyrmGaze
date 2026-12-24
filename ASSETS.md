@@ -1,4 +1,6 @@
-# WyrmGaze asset pack v1.9.1 (Milestones 3B, 4, 5 and the ladder transition)
+# WyrmGaze asset pack v1.9.2 (Milestones 3B, 4, 5 and the ladder transition)
+
+**Changes in v1.9.2:** only `intro/intro.mp4`. Characters no longer switch looks mid-scene: in the royal decree crowd (about 1:25–1:42) and with three guild members (about 2:06–2:24), a character sometimes showed someone from an earlier scene for a frame or two. Spears and staffs held side-on are now drawn behind the head instead of across the face. Same length, frames, cues, poster and soundtrack as v1.9.1.
 
 **Changes in v1.9.1:** only `intro/intro.mp4`. Its closing title card now uses the approved title-screen wordmark (New Rocker, gold to crimson) with a Cinzel "CHAPTER 1: HUMBLE BEGINNINGS", instead of the old blocky lettering. Same length, frames and cues as v1.9.
 
@@ -252,7 +254,7 @@ The approved top-down intro (3:05, 9 maps), exactly as approved on 19 Dec, with 
 3. **No baked "hold Space to skip" hint:** the game shows its own.
 
 Details:
-- `intro.mp4`: 960×540, 30 fps (5,548 frames, 184.93 s), H.264, index at the start so it streams. It is 8.7 MB, about 0.37 Mbit/s. It ends on the title-screen wordmark. It's drawn at 480×270 and doubled, so show it at scale 0.5 with pixel-sharp filtering, like the title loop.
+- `intro.mp4`: 960×540, 30 fps (5,548 frames, 184.93 s), H.264, index at the start so it streams. It is 8.6 MB, about 0.37 Mbit/s. It ends on the title-screen wordmark. It's drawn at 480×270 and doubled, so show it at scale 0.5 with pixel-sharp filtering, like the title loop.
 - The dialogue boxes, portraits and text are part of the picture, so text speed doesn't apply to the intro.
 - `intro_poster.png` (960×540): the city 1.5 s in, to show behind "Loading…". The video itself starts from black and fades in over 1 s, so fade the poster out before starting it.
 - The source scripts (Python, by Claude chat) are kept outside the repo, in `WyrmGaze_intro_source.zip`.
