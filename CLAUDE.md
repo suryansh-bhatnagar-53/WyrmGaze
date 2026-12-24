@@ -144,6 +144,9 @@ It succeeds if a player finishes a run and immediately wants another.
   Outlines, circles and ellipses use their own program (`SHAPE`); filled rectangles `FLAT`.
 - A loader's texture uploads and decode callbacks run outside the frame step, so they show as long
   gaps between frames with almost no game work in them (the intro, the ladder).
+- `load.atlas(key, image, json)` fetches the JSON once per key, even when two atlases share it. An
+  image texture takes frames with the public `texture.add(name, 0, x, y, w, h)` (BootScene does this
+  for the boot atlases); Phaser's own atlas parser (`Textures.Parsers.JSONHash`) is private.
 
 ## 3. Commands
 
@@ -243,7 +246,10 @@ scripts/publicFiles.js        Node helpers for vite.config.ts and the tests: rea
                               readDemoDefs(), inflateBytes() (for the tests' PNG reader), gzippedSize() (the
                               first-load guard counts text files gzipped), listProjectFiles() (the glyph test's
                               source files), shipOnly() (the Vite
-                              plugin that copies only the listed files to dist/); .d.ts for TypeScript
+                              plugin that copies only the listed files to dist/), firstLoadBudget() (the Vite
+                              plugin that adds up the first load after each build, the page and code gzipped
+                              plus the boot files, prints it, and fails the build over 600 KB: phase 7);
+                              .d.ts for TypeScript
 scripts/simRecording.js       reads and writes tests/core/noTrialRecording.json (how to re-record: its comment)
 src/
   main.ts                     Phaser game config + the scene list (list order = draw order)
@@ -329,7 +335,9 @@ src/
                               run will play it: its active hunters and the layout they give)
     assets/manifest.ts        every asset path and key in one place: ATLASES, TRIAL_FRAMES and UNSEAL_FPS (Sealed
                               Gate's sprites), FONTS and FONT_LICENCE_FILE, LOGO_ATLAS, bootFiles() (the first
-                              load: atlases, fonts, the logo, the sound list), the title's files (TITLE_SPEC,
+                              load: atlases, fonts, the logo, the sound list), atlasFrameLists() (each shared
+                              frame list once) and readAtlasFrames() (BootScene adds an atlas's frames itself:
+                              phase 7), the title's files (TITLE_SPEC,
                               TITLE_IMAGES, TITLE_EYES, TITLE_VIDEO_FILE), logoSting(), titleMusic() (the
                               `title` track in audio.json), the intro's files (INTRO_POSTER, INTRO_CUES,
                               INTRO_VIDEO_FILE, introMusic(): the `intro` track), maze and demo layers, mazeArtId() (a
@@ -406,8 +414,8 @@ src/
     input/actions.ts          looks the bindings up at every key press (currentBindings(), from the save);
                               isActionKey(), onAction(), onActionHold(), createHeldCheck(), keyNameFor()
     input/movementInput.ts    key events -> one MoveInput per tick (presses + held keys, newest first)
-    input/debugKeys.ts        dev-only keys, the dev readout, the frame-time readout and the end-screen line
-                              with C to copy (section 8)
+    input/debugKeys.ts        dev-only keys, the dev readout, the frame-time readout (worst frame, long frames,
+                              drops) and the end-screen line with C to copy (section 8)
     render/light.ts           the lighting formula as plain functions (falloff, ray, dither, quantise, sprite
                               tint, the lava light grid (addLavaTileLight() whole or a few rows at a time,
                               lavaLightCellRows()), Lights Out's darkness; since phase 6 the soft shadows:
@@ -485,7 +493,8 @@ src/
                               when the screen resumes); onConfirm(), onBack(): the confirm / back actions with
                               their sounds
     ui/card.ts                createCard(): the challenge / Lava Rush card (title, the Wyrm's words, rule line, the
-                              demo's box, Replay, Ready); launches CardDemoScene, stops it when the card closes
+                              demo's box, Replay, Ready); launches CardDemoScene (the first time on the card's
+                              first update, not in its create: phase 7), stops it when the card closes
     ui/reportTable.ts         drawReportTable(): runReport.ts's rows, centred, each cell at its column's x, header
                               dimmed
     storage/saveStorage.ts    where the save is kept (architecture rule 8): browserSaveStorage() (localStorage, key
@@ -704,6 +713,11 @@ Every key here stays as a tuning tool. The Judgement keys go to a card as if the
 Also dev-only, in the maze, top right: **`[DEV] worst N.N ms`**, the longest frame of the last 2 s,
 measured on the CPU from Phaser's `PRE_STEP` to `POST_RENDER` (`showFrameTime()`). The GPU's work
 isn't in it. The 3B budget is 8 ms in the worst case (the Obsidian Forge, 6 imps, lava everywhere).
+Under it (phase 7), counted from the moment the maze shows: **`long N`**, frames whose work took
+over 16.7 ms (a missed frame at 60 fps on its own), and **`drops N`**, times two frames started more
+than 25 ms apart (1.5 frames at 60 fps: a frame wasn't shown, whatever the cause: our work, the GPU,
+the browser, garbage collection). The 60 fps goal is `long 0`; a drop with `long 0` is the browser's
+or the GPU's, not our code's. Hiding the tab doesn't count as a drop.
 
 Also dev-only, in the maze: a green readout on the bottom wall row (run seed, maze n/6, shortest,
 par, then the playtest line `lava at mm:ss · closest N tiles`: the time into the maze when the vents
@@ -2154,6 +2168,86 @@ Rules settled after the original brief, with the date they were decided:
       together. The rules' clock and the pause key start at the reveal. Measured (seed 4, mazes 1–5,
       dev build): the black setup frames 4.1–8.9 ms, the first visible frames 3.8–8.0 ms (the
       steady maze frame: median 1.4–2.3 ms, worst 3.1–7.5).
+    - **How everything below was measured:** the same separate Chrome window (visible, its
+      occlusion and background throttling off, on AC power, 144 Hz: median frame gap 6.9 ms, so not
+      throttled), started muted, driven over its debugging port; per frame the CPU work
+      (`PRE_STEP` to `POST_RENDER`, as the readout), the gap since the last frame, each scene's
+      create, update and render, the page's visibility. Long gaps were looked into with Performance
+      traces (CDP Tracing, the format the DevTools Performance panel records and opens). The app's
+      own browser pane was hidden (2 frames a second) and wasn't used for any number.
+    - **The bundle, looked at before deciding anything** (Suryansh): 1,722.6 kB minified, 471 kB
+      gzipped. By the source map: **Phaser 1,548 kB (90%; 408 kB gzipped)**, our `src/game` 138 kB,
+      `src/core` 25 kB, the JSON data and Vite's helpers 11 kB. Our biggest files are 8–10 kB
+      (OptionsScene, MazeScene, the manifest). Of Phaser, about **380 kB minified is code we never
+      use**: physics (Matter and its library, Arcade: 164 kB), tilemaps (74 kB), the 3D objects,
+      Phaser's own particles, SpriteGPULayer and Rope; without it Phaser would be about 304 kB
+      gzipped instead of 408 (an upper bound: each part gzipped alone). Phaser's ESM build is one
+      prebuilt file, so the bundler can't drop it; only a custom Phaser build could (a stack change:
+      for Suryansh to decide). **Decision: no change.** The first load is inside its budget (below),
+      and `chunkSizeWarningLimit` stays 1,750 (the bundle is under it).
+    - **First load** (production build on `npm run preview` with base `/WyrmGaze/`, Chrome's Fast 4G
+      profile: 165 ms latency, about 1 MB/s down; cache off; timed from navigation to the first
+      frame with "Press any key" drawn, found by reading the canvas each frame, which adds about
+      0.15 s, so the times are slightly pessimistic): before this phase's changes 2.79–3.14 s (2 of 5
+      over 3 s), 47 requests, 525 KB. The prompt now came 40–90 ms after the last file (the staged
+      warm-up; it was 0.16–0.42 s), so what was left was network: 45 small boot requests, 6 at a
+      time on the local server (HTTP/1.1; GitHub Pages serves HTTP/2, so there it should be
+      quicker), 7 of them duplicates (each glow atlas fetched its base sheet's frame list again).
+      Each boot atlas is now its image plus one fetch of its frame list (`readAtlasFrames()`, the
+      frames added with Phaser's public `texture.add()`, not its private atlas parser; a test reads
+      every real list and checks no frame is trimmed or rotated, which the plain x, y, w, h would get
+      wrong). **After: "Press any key" at 2.56, 2.75, 2.82, 2.82 and 2.96 s (median 2.82), 40
+      requests, 521 KB over the wire**; on the final build of the checkpoint 2.58, 2.62 and
+      2.69 s. The JS (469 KB) is 0.2–1.1 s of it. The build check
+      (`firstLoadBudget()`) counts 507.7 KB (bodies only; the browser's figure has headers); with the
+      limit lowered to 500 KB for one try, the build failed as it should.
+    - **60 fps across a run** (dev build, seed 4: the title 3 s, New Game, the intro skipped, mazes
+      1–4 with key 1, the Forge with 6 imps and the open layout; then either key 4 and lava until
+      the hero burns, or key 1, the Judgement, the challenge card, maze 6 and Chapter Complete; each
+      way twice untraced, plus one traced run whose last part didn't count: from the Forge on its
+      window got only one frame a second, though the page still said visible). **No frame's work
+      over 16.7 ms anywhere but one:** the challenge card's first frame, 18.3 ms (the card's create
+      2.7, the demo's create 4.8 and its first draw with bloom 6.3, all in one frame). The card now
+      launches its demo on its first update (`ui/card.ts`; the dark panel fills the box for that
+      frame): 2.6 ms, then 9.3 ms; in the repeat run the card's worst frame was 7.5 ms. In the
+      Forge with lava: work median 2.0–2.4 ms, no gap over 15.8 ms; frames over 8 ms: 3 and 10 in
+      the two runs, 6 in a third split by view (worst 9.6, 13.4 and 14.9 ms), where fix 2's runs had
+      0–1. In those frames everything was slower at once (the render 4.4 ms against its usual 1.5,
+      the lava light 4.6–4.9 ms on a 1 ms budget), so the machine was probably busier; not proven.
+      Still under 16.7 ms. Gaps over 25 ms (a missed frame at 60 Hz) were a handful a run, mostly at
+      changes of screen, each with under 2 ms of our work in it:
+      - **The title and the intro's "Loading…"** (29–52 ms): Phaser's loader decoding the intro's
+        poster (two image decodes, 11–13 ms each, and the upload in its load callback, 32 ms in all)
+        and the GPU process starting the video decoder (14 ms); on the title, one or two with every
+        thread idle (perhaps its video starting; not proven). Both screens are still pictures then.
+      - **Maze 1's first frames after the intro** (27–29 ms untraced, up to 70 ms traced): the GPU
+        process waited in `Present` (17–30 ms), so the GPU itself was still busy; our work was 2–4 ms.
+        Only after the intro (mazes 2–6 open within 25 ms), so most likely the video's teardown on
+        the GPU; not proven.
+      - **The next maze's art arriving during a maze**: two loader callbacks of 7–8 ms (a PNG decode
+        of 2.6–3.0 ms and an upload per layer), between frames: one missed 144 Hz frame (about
+        20 ms), not a missed 60 Hz one.
+      - **A few on each ladder** (17–28 ms untraced, up to 45 ms traced), and one each in the
+        Judgement (45 ms) and on the card (26 ms) in one run: every CPU thread idle (main 3–4 ms
+        busy, the GPU process 3–9 ms) while Chrome's compositor waited to commit the frame and logged
+        dropped frames. The trace can't see inside the GPU (shared on this laptop with the rest of
+        the desktop), so the cause isn't known; nothing of ours runs then.
+      - A garbage collection never made a frame late (they run between frames: Checkpoint E's
+        root cause above).
+    - **The brightness filter's cost** (Suryansh, since phase 5): in the Forge with 6 imps, the
+      canvas's CSS filter switched between `none` (100%), `brightness(0.70)` and `brightness(1.30)`
+      every 1.5 s (exactly what `display.ts` sets), three rounds with no lava and the rest with lava
+      until the burn, the first 100 ms after each switch left out. **Frame to frame, no difference:**
+      median 6.9 ms and 99th percentile 7.5 ms at 144 Hz in all three, with and without lava; no
+      missed frame at 70% or 130% (one gap of 25.7 ms at 100%). Our CPU work doesn't change (a
+      traced run: 1.4 ms median in every round at every setting). Where the filter does cost:
+      Chrome's GPU process, which draws the canvas through the filter instead of passing it on as
+      it is, worked **about 0.25 ms more a frame** (3.17 ms at 70% and 130%, 2.92 at 100%; with the
+      lava, under tracing, 4.4–4.5 against 2.1). That is why 100% is `none`. The filter's own GPU
+      time can't be seen from a trace; it never cost a frame here.
+    - **The frame-time readout counts long frames and drops** (`long N · drops N` under `worst`,
+      section 8), from the moment the maze shows, on two lines (one long line ran into the dev keys'
+      hint on the top wall row).
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
@@ -2407,13 +2501,16 @@ intro"):
 
 **Loading and what ships:**
 - Boot loads the atlases, the four fonts, the logo's flicker atlas and `audio.json` before "Press
-  any key" (`bootFiles()`; first load budget: **at most 600 KB compressed** before that screen.
-  Measured after pack v1.7 on the production build (`npm run preview`, gzip like GitHub Pages): 27
-  requests, 450 KB of compressed bodies, 458 KB with headers, the JS bundle 435 KB of it. The fonts
-  (phase 2) add 8 requests and about 14 KB, the logo (phase 3) 2 requests and about 10 KB.
-  `assets.test.ts` keeps the files besides the code under **45 KB over the wire** (D16; PNGs as
-  they are, JSON and XML gzipped), about 36 KB now). A frames JSON shared by an atlas and its glow
-  is requested twice (Phaser loads one per atlas key; about 0.7 KB compressed in all). `AssetScene`
+  any key" (`bootFiles()`; first load budget: **at most 600 KB compressed** before that screen, and
+  **under 3 s on Fast 4G**). Measured at Checkpoint F on the production build (`npm run preview`,
+  gzip like GitHub Pages; Chrome's Fast 4G, cache off; section 9's Checkpoint F entry): 40
+  requests, 521 KB over the wire, "Press any key" at 2.6–3.0 s. Every build prints the total
+  (`firstLoadBudget()` in `scripts/publicFiles.js`: the page and code gzipped, plus the boot files;
+  507.7 KB) and **fails over 600 KB**. `assets.test.ts` keeps the files besides the code under
+  **45 KB over the wire** (D16; PNGs as they are, JSON and XML gzipped), about 39 KB now). Each
+  boot atlas is loaded as its image plus its frame list, and BootScene adds the frames itself
+  (`texture.add()`), so a list an atlas shares with its glow layer is fetched once (since phase 7;
+  `load.atlas()` fetched it once per atlas: 7 extra requests). `AssetScene`
   then loads, first, the logo's sting, the title screen's files (title.json, poster, wordmark, eyes)
   and the common sounds; then the title theme, the ladder (art, `ladder.json`, its sounds; about 90
   KB of images) and the demos; and each maze's four layers, music, ambience, alert and footsteps:
@@ -2448,7 +2545,8 @@ intro"):
   no `.fnt` ships and that each XML names its own PNG at its real size.
 
 **Performance budget:** the worst frame at most **8 ms** of CPU work (the dev readout, section 8)
-in the worst case: the Obsidian Forge, 6 imps, lava everywhere.
+in the worst case: the Obsidian Forge, 6 imps, lava everywhere. **60 fps** (phase 7): no frame's
+work over 16.7 ms anywhere in a run (the readout's `long 0`). Measured at Checkpoint F (section 9).
 
 ## 11. Non-goals (MVP)
 
@@ -2476,7 +2574,7 @@ other 9 challenges and the other 5 enemy abilities.
 | 2 | **Run loop:** 6-maze run with seeded order, verdicts + modifier + clamp + mood, Verdict / Game over / Chapter 1 complete screens, Pause and Options overlays | Done (2026-12-21), tag `v0.2-run-loop` (all six slots played Mossy Entrance until 3A) |
 | 3 | **Content.** **3A:** all 8 mazes (29 × 15, tier bands) and 8 enemy types from data, water and the Cave Eel, the full validator as tests, the Verdict screen's "Next" line. **3B:** real atlases and audio, music per cave with fades, ambience and effects; the lit mazes (shader, torch, lava light, bloom) | Done (2026-12-22): 3A `ba6414e`, 3B `355d7b9`, then the maze-art fix `c822915` and the amphibious eel `c41876b`; tag `v0.3-content` |
 | 4 | **The Wyrm's judgement:** Judgement screen, challenge cards with looping demos, The Gaze, Lights Out, Sealed Gate, Lava Rush with card, beam and countdown | Done (2026-12-23), tag `v0.4-judgement`. Checkpoints `5984fd0` (steps 1–3), `99c495d` (steps 4–8), steps 9–13 `e375d98`, then asset pack v1.6 (real art and sounds) `b97d8f1`, then The Gaze's reverence and Lava Rush's study time (from the playtest) `c4dc431`, then asset pack v1.7 and Lava Rush on every route `b41763c`, then the Forge's openings for extra hunters `7c53687`, then the polish after the hand test (the rising hold, README facts) |
-| 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | In progress (plan approved 2026-12-23; checkpoints A–F). Checkpoint A: saves, settings and the audio mix `9ae69ea`, then the fonts (asset pack v1.8) `ab47c2d`. Checkpoint B: the logo, the disclaimer, the title and its menu `17be227`. Checkpoint C: Options (every setting, key rebinding, the comfort settings, text speed) `f81d2c9`. Checkpoint D: the intro (asset pack v1.9.1) `f23a777`, then M in the intro `d398bf3`. Checkpoint E: lighting and particles |
+| 5 | **Polish:** boot sequence, title menu, Continue/New Game with chapter saves, all Options working, intro video with hold-Space skip, lighting and particles, comfort settings, tuning (run 10–14 min; most players finish in 1–2 attempts), 60 fps on an ordinary laptop, first load under 3 s | In progress (plan approved 2026-12-23; checkpoints A–F). Checkpoint A: saves, settings and the audio mix `9ae69ea`, then the fonts (asset pack v1.8) `ab47c2d`. Checkpoint B: the logo, the disclaimer, the title and its menu `17be227`. Checkpoint C: Options (every setting, key rebinding, the comfort settings, text speed) `f81d2c9`. Checkpoint D: the intro (asset pack v1.9.1) `f23a777`, then M in the intro `d398bf3`. Checkpoint E: lighting and particles `21a0a45`. Checkpoint F: performance: the maze setup during the climb `13a5117`, the Forge's lava light `dbf1a8a`, the staged shader warm-up `4c60fd1`, the maze behind a black cover `20fbcbf`, then phase 7 (first load, the bundle, 60 fps, the brightness filter) |
 
 **Notes for Milestone 5:**
 - **Reduce flashes** (Options → Accessibility): the coin's ~7 shimmers a second should be dimmed or
@@ -2498,11 +2596,14 @@ other 9 challenges and the other 5 enemy abilities.
   filtering). The filter is CSS on the canvas, applied by the browser after Phaser has drawn, so the
   dev readout (CPU time from `PRE_STEP` to `POST_RENDER`) probably can't see it: measure with the
   browser's performance panel or frame-to-frame times over several seconds, in the worst case (the
-  Forge, 6 imps, lava everywhere), in a visible tab.
+  Forge, 6 imps, lava everywhere), in a visible tab. **Measured at Checkpoint F** (section 9): no
+  change frame to frame; Chrome's GPU process about 0.25 ms more a frame.
 - **Phase 7, the bundle** (Suryansh, after Checkpoint D): **never raise Vite's
   `chunkSizeWarningLimit` again** (it went from 1,700 to 1,750 kB for the intro). If the warning comes
   back, or before deciding anything about the bundle's size, first look at what is actually in it:
   which modules, and how big each is. A tool for that would be a new dev dependency, so ask first.
+  **Looked at at Checkpoint F** (section 9; read from the build's source map with a scratch script,
+  no new dependency): Phaser is 90% of it, about 380 kB of that unused; no change, the limit stays.
 
 After the first push, Suryansh must set **Settings → Pages → Source: GitHub Actions** once, or the
 deploy job fails.

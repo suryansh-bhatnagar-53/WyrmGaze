@@ -59,39 +59,60 @@ export function createDebugReadout(scene: Phaser.Scene, x: number, y: number): (
 
 /** How often the frame-time readout starts a new window. */
 const FRAME_WINDOW_MS = 2000;
+/** A frame whose work takes longer than one frame at 60 fps misses it on its own (phase 7). */
+const LONG_FRAME_MS = 1000 / 60;
+/** Frames starting further apart than 1.5 frames at 60 fps: at least one frame wasn't shown. */
+const DROPPED_GAP_MS = 1.5 * (1000 / 60);
 
 /**
- * Dev builds only: the longest a frame's work took in the last 2 s, in ms, right-aligned at
- * (x, y). "Work" is the game step plus drawing on the CPU (Phaser's PRE_STEP to POST_RENDER);
- * the GPU runs the shaders afterwards and isn't counted (a GPU that can't keep up shows as
- * dropped frames instead). The 3B budget: at most 8 ms.
+ * Dev builds only, right-aligned at (x, y): the longest a frame's work took in the last 2 s, in ms;
+ * then, since the maze started, how many frames' work went over 16.7 ms ("long") and how many
+ * times two frames started more than 25 ms apart ("drops": a frame missed at 60 fps, whatever the
+ * cause: our work, the GPU, the browser, garbage collection). "Work" is the game step plus drawing
+ * on the CPU (Phaser's PRE_STEP to POST_RENDER); the GPU runs the shaders afterwards and isn't in
+ * it. The budget: at most 8 ms of work (3B), no long frames or drops (phase 7: 60 fps).
  */
 export function showFrameTime(scene: Phaser.Scene, x: number, y: number): void {
   if (!import.meta.env.DEV) return;
 
-  const label = addText(scene, x, y, '', 'ui', DEV_COLOR).setOrigin(1, 0);
+  // Two lines, right-aligned: on one, it ran into the dev keys' hint on the same wall row.
+  const label = addText(scene, x, y, '', 'ui', DEV_COLOR).setOrigin(1, 0).setRightAlign();
   // Null until the first PRE_STEP: this runs in the middle of a step (scene create), so that
   // step's POST_RENDER comes with no start time and must be skipped.
   let stepStart: number | null = null;
+  // The last step's start, for the gap; null again while the tab is hidden (the game stops then).
+  let lastStart: number | null = null;
   let worst = 0;
+  let longFrames = 0;
+  let drops = 0;
   let windowStart = performance.now();
   const onPreStep = (): void => {
-    stepStart = performance.now();
+    const now = performance.now();
+    if (lastStart !== null && now - lastStart > DROPPED_GAP_MS) drops += 1;
+    lastStart = now;
+    stepStart = now;
   };
   const onPostRender = (): void => {
     if (stepStart === null) return;
     const now = performance.now();
-    worst = Math.max(worst, now - stepStart);
+    const work = now - stepStart;
+    worst = Math.max(worst, work);
+    if (work > LONG_FRAME_MS) longFrames += 1;
     if (now - windowStart < FRAME_WINDOW_MS) return;
-    label.setText(`[DEV] worst ${worst.toFixed(1)} ms`);
+    label.setText(`[DEV] worst ${worst.toFixed(1)} ms\nlong ${longFrames} · drops ${drops}`);
     worst = 0;
     windowStart = now;
   };
+  const onHidden = (): void => {
+    lastStart = null;
+  };
   scene.game.events.on(Phaser.Core.Events.PRE_STEP, onPreStep);
   scene.game.events.on(Phaser.Core.Events.POST_RENDER, onPostRender);
+  scene.game.events.on(Phaser.Core.Events.HIDDEN, onHidden);
   scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
     scene.game.events.off(Phaser.Core.Events.PRE_STEP, onPreStep);
     scene.game.events.off(Phaser.Core.Events.POST_RENDER, onPostRender);
+    scene.game.events.off(Phaser.Core.Events.HIDDEN, onHidden);
   });
 }
 

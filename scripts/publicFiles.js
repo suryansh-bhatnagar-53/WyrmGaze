@@ -77,6 +77,41 @@ function readJsonFolder(dir) {
 }
 
 /**
+ * A Vite plugin for `vite build` only: the first load's size, checked on every build (Milestone 5,
+ * phase 7). Everything before "Press any key": what the build writes for the page (index.html and
+ * the code, gzipped, as GitHub Pages serves them) plus BootScene's files (`bootFiles`, paths inside
+ * public/: PNGs as they are, text gzipped). Prints the total, and stops the build above
+ * `limitBytes`. Each file counts once (a browser with its cache on fetches the atlases' shared
+ * frame lists once; with the cache off, DevTools shows a few twice).
+ */
+export function firstLoadBudget(bootFiles, limitBytes) {
+  let publicDir = PUBLIC_DIR;
+  return {
+    name: 'wyrmgaze-first-load-budget',
+    apply: 'build',
+    configResolved(config) {
+      publicDir = config.publicDir;
+    },
+    writeBundle(_options, bundle) {
+      let page = 0;
+      for (const item of Object.values(bundle)) {
+        if (!/\.(js|css|html)$/.test(item.fileName)) continue;
+        page += gzipSync(item.type === 'chunk' ? item.code : item.source).length;
+      }
+      let boot = 0;
+      for (const file of bootFiles) {
+        const bytes = readFileSync(join(publicDir, file));
+        boot += file.endsWith('.png') ? bytes.length : gzipSync(bytes).length;
+      }
+      const kb = (bytes) => (bytes / 1000).toFixed(1);
+      const total = page + boot;
+      console.log(`first load: ${kb(total)} KB of ${kb(limitBytes)} KB (the page and code ${kb(page)} KB, boot files ${kb(boot)} KB)`);
+      if (total > limitBytes) throw new Error(`The first load is ${kb(total)} KB, over its ${kb(limitBytes)} KB budget.`);
+    },
+  };
+}
+
+/**
  * A Vite plugin for `vite build` only: copies exactly `files` (paths inside public/) into the
  * output folder. Used with build.copyPublicDir = false, so nothing else from public/ ships
  * (no preview PNGs, no unused art such as the still logo, no .gitkeep). A missing file stops the build.

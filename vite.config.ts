@@ -1,11 +1,17 @@
 // Imports here spell out file extensions and JSON attributes: Vite's future "native" config
 // loader runs this file as plain Node code, which needs both (and warns without them).
 import { defineConfig } from 'vitest/config';
-import { readDemoDefs, readMazeDefs, readPublicJson, shipOnly } from './scripts/publicFiles.js';
+import { firstLoadBudget, readDemoDefs, readMazeDefs, readPublicJson, shipOnly } from './scripts/publicFiles.js';
 import type { MazeDef } from './src/core/maze';
 import enemies from './src/data/enemies.json' with { type: 'json' };
 import environments from './src/data/environments.json' with { type: 'json' };
-import { AUDIO_LIST_FILE, mazeAssetInfo, readAudioList, shippedFiles } from './src/game/assets/manifest.ts';
+import { AUDIO_LIST_FILE, bootFiles, mazeAssetInfo, readAudioList, shippedFiles } from './src/game/assets/manifest.ts';
+
+/**
+ * Everything before "Press any key" (Milestone 3B's budget, checked on every build since phase 7:
+ * firstLoadBudget() in scripts/publicFiles.js), in bytes over the wire.
+ */
+const FIRST_LOAD_BUDGET_BYTES = 600_000;
 
 /**
  * The files from public/ that ship: exactly what the game loads (src/game/assets/manifest.ts).
@@ -35,7 +41,7 @@ export default defineConfig({
     copyPublicDir: false,
   },
 
-  plugins: [shipOnly(filesToShip())],
+  plugins: [shipOnly(filesToShip()), firstLoadBudget(bootFiles(), FIRST_LOAD_BUDGET_BYTES)],
 
   test: {
     include: ['tests/**/*.test.ts'],

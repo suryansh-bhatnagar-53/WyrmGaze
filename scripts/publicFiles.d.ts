@@ -28,5 +28,11 @@ export function readMazeDefs(): unknown[];
 /** Every demo maze file in src/data/demos/, parsed, sorted by file name. Check its shape before trusting it. */
 export function readDemoDefs(): unknown[];
 
+/**
+ * For `vite build` only: prints the first load (index.html and the code gzipped, plus these boot
+ * files from public/) and stops the build above `limitBytes`.
+ */
+export function firstLoadBudget(bootFiles: readonly string[], limitBytes: number): Plugin;
+
 /** For `vite build` only: copies exactly these files (paths inside public/) into the output folder. */
 export function shipOnly(files: readonly string[]): Plugin;

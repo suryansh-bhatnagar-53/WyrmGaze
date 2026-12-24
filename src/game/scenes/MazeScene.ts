@@ -368,9 +368,8 @@ export class MazeScene extends Phaser.Scene {
         this.assets.ambience.play(ambienceKey(environment.audioKey));
         this.footsteps = this.assets.footstepSurfaces(environment.audioKey);
         enableMuteKey(this);
-        // The dev readout sits on the maze's bottom wall row, the frame time on the top one.
+        // The dev readout sits on the maze's bottom wall row (the frame time on the top one: reveal()).
         this.setUpDebugKeys(layout.top + (maze.grid.height - 1) * TILE_SIZE + 4);
-        showFrameTime(this, GAME_WIDTH - 4, layout.top + 4);
         this.listenToTheGame();
       },
       () => {
@@ -388,6 +387,8 @@ export class MazeScene extends Phaser.Scene {
     // Only now, so the pause menu never opens over the cover.
     onAction(this, 'pause', () => this.openPause());
     if (this.maze.layout === 'open') this.showOpenLayoutCue();
+    // Dev only: its counts start with the maze shown, not with the frames behind the cover.
+    showFrameTime(this, GAME_WIDTH - 4, layoutFor(this.maze.grid).top + 1);
   }
 
   /**
