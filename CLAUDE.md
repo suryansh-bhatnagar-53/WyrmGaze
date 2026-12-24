@@ -192,9 +192,10 @@ anything from `game/`, and may not use `Math.random`, `Date.now`, `window`, `doc
 ```
 .github/workflows/deploy.yml  CI: npm ci -> typecheck -> lint -> test -> build -> deploy to Pages
 docs/screenshots/             images for the README
-ASSETS.md                     the asset pack's own notes (pack v1.9.1): what each file is, the lighting formula,
-                              the ladder transition, the title screen, the final trials' art and sounds, the
-                              fonts, the UI kit, the particles (with a per-cave table), the logo sting and the intro
+ASSETS.md                     the asset pack's own notes (its first line names the current pack version): what each
+                              file is, the lighting formula, the ladder transition, the title screen, the final
+                              trials' art and sounds, the fonts, the UI kit, the particles (with a per-cave table),
+                              the logo sting and the intro
 public/assets/                the asset pack: GENERATED OUTPUT, never hand-edited (section 10)
   sprites/ hud/ tiles/        atlases (png + Phaser JSON hash): actors (+ emissive), Wyrm's eyes (with The Gaze's
                               frames; + emissive, drawn since phase 6), hearts, lava; since v1.6 sprites/trial
@@ -223,7 +224,7 @@ public/assets/                the asset pack: GENERATED OUTPUT, never hand-edite
   title/                      the title screen (pack v1.5: background loop video, poster, wordmark, eyes, title.json):
                               loaded after "Press any key" and shipped, never in the first load (tests check); the
                               video streams
-  intro/                      the intro (pack v1.9.1): intro.mp4 (3:05, 960×540, muted, index at the start: it
+  intro/                      the intro (since pack v1.9): intro.mp4 (3:05, 960×540, muted, index at the start: it
                               streams), intro_poster.png (960×540), intro_cues.json (its 8 shakes and flashes);
                               loaded when New Game is chosen and shipped, never in the first load (tests check)
 scripts/publicFiles.js        Node helpers for vite.config.ts and the tests: read public/ files, readMazeDefs(),
@@ -2049,7 +2050,8 @@ Rules settled after the original brief, with the date they were decided:
 ## 10. Art and audio
 
 Milestones 0–3A used placeholder boxes. Since **Milestone 3B** the game uses Suryansh's asset pack
-(v1.9.1 since 2026-12-23; `ASSETS.md` describes every file), made by the Python pipeline in `tools/`.
+(the current version is on the first line of `ASSETS.md`, which describes every file), made by the
+Python pipeline in `tools/`.
 v1.3's title theme and v1.5's title screen (`public/assets/title/`, with three OFL fonts in
 `tools/art/fonts/`) are loaded and shipped since Milestone 5, phase 3, with the logo. v1.3's
 Wyrm's and coin-toss sounds load with the common sounds since Milestone 4, and v1.6 brought the
@@ -2057,8 +2059,9 @@ judgement's and the final trials' own art and sounds (below), and v1.7 The Gaze'
 (`sprites/hatchling`, `hatchlings_bow`), so nothing in Milestone 4 is a stand-in any more. v1.8
 brought Milestone 5's bitmap fonts (used since phase 2, below), the UI kit, the particles and two
 sounds (`logo_sting`, used by the logo since phase 3, and `ui_slider_tick`); the kit and the slider
-tick are used by Options since phase 4, and the particles since phase 6 (below). v1.9.1 brought the intro
-(its video, poster, cues and soundtrack; used since phase 5, below).
+tick are used by Options since phase 4, and the particles since phase 6 (below). v1.9 brought the intro
+(its video, poster, cues and soundtrack; used since phase 5, below); v1.9.1 and v1.9.2 changed only
+the video.
 
 **Fonts (pack v1.8, Milestone 5 phase 2; `ui/text.ts`, ASSETS.md "Fonts").** Every text is a Phaser
 BitmapText, drawn at its font's own size so a font pixel is a game pixel:
@@ -2224,7 +2227,7 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
   straight to the maze (dev builds say so in the console); MazeScene's "Loading…" still covers
   that case and the intro, but no longer shows in normal play.
 
-**The intro** (pack v1.9.1, Milestone 5 phase 5; `IntroScene`, `introTimeline.ts`; ASSETS.md, "The
+**The intro** (since pack v1.9, Milestone 5 phase 5; `IntroScene`, `introTimeline.ts`; ASSETS.md, "The
 intro"):
 - **Files:** `intro/intro.mp4` (3:05, 960×540, muted, its index before the pictures so it streams;
   8.7 MB), `intro_poster.png` (960×540), `intro_cues.json` (5 shakes, 3 flashes) and the soundtrack,
