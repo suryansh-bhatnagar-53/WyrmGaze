@@ -2230,7 +2230,8 @@ is 240 × 135 cells drawn at 2×; every number comes from `ladder.json`:
 **The intro** (since pack v1.9, Milestone 5 phase 5; `IntroScene`, `introTimeline.ts`; ASSETS.md, "The
 intro"):
 - **Files:** `intro/intro.mp4` (3:05, 960×540, muted, its index before the pictures so it streams;
-  8.7 MB), `intro_poster.png` (960×540), `intro_cues.json` (5 shakes, 3 flashes) and the soundtrack,
+  about 9 MB (exact size in ASSETS.md)), `intro_poster.png` (960×540), `intro_cues.json` (5 shakes,
+  3 flashes) and the soundtrack,
   `audio.json`'s top-level `intro` (`music/intro`, 184.9 s, not in `loops`; 2.8 MB as .ogg).
   `assets.test.ts` checks the MP4's boxes (`ftyp` first, `moov` before `mdat`), the poster's size,
   the soundtrack's entry and the cues.
@@ -2307,9 +2308,10 @@ intro"):
   starts (the title loads its theme again). The title video (1.4 MB) never goes through the loader:
   the title screen streams it.
 - **The intro loads only when New Game is chosen** (never in the first load; `assets.test.ts`
-  checks): the poster, the cues and the soundtrack through the loader, the video (8.7 MB) streamed by
-  the intro. The soundtrack is released when the intro ends: it is stereo at 44.1 kHz, about 65 MB
-  once decoded (Web Audio keeps 32-bit samples; 71 MB if the browser resamples it to 48 kHz).
+  checks): the poster, the cues and the soundtrack through the loader, the video (about 9 MB (exact
+  size in ASSETS.md)) streamed by the intro. The soundtrack is released when the intro ends: it is
+  stereo at 44.1 kHz, about 65 MB once decoded (Web Audio keeps 32-bit samples; 71 MB if the browser
+  resamples it to 48 kHz).
 - **A failed file is tried again:** a sound the next time its maze is prefetched, a ladder file the
   next time a ladder is wanted, a maze's art (`assets/mazeArtLedger.ts`) the next time it is
   prefetched or entered, or at once if a maze or the ladder is waiting for it on screen.

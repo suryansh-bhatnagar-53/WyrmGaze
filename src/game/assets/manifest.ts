@@ -183,7 +183,10 @@ export const INTRO_POSTER = { key: 'intro-poster', file: 'assets/intro/intro_pos
 /** The shakes and flashes the video leaves to the game (introTimeline.ts reads them). */
 export const INTRO_CUES = { key: 'intro-cues', file: 'assets/intro/intro_cues.json' } as const;
 
-/** 3:05, 960×540, 30 fps, muted (8.7 MB). Never loaded by the loader: a Video object streams it. */
+/**
+ * 3:05, 960×540, 30 fps, muted, about 9 MB (exact size in ASSETS.md). Never loaded by the loader: a
+ * Video object streams it.
+ */
 export const INTRO_VIDEO_FILE = 'assets/intro/intro.mp4';
 
 /** The intro's soundtrack's key in the music channel. */
