@@ -32,12 +32,13 @@ import { flashCamera, shakeCamera } from '../render/cameraEffects';
 import { createLavaView, type LavaView } from '../render/lavaView';
 import type { Rgb } from '../render/light';
 import { MAZE_BLOOM, addVignette, createLitMaze, type DarkMode, type LitMaze } from '../render/mazeLighting';
-import { MAZE_PREP_BUDGET_MS, startMazePrep, type MazePrep } from '../render/mazePrep';
+import { MAZE_PREP_BUDGET_MS, startMazePrep, type MazePrep, type PreparedMaze } from '../render/mazePrep';
 import { drawPlaceholderMaze, layoutFor } from '../render/mazeView';
 import { createParticleView, type ParticleView } from '../render/particleView';
 import { TRIAL_OVERLAY_DEPTH } from '../render/trialArt';
 import { createTrialView, type TrialView } from '../render/trialView';
 import { SceneKey } from '../sceneKeys';
+import { slicedWork, type SlicedWork } from '../slicedWork';
 import { addText } from '../ui/text';
 import { OPEN_LAYOUT_CUE } from '../verdictText';
 import { assetsOf, type AssetScene } from './AssetScene';
@@ -97,6 +98,9 @@ const PANIC_AMBIENCE_LEVEL = 0.5;
 /** Full light: sprites in a maze drawn without lighting (Canvas, or placeholder art). */
 const UNLIT = (): Rgb => [1, 1, 1];
 
+/** The black cover while the maze is set up (startSetUp()): above everything, the trials' overlays too. */
+const COVER_DEPTH = 10_000;
+
 /** The open-layout cue: 0.25 s in, 1.5 s held, 0.25 s out (about 2 s). */
 const OPEN_LAYOUT_CUE_FADE_MS = 250;
 const OPEN_LAYOUT_CUE_HOLD_MS = 1500;
@@ -116,12 +120,13 @@ const OPEN_LAYOUT_CUE_HOLD_MS = 1500;
  * row the maze starts with placeholder blocks, so the wait always ends.
  *
  * The lit maze's slow setup (render/mazePrep.ts) comes ready-made from the
- * ladder or the intro, so the first frame only makes game objects. Without it
- * (no ladder, or the intro skipped early) the scene runs it itself, a few
- * milliseconds a frame, before the maze appears.
+ * ladder or the intro. Without it (no ladder, or the intro skipped early) the
+ * scene runs it itself, a few milliseconds a frame, before the maze appears.
+ * Then the scene makes its own objects behind a black cover, also a few
+ * milliseconds a frame (startSetUp()), so the first frame seen is an ordinary one.
  */
 export class MazeScene extends Phaser.Scene {
-  // Set in init(), create() and begin(), which run before the maze is played.
+  // Set in init(), create() and startSetUp()'s jobs, which run before the maze is played.
   private run!: RunState;
   /** The maze in the layout being played (the Forge's 'open' one with 4–6 hunters). */
   private maze!: Maze;
@@ -142,6 +147,10 @@ export class MazeScene extends Phaser.Scene {
   private particleView: ParticleView | null = null;
   /** The lit maze's setup (render/mazePrep.ts): handed over by the ladder or the intro, or made here. */
   private prep: MazePrep | null = null;
+  /** The scene's own setup (game objects, sound, the HUD), a few jobs a frame: startSetUp(). */
+  private setUp: SlicedWork | null = null;
+  /** Black over the maze while it is set up. */
+  private cover: Phaser.GameObjects.Rectangle | null = null;
   private loadingText: Phaser.GameObjects.BitmapText | null = null;
   private lavaLoop: GameSound | null = null;
   private footsteps: { readonly land: string; readonly water: string } | null = null;
@@ -172,6 +181,8 @@ export class MazeScene extends Phaser.Scene {
     this.lavaLoop = null;
     this.loadingText = null;
     this.prep = data.prep ?? null;
+    this.setUp = null;
+    this.cover = null;
   }
 
   create(): void {
@@ -193,7 +204,7 @@ export class MazeScene extends Phaser.Scene {
     // asked again, AssetScene does nothing.)
     this.assets.enterMaze(this.maze.id, this.maze.layout, nextMazeGuess(this.run));
     if (this.readyToBegin()) {
-      this.begin();
+      this.startSetUp();
     } else if (!this.assets.mazeArtSettled(this.maze.id, this.maze.layout)) {
       this.loadingText = addText(this, GAME_WIDTH / 2, GAME_HEIGHT / 2, 'Loading…', 'ui', COLORS.dimText).setOrigin(0.5);
     }
@@ -215,17 +226,7 @@ export class MazeScene extends Phaser.Scene {
   }
 
   override update(_time: number, delta: number): void {
-    if (!this.started) {
-      if (this.readyToBegin()) {
-        this.loadingText?.destroy();
-        this.begin();
-      } else {
-        // The art is here: work on the setup until it is done (the screen stays as it is).
-        if (this.assets.mazeArtSettled(this.maze.id, this.maze.layout)) this.loadingText?.destroy();
-        this.prep?.step(MAZE_PREP_BUDGET_MS);
-      }
-      return;
-    }
+    if (!this.started && !this.stepTowardsStart()) return;
     if (!this.ending) {
       // The fixed time step: however fast the screen refreshes, the rules
       // always advance in steps of exactly 1/60 s.
@@ -262,69 +263,131 @@ export class MazeScene extends Phaser.Scene {
     if (import.meta.env.DEV) this.showReadout(mazeReadout(this.sim, this.run));
   }
 
-  /** Sets the maze up and starts it: the art is ready (or has failed, then placeholder blocks). */
-  private begin(): void {
-    this.started = true;
+  /**
+   * Before the maze shows: waits for its art and setup (working on the setup if it is this scene's
+   * own), then builds the scene behind the cover a few jobs a frame (startSetUp()), then takes the
+   * cover away. True from the frame the maze shows, which then runs as any other.
+   */
+  private stepTowardsStart(): boolean {
+    if (this.setUp) {
+      // Done is checked before running more, so the HUD launched by the last job has been made (at
+      // the start of this frame) by the time the cover goes: the maze and the HUD appear together.
+      if (!this.setUp.done) {
+        this.setUp.runFor(MAZE_PREP_BUDGET_MS);
+        return false;
+      }
+      this.reveal();
+      return true;
+    }
+    if (this.readyToBegin()) {
+      this.loadingText?.destroy();
+      this.startSetUp();
+    } else {
+      // The art is here: work on the setup until it is done (the screen stays as it is).
+      if (this.assets.mazeArtSettled(this.maze.id, this.maze.layout)) this.loadingText?.destroy();
+      this.prep?.step(MAZE_PREP_BUDGET_MS);
+    }
+    return false;
+  }
+
+  /**
+   * Builds the maze (the art is ready, or has failed: then placeholder blocks) behind a black cover, a
+   * few jobs a frame (phase 7). Made in one frame, the game objects, the particles' first images, the
+   * HUD and the music made the maze's first frame 13–22 ms long (measured on a visible tab), a
+   * dropped frame as the maze appeared. The ladder and the intro end on black, so the cover only
+   * holds that black for a few more frames, and the first frame the player sees is an ordinary one.
+   * The rules' clock starts when the cover goes (reveal()).
+   */
+  private startSetUp(): void {
+    this.cover = this.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x000000).setOrigin(0).setDepth(COVER_DEPTH);
     const maze = this.maze;
     const { environment, enemyType } = caveFor(maze);
-    // Maze 6 brings the final trial's rules (Lava Rush or a challenge); mazes 1–5 have none.
-    this.trial = finalTrial(this.run, challengeById);
-    // The played layout's grid: its shortest path and par are the ones the clear is judged on.
-    this.sim = createMazeSim(maze, enemyType, currentMazeSeed(this.run), this.hunters, this.trial?.rules ?? null);
-    this.lastSteps = 0;
-    this.lastSecondsShown = secondsLeft(this.sim);
-
     const layout = layoutFor(maze.grid);
-    // The setup is done by now (readyToBegin()); finish() only hands over what it made.
-    const prepared = this.prep && this.assets.mazeArtState(maze.id, maze.layout) === 'ready' ? this.prep.finish() : null;
-    if (prepared) {
-      this.litMaze = createLitMaze(this, maze.grid, layout, prepared, this.darkMode());
-    } else {
-      // The fallback looks like an art bug, so say why (dev only: inside the check, so a
-      // production build doesn't contain the message).
-      if (import.meta.env.DEV) {
-        const files = this.assets.failedMazeFiles(maze.id, maze.layout);
-        console.warn(
-          `[WyrmGaze dev] ${maze.id}: maze art failed to load ${MAZE_ART_TRIES} times in a row ` +
-            `(last try: ${files.length > 0 ? files.join(', ') : 'no file named'}), ` +
-            'so it is drawn with the placeholder blocks. Is the dev server running?',
-        );
-      }
-      drawPlaceholderMaze(this, maze, environment, layout);
-    }
-    this.lavaView = createLavaView(this, maze.grid, layout);
-    // Before the actors, so they walk over the runes and the seal; the trial's overlays (the
-    // beam, the digits, the red edge) have their own depth, above them.
-    if (this.trial) {
-      this.trialView = createTrialView(this, this.trial, this.sim, layout, this.litMaze, { frame: PLAY_AREA, sound: true });
-    }
-    this.actorView = createActorView(this, this.sim, layout);
-    // Lit like the maze, so only with the lit maze (not over placeholder blocks or on Canvas). The
-    // particles were made and prewarmed with the setup.
-    if (this.litMaze?.lit && prepared?.particles) {
-      this.particleView = createParticleView(this, { system: prepared.particles, layout });
-    }
-    // Above the actors and particles (and anything later at depth 0), below the trials' overlays.
-    addVignette(this, PLAY_AREA, TRIAL_OVERLAY_DEPTH - 1);
-    this.movement = createMovementInput(this);
-    // Filters (bloom) need WebGL.
-    if (this.renderer.type === Phaser.WEBGL) Phaser.Actions.AddEffectBloom(this.cameras.main, MAZE_BLOOM);
+    let prepared: PreparedMaze | null = null;
+    this.setUp = slicedWork([
+      () => {
+        // Maze 6 brings the final trial's rules (Lava Rush or a challenge); mazes 1–5 have none.
+        this.trial = finalTrial(this.run, challengeById);
+        // The played layout's grid: its shortest path and par are the ones the clear is judged on.
+        this.sim = createMazeSim(maze, enemyType, currentMazeSeed(this.run), this.hunters, this.trial?.rules ?? null);
+        this.lastSteps = 0;
+        this.lastSecondsShown = secondsLeft(this.sim);
+      },
+      () => {
+        // The setup is done by now (readyToBegin()); finish() only hands over what it made.
+        prepared = this.prep && this.assets.mazeArtState(maze.id, maze.layout) === 'ready' ? this.prep.finish() : null;
+        if (prepared) {
+          this.litMaze = createLitMaze(this, maze.grid, layout, prepared, this.darkMode());
+          return;
+        }
+        // The fallback looks like an art bug, so say why (dev only: inside the check, so a
+        // production build doesn't contain the message).
+        if (import.meta.env.DEV) {
+          const files = this.assets.failedMazeFiles(maze.id, maze.layout);
+          console.warn(
+            `[WyrmGaze dev] ${maze.id}: maze art failed to load ${MAZE_ART_TRIES} times in a row ` +
+              `(last try: ${files.length > 0 ? files.join(', ') : 'no file named'}), ` +
+              'so it is drawn with the placeholder blocks. Is the dev server running?',
+          );
+        }
+        drawPlaceholderMaze(this, maze, environment, layout);
+      },
+      () => {
+        this.lavaView = createLavaView(this, maze.grid, layout);
+        // Before the actors, so they walk over the runes and the seal; the trial's overlays (the
+        // beam, the digits, the red edge) have their own depth, above them.
+        if (this.trial) {
+          this.trialView = createTrialView(this, this.trial, this.sim, layout, this.litMaze, { frame: PLAY_AREA, sound: true });
+        }
+      },
+      () => {
+        this.actorView = createActorView(this, this.sim, layout);
+      },
+      () => {
+        // Lit like the maze, so only with the lit maze (not over placeholder blocks or on Canvas). The
+        // particles were made and prewarmed with the setup; drawn once now, so their images are made
+        // behind the cover too.
+        const litMaze = this.litMaze;
+        if (litMaze?.lit && prepared?.particles) {
+          this.particleView = createParticleView(this, { system: prepared.particles, layout });
+          this.particleView.update(
+            0,
+            (at) => litMaze.lightAt(at),
+            (at) => litMaze.glowAt(at),
+          );
+        }
+        // Above the actors and particles (and anything later at depth 0), below the trials' overlays.
+        addVignette(this, PLAY_AREA, TRIAL_OVERLAY_DEPTH - 1);
+      },
+      () => {
+        this.movement = createMovementInput(this);
+        // Filters (bloom) need WebGL.
+        if (this.renderer.type === Phaser.WEBGL) Phaser.Actions.AddEffectBloom(this.cameras.main, MAZE_BLOOM);
+        // The cave's music (it carries on through the Verdict screen) and its ambience (only in here).
+        this.assets.music.play(musicKey(environment.audioKey));
+        this.assets.ambience.play(ambienceKey(environment.audioKey));
+        this.footsteps = this.assets.footstepSurfaces(environment.audioKey);
+        enableMuteKey(this);
+        // The dev readout sits on the maze's bottom wall row, the frame time on the top one.
+        this.setUpDebugKeys(layout.top + (maze.grid.height - 1) * TILE_SIZE + 4);
+        showFrameTime(this, GAME_WIDTH - 4, layout.top + 4);
+        this.listenToTheGame();
+      },
+      () => {
+        const hudData: HudSceneData = { mazeNumber: mazeNumber(this.run), caveName: maze.name, sim: this.sim, trial: this.trial };
+        this.scene.launch(SceneKey.Hud, hudData);
+      },
+    ]);
+  }
 
-    // The cave's music (it carries on through the Verdict screen) and its ambience (only in here).
-    this.assets.music.play(musicKey(environment.audioKey));
-    this.assets.ambience.play(ambienceKey(environment.audioKey));
-    this.footsteps = this.assets.footstepSurfaces(environment.audioKey);
-
-    const hudData: HudSceneData = { mazeNumber: mazeNumber(this.run), caveName: maze.name, sim: this.sim, trial: this.trial };
-    this.scene.launch(SceneKey.Hud, hudData);
-
+  /** The maze shows and its clock starts (startSetUp() has run every job). */
+  private reveal(): void {
+    this.cover?.destroy();
+    this.cover = null;
+    this.started = true;
+    // Only now, so the pause menu never opens over the cover.
     onAction(this, 'pause', () => this.openPause());
-    enableMuteKey(this);
-    // The dev readout sits on the maze's bottom wall row, the frame time on the top one.
-    this.setUpDebugKeys(layout.top + (maze.grid.height - 1) * TILE_SIZE + 4);
-    showFrameTime(this, GAME_WIDTH - 4, layout.top + 4);
-    this.listenToTheGame();
-    if (maze.layout === 'open') this.showOpenLayoutCue();
+    if (this.maze.layout === 'open') this.showOpenLayoutCue();
   }
 
   /**

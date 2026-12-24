@@ -391,7 +391,8 @@ src/
                               unit-tested
     slicedWork.ts             slicedWork(): a list of jobs run a few ms a frame (runFor(budget), finish()); the list
                               may grow (the lava light's queue); no Phaser, unit-tested
-    scenes/                   one file per screen (19 scenes with CardDemo, section 6); MazeScene runs the fixed step;
+    scenes/                   one file per screen (19 scenes with CardDemo, section 6); MazeScene runs the fixed step
+                              (and builds itself behind a black cover, a few jobs a frame: startSetUp());
                               LadderScene draws ladderMoment(); IntroScene plays the intro video with its soundtrack
                               and cues (introTimeline.ts); AssetScene (invisible, launched by Boot, runs
                               all game): loading, music, ambience, the card demos' setup, the end of the
@@ -2140,6 +2141,19 @@ Rules settled after the original brief, with the date they were decided:
         removes its own as it shuts down, in the step AssetScene's starts.
       - Measured over a run (seed 4, the intro skipped, mazes 1–5): 24 programs before play, none
         compiled after; the first card (a real run) 10.4 ms in its first frame, was 27.7.
+    - **The maze's own first frame.** After the two changes above it still took 13–22 ms (each
+      maze's first frame split by scene and profiled, 50 µs samples): `begin()` 3.6–7.3 ms (the lit
+      maze's Shader object and lava-light texture 3.2, the sim 0.65, the actors 0.6, the lava view,
+      the vignette, the bloom), the particle view's first update 3–5 ms (its pool's images made, each
+      particle lit), the HUD's create, the music starting. All game objects, so none of it can be made
+      before the scene starts. The ladder and the intro end on black, so MazeScene now builds itself
+      behind a black cover (`startSetUp()`: seven jobs on `slicedWork`, `MAZE_PREP_BUDGET_MS` a
+      frame; the particles drawn once there, so their images exist) and shows on about its third
+      frame (`reveal()`), about 20 ms later at 144 Hz, 50 ms at 60 Hz. The last job launches the HUD,
+      which is made at the start of the next step, the one the cover goes in, so the two appear
+      together. The rules' clock and the pause key start at the reveal. Measured (seed 4, mazes 1–5,
+      dev build): the black setup frames 4.1–8.9 ms, the first visible frames 3.8–8.0 ms (the
+      steady maze frame: median 1.4–2.3 ms, worst 3.1–7.5).
 - **2026-12-19, Milestone 1 small calls:** hunters may share a tile; the seed is picked in `game/`
   and shown in a dev-only readout; every maze number plays Mossy Entrance until Milestones 2–3;
   dev keys 1–3 stay until Milestone 2.
